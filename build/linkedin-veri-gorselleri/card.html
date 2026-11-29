@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Floem BI · Veriyi görselleştirmek</title>
+<meta name="author" content="FloemData">
+<style>
+@page{size:1200px 1500px;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:white;font-family:Inter,"Segoe UI",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{width:1200px;height:1500px;position:relative;overflow:hidden;background:var(--bg);color:var(--fg);page-break-after:always}
+.sheet:last-child{page-break-after:auto}
+.indigo{--bg:#111c36;--fg:#f5f5ed;--muted:#c1cce0;--rule:#435170;--accent:#aaf5c6;--faint:#20304c}
+.paper{--bg:#fbf4e8;--fg:#202531;--muted:#55514c;--rule:#c6bba9;--accent:#a44221;--faint:#f4e4d4}
+.teal{--bg:#0d302e;--fg:#f5f6e9;--muted:#c0d7cb;--rule:#45645c;--accent:#d3ef74;--faint:#18453d}
+.ice{--bg:#edf4fa;--fg:#182c46;--muted:#456177;--rule:#afc2d1;--accent:#006b61;--faint:#dbeae9}
+.head{position:absolute;top:57px;left:72px;right:72px;height:82px;display:flex;align-items:flex-start;justify-content:space-between;border-bottom:2px solid var(--rule)}
+.brand{display:flex;align-items:center;gap:13px;font-size:39px;letter-spacing:-1.8px;font-weight:700;line-height:50px}
+.mark{width:49px;height:51px;background-image:url("../../branding/floemdata-horizontal-dark.png");background-size:219px 54px;background-position:-4px -1px;background-repeat:no-repeat}
+.department{padding-top:13px;font-size:23px;font-weight:600;letter-spacing:1.1px;color:var(--muted)}
+.lead{position:absolute;top:196px;left:72px;right:64px}
+.topic{display:flex;align-items:center;gap:14px;color:var(--accent);font-size:24px;line-height:1;font-weight:670;letter-spacing:1.7px}
+.topic:before{content:"";width:40px;height:4px;background:var(--accent)}
+h1{font-size:82px;font-weight:665;line-height:1.06;letter-spacing:-4.5px;margin:26px 0 0}
+.indigo h1{font-size:83px}
+.chartblock{position:absolute;left:72px;right:72px;top:478px}
+.charthead{border-top:2px solid var(--rule);display:flex;justify-content:space-between;align-items:center;min-height:88px;gap:12px}
+.charthead h2{margin:0;font-size:30px;font-weight:650;letter-spacing:-.8px;white-space:nowrap}
+.charthead .units{font-size:24px;color:var(--muted);font-weight:480;text-align:right}
+.keys{height:42px;display:flex;align-items:center;gap:28px;color:var(--muted);font-size:25px;font-weight:540}
+.key{display:flex;align-items:center;gap:9px}
+.sample{width:38px;height:5px;background:var(--color);position:relative}
+.sample.dot:after{position:absolute;width:12px;height:12px;content:"";left:13px;top:-3.5px;border-radius:50%;background:var(--color)}
+.sample.dash{background:repeating-linear-gradient(to right,var(--color),var(--color) 9px,transparent 9px,transparent 15px)}
+.sample.chip{width:20px;height:20px;border-radius:4px}
+.heatkey{display:flex;gap:4px;align-items:center}
+.heatkey i{display:inline-block;width:24px;height:17px;border-radius:2px}
+.chart{width:1056px;height:465px}
+.note{position:absolute;left:72px;right:72px;top:1130px;height:198px;display:flex;align-items:center;gap:32px;border-top:2px solid var(--rule);border-bottom:2px solid var(--rule)}
+.figure{font-size:99px;font-weight:640;line-height:1;letter-spacing:-6.5px;color:var(--accent);white-space:nowrap}
+.figure small{font-size:38px;font-weight:550;letter-spacing:-1.8px;padding-left:8px}
+.meaning{font-size:32px;line-height:1.34;font-weight:480;letter-spacing:-.7px;max-width:690px}
+.foot{position:absolute;left:72px;right:72px;bottom:72px;display:flex;justify-content:space-between;color:var(--muted);font-size:23px;font-weight:500;align-items:center}
+.foot .fiction{font-weight:520}
+.stamp{font-size:21px;font-weight:560;letter-spacing:.4px}
+@media screen{.sheet{display:none}.sheet.active{display:block}}
+@media print{.sheet{display:block!important}}
+</style>
+</head>
+<body><main></main>
+<script src="../../node_modules/echarts/dist/echarts.min.js"></script>
+<script src="render-charts.js"></script>
+</body></html>

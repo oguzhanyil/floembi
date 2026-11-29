@@ -12,3 +12,4 @@ apps/desktop/release/
 local-reports/
 node_modules/
 *.egg-info/
+~$*.docx
