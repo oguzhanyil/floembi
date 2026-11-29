@@ -1,3 +1,4 @@
+import { GridIcon } from "./GridIcon";
 import { themedVisual, useReportTheme } from "./theme";
 import type { ColumnType, FilterRef, ReportPage, Visual, VisualAction, VisualResult, VisualState } from "@floem/client";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -259,7 +260,8 @@ function VisualBodyContent({
   const tdata = useQueryData(tq, revision, run);
   const ownStatus = isMatrix ? mdata.state : ["container", "shape", "image", "button", "icon", "repeater", "lineage", "signal", "scenario"].includes(v.type) || v.type === "text" && !v.values.length ? "ready" : data.state;
   const reportStatus = bound?.report;
-  const contentStatus = ownStatus === "ready" && !isMatrix && data.state === "ready" && (!data.result.rows.length || ["card", "ticker", "kpi"].includes(v.type) && data.result.rows[0]?.[0] == null) ? "empty" : ownStatus;
+  const scalarVisual = ["card", "ticker", "kpi", "gauge", "progress"].includes(v.type);
+  const contentStatus = ownStatus === "ready" && !isMatrix && data.state === "ready" && (!data.result.rows.length || scalarVisual && data.result.rows[0]?.[0] == null) ? "empty" : ownStatus;
   const contentSignature = data.state === "ready" && ["card", "ticker", "kpi"].includes(v.type) ? JSON.stringify(data.result.rows) : "";
   useEffect(() => { if (!serverGrid && !["repeater", "lineage", "signal", "scenario"].includes(v.type)) reportStatus?.(contentStatus, contentSignature); }, [contentStatus, contentSignature, reportStatus, serverGrid, v.type]);
   const trend = tdata.state === "ready" ? tdata.result : tdata.state === "loading" ? tdata.previous : undefined;
@@ -294,7 +296,7 @@ function VisualBodyContent({
         aria-label="Yukarı çık"
         onClick={() => onState?.({ ...st, drill: { level: drill.level - 1, path: drill.path.slice(0, -1) } })}
       >
-        ⬆
+        <GridIcon name="collapse" />
       </button>
       <button
         className={drillMode ? "on" : ""}
@@ -303,7 +305,7 @@ function VisualBodyContent({
         aria-pressed={drillMode}
         onClick={() => setDrillMode(!drillMode)}
       >
-        ⬇
+        <GridIcon name="expand" />
       </button>
       <button
         disabled={drill.level >= v.group.length - 1}
@@ -311,7 +313,7 @@ function VisualBodyContent({
         aria-label="Sonraki düzeye geç"
         onClick={() => onState?.({ ...st, drill: { level: drill.level + 1, path: drill.path } })}
       >
-        ⇊
+        <GridIcon name="expandAll" />
       </button>
     </div>
   );
@@ -428,7 +430,7 @@ function VisualBodyContent({
   if (v.format.templatePreview && (!result || result.rows.length === 0)) return <TemplateVisual v={v} />;
   if (!result) return <div className="v-empty v-loading">Yükleniyor…</div>;
   if (data.state === "ready" && (result.rows.length === 0 ||
-      (["card", "kpi", "ticker"].includes(v.type) && result.rows[0]?.[0] == null)))
+      (scalarVisual && result.rows[0]?.[0] == null)))
     return <div className="v-empty v-no-data" role="status"><span>Bu seçim için veri yok</span></div>;
   const def = VISUAL_DEFS[v.type];
   return (
@@ -436,13 +438,13 @@ function VisualBodyContent({
       {data.state === "loading" && <span className="v-refreshing" role="status">Güncelleniyor…</span>}
       {toolbar}
       {def.category && (
-        <CategoryChart result={result} def={def} format={v.format} hasLegend={!!v.legend?.length && v.type!=="combo"} selected={selected} onSelect={handleClick} lineStart={v.type==="combo" ? v.values.length : undefined} />
+        <CategoryChart result={result} def={def} format={v.format} hasLegend={!!v.legend?.length && v.type!=="combo"} selected={selected} onSelect={handleClick} lineStart={v.type==="combo" ? v.values.length : undefined} measure={v.values[0]} />
       )}
       {(v.type === "pie" || v.type === "donut") && (
-        <PieChartVisual result={result} donut={v.type === "donut"} format={v.format} selected={selected} onSelect={handleClick} />
+        <PieChartVisual result={result} donut={v.type === "donut"} format={v.format} selected={selected} onSelect={handleClick} measure={v.values[0]} />
       )}
       {v.type === "funnel" && <FunnelVisual result={result} format={v.format} onSelect={handleClick} />}
-      {v.type === "treemap" && <TreemapVisual result={result} format={v.format} selected={selected} onSelect={handleClick} />}
+      {v.type === "treemap" && <TreemapVisual result={result} format={v.format} selected={selected} onSelect={handleClick} measure={v.values[0]} />}
       {v.type === "scatter" && (
         <ScatterVisual result={result} format={v.format} hasLegend={!!v.legend?.length} selected={selected} onSelect={onCross} />
       )}

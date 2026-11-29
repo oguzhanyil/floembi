@@ -1,3 +1,4 @@
+import { GridIcon } from "./GridIcon";
 import type { GridColumnFilter, VisualFormat, VisualResult, VisualResultColumn, VisualState } from "@floem/client";
 import { AllCommunityModule, themeQuartz, type ColDef, type GridApi } from "ag-grid-community";
 import { AgGridProvider, AgGridReact } from "ag-grid-react";
@@ -63,14 +64,15 @@ export function AgDataGrid({
   const hasSel = selected !== undefined || selectedKey !== undefined;
   const rowAction = format.rowAction;
   const actionIcon = safeActionIcon(rowAction?.iconData);
-  const filtersEnabled = format.gridFilters !== false;
-  const searchEnabled = format.gridSearch !== false;
-  const columnsEnabled = format.gridColumnChooser !== false;
+  const sortingEnabled = format.gridSorting ?? !!sort;
+  const filtersEnabled = format.gridFilters === true;
+  const searchEnabled = format.gridSearch === true;
+  const columnsEnabled = format.gridColumnChooser === true;
   const fitColumns = format.gridFitColumns === true;
   const exportKinds = allowedExportKinds(format);
   const contextEnabled = visualMenuEnabled(format);
   const exportEnabled = exportKinds.length > 0;
-  const countEnabled = format.gridRowCount !== false;
+  const countEnabled = format.gridRowCount === true;
   const activeSearch = searchEnabled ? search : "";
   const showTools = searchEnabled || columnsEnabled || exportEnabled || countEnabled;
 
@@ -87,10 +89,10 @@ export function AgDataGrid({
       filter: filtersEnabled ? (isNumericType(c.type) ? "agNumberColumnFilter" : "agTextColumnFilter") : false,
       floatingFilter: filtersEnabled,
       filterParams: remote ? { maxNumConditions: 1 } : undefined,
-      sortable: true, resizable: true,
+      sortable: sortingEnabled, resizable: true,
       hide: columnsEnabled && hidden.includes(i),
       pinned: i === 0 && format.gridPinFirstColumn ? "left" : undefined,
-      initialSort: sort?.index === i ? (sort.desc ? "desc" : "asc") : undefined,
+      initialSort: sortingEnabled && sort?.index === i ? (sort.desc ? "desc" : "asc") : undefined,
       cellClass: c.kind === "value" ? "v-ag-number" : undefined,
       valueFormatter: (params) => formatValue(params.value ?? null, c.type, c.format),
     })),
@@ -108,7 +110,7 @@ export function AgDataGrid({
         </button>;
       },
     } satisfies ColDef<GridRow>] : []),
-  ], [columns, hidden, filtersEnabled, columnsEnabled, fitColumns, format.gridPinFirstColumn, sort, rowAction, actionIcon, onRowAction, !!remote, loading]);
+  ], [columns, hidden, sortingEnabled, filtersEnabled, columnsEnabled, fitColumns, format.gridPinFirstColumn, sort, rowAction, actionIcon, onRowAction, !!remote, loading]);
 
   // Grid API'yi yalnız gridReady olayından sonra kullan.
   useEffect(() => { gridApi.current?.redrawRows(); }, [selected, selectedKey, rows]);
@@ -118,11 +120,11 @@ export function AgDataGrid({
     const api = gridApi.current;
     if (!api) return;
     const current = api.getColumnState().find(c => c.sort);
-    const colId = sort ? `c${sort.index}` : undefined;
-    const direction = sort ? (sort.desc ? "desc" : "asc") : undefined;
+    const colId = sortingEnabled && sort ? `c${sort.index}` : undefined;
+    const direction = sortingEnabled && sort ? (sort.desc ? "desc" : "asc") : undefined;
     if (current?.colId === colId && current?.sort === direction) return;
     api.applyColumnState({ state: colId && direction ? [{ colId, sort: direction }] : [], defaultState: { sort: null } });
-  }, [sort?.index, sort?.desc]);
+  }, [sortingEnabled, sort?.index, sort?.desc]);
   // Kapatılan araçlar görünmez bir filtre/sütun seçimi bırakmaz.
   useEffect(() => {
     if (!filtersEnabled) {
@@ -190,11 +192,11 @@ export function AgDataGrid({
     if (contextRow) menuItems.push({ label: "Satırı kopyala", action: () => { void copy(displayedColumns().map((id) => {
       const c = columns[Number(id.slice(1))]; return formatValue(contextRow[id] ?? null, c.type, c.format).replace(/[\t\r\n]+/g, " ");
     }).join("\t")); } });
-    if (contextColumn) {
+    if (sortingEnabled && contextColumn) {
       menuItems.push({ label: "Artan sırala", separator: true, action: () => { gridApi.current?.applyColumnState({ state: [{ colId: contextColumn, sort: "asc" }], defaultState: { sort: null } }); } });
       menuItems.push({ label: "Azalan sırala", action: () => { gridApi.current?.applyColumnState({ state: [{ colId: contextColumn, sort: "desc" }], defaultState: { sort: null } }); } });
     }
-    menuItems.push({ label: "Sıralamayı temizle", action: () => { gridApi.current?.applyColumnState({ defaultState: { sort: null } }); } });
+    if (sortingEnabled) menuItems.push({ label: "Sıralamayı temizle", action: () => { gridApi.current?.applyColumnState({ defaultState: { sort: null } }); } });
     if (filtersEnabled || searchEnabled) menuItems.push({ label: "Arama ve filtreleri temizle", action: () => { setSearch(""); remote?.onSearch(""); gridApi.current?.setFilterModel(null); } });
     if (columnsEnabled) {
       if (contextColumn) menuItems.push({ label: "Bu sütunu gizle", separator: true, action: () => setHidden((old) => [...new Set([...old, index])]) });
@@ -221,7 +223,7 @@ export function AgDataGrid({
       {searchEnabled && <input type="search" value={search} onChange={(e) => { setSearch(e.target.value); remote?.onSearch(e.target.value); }}
         placeholder={remote ? "Tüm sonuçlarda ara" : "Tabloda ara"} aria-label={remote ? "Tüm sonuçlarda ara" : "Tabloda ara"} />}
       {columnsEnabled && <div className="v-ag-column-menu">
-        <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen}>Sütunlar ▾</button>
+        <button type="button" onClick={() => setColumnsOpen(!columnsOpen)} aria-expanded={columnsOpen} aria-label="Sütunlar" title="Sütunlar"><GridIcon name="gridColumnChooser" /></button>
         {columnsOpen && <div className="v-ag-column-list">
           {columns.map((c, i) => <label key={i}><input type="checkbox" checked={!hidden.includes(i)}
             onChange={(e) => setHidden((old) => e.target.checked ? old.filter((x) => x !== i) : [...old, i])} />{c.name}</label>)}
@@ -229,7 +231,7 @@ export function AgDataGrid({
       </div>}
       {exportEnabled && <button type="button" disabled={busy || loading} aria-haspopup="menu" aria-expanded={menu?.exportsOnly === true}
         onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); setMenu({ x: rect.left, y: rect.bottom, origin: e.currentTarget, exportsOnly: true }); }}
-        title="Filtrelenen satırları ve görünen sütunları indir">{busy ? "Hazırlanıyor…" : "İndir ▾"}</button>}
+        aria-label="İndir" title="Filtrelenen satırları ve görünen sütunları indir"><GridIcon name="download" /></button>}
       {countEnabled && <span className="v-ag-count">{displayCount.toLocaleString("tr-TR")}{displayCount !== rows.length ? ` / ${rows.length.toLocaleString("tr-TR")}` : ""} satır</span>}
     </div>}
     {(busy || notice) && <div className="v-table-feedback" role="status">{busy ? "Dosya hazırlanıyor…" : notice}</div>}
@@ -244,7 +246,7 @@ export function AgDataGrid({
           rowHeight={30} headerHeight={34} floatingFiltersHeight={filtersEnabled ? 32 : 0}
           pagination={!remote && format.gridPagination === true} paginationPageSize={Number(format.gridPageSize) || 100}
           paginationPageSizeSelector={false} animateRows={false}
-          pinnedBottomRowData={(!remote && (activeSearch || (filtersEnabled && columnFiltered))) || format.showTotals === false ? [] : pinnedBottomRowData}
+          pinnedBottomRowData={(!remote && (activeSearch || (filtersEnabled && columnFiltered))) || format.showTotals !== true ? [] : pinnedBottomRowData}
           getRowClass={(params) => {
             if (params.node.rowPinned) return "v-ag-total";
             const row = params.data;
@@ -260,7 +262,7 @@ export function AgDataGrid({
             if (onSelectRow) onSelectRow(row); else onSelect?.(row[0]);
           }}
           onSortChanged={(event) => {
-            if (!onSort) return;
+            if (!sortingEnabled || !onSort) return;
             const sorted = event.api.getColumnState().find((c) => c.sort);
             const index = sorted ? Number(sorted.colId.replace(/^c/, "")) : -1;
             if (sorted && !Number.isInteger(index)) return;

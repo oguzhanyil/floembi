@@ -54,6 +54,7 @@ UNSUPPORTED_V1 = {"CROSSFILTER", "RANKX", "TOPN", "SUMMARIZE", "ADDCOLUMNS", "EA
 class MeasureCompiler:
     def __init__(self, model: SemanticModel, user: UserInfo | None = None):
         self.model = model
+        self.denied_columns: set[ColKey] = set()
         self.user = user or UserInfo()
         self._source = ""            # hata mesajları için o an derlenen metin
         self._stack: list[str] = []  # döngü koruması
@@ -117,11 +118,16 @@ class MeasureCompiler:
     def err(self, message: str, node: ast.Node | None = None) -> CompileError:
         return CompileError(message, node.span if node is not None else None, self._source or None)
 
+    def readable(self, key: ColKey) -> ColKey:
+        if key in self.denied_columns:
+            raise self.err("Bu alan için okuma izniniz yok.")
+        return key
+
     def resolve_column(self, node: ast.Node) -> ColKey:
         if not isinstance(node, ast.ColumnRef):
             raise self.err("Sütun referansı (Tablo[Sütun]) bekleniyordu", node)
         try:
-            return self.model.column(node.table, node.column)[0]
+            return self.readable(self.model.column(node.table, node.column)[0])
         except ModelError as e:
             raise self.err(str(e), node) from e
 
@@ -579,7 +585,7 @@ class MeasureCompiler:
             # DAX: satır bağlamında [Sütun] o tablonun sütunudur (RLS filtresi, hesaplanmış sütun)
             own = next((c for c in self.model.table(table).sutunlar if c.ad.lower() == node.name.lower()), None)
             if own is not None:
-                return ir.Col(self.model.column(table, own.ad)[0])
+                return ir.Col(self.readable(self.model.column(table, own.ad)[0]))
             raise self.err(
                 f"[{node.name}] burada kullanılamaz: ölçüler hesaplanmış sütunlarda ve filtre koşullarında "
                 "henüz desteklenmiyor; SUMX/AVERAGEX içinde kullanılabilir", node

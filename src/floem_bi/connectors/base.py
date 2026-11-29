@@ -8,6 +8,7 @@ kullanır. Bağlayıcı yalnızca okur: SQL penceresine gelen sorgular
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, ContextManager, Protocol
@@ -26,6 +27,10 @@ class ConnectorError(Exception):
         self.detail = detail
         self.code = code
         super().__init__(message if not detail else f"{message} — {detail}")
+
+
+def odbc_unreachable(state: str, *, connecting: bool) -> bool:
+    return state in ("08001", "08003", "08006", "08S01") or (connecting and state in ("HYT00", "HYT01"))
 
 
 @dataclass
@@ -119,7 +124,7 @@ class Extraction(Protocol):
     columns: list[ExtractColumn]
     skipped: list[str]              # desteklenmeyen tip nedeniyle alınmayan sütunlar
 
-    def fetch(self, n: int) -> list[tuple]: ...
+    def fetch(self, n: int) -> Sequence[Sequence[Any]]: ...
     def cancel(self) -> None: ...
 
 

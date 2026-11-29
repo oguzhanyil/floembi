@@ -10,6 +10,7 @@ export const bands: Record<BandKind, string> = {
   pageFooter: "Sayfa alt bilgisi",
 };
 export const tools: Record<ItemKind, string> = {
+  image: "Görsel",
   text: "Metin kutusu",
   field: "Veri alanı",
   formula: "Formül",

@@ -5,6 +5,7 @@ Kaynak olarak bellekte duran sahte bir SAP B1 veritabanı kullanılır (SQL Serv
 
 from __future__ import annotations
 
+import json
 import struct
 import threading
 import time
@@ -12,6 +13,7 @@ import zipfile
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -159,6 +161,141 @@ def rels(d):
     return {(r["kimden"], r["kime"]): r.get("aktif", True) for r in d["model"]["iliskiler"]}
 
 
+def test_last_document_refreshes_source_and_lines_without_refreshing_other_tables(client, monkeypatch):
+    assert do_import(client, ["OINV", "INV1", "OCRD"])["status"] == "succeeded"
+    path = f"/document/{doc(client)['id']}/paginated"
+    def item(id_, kind, **fields):
+        return dict(id=id_, kind=kind, x=0, y=0, w=80, h=5, **fields)
+    header = dict(id="invoice", name="Fatura", table="OINV", params=[
+        dict(field="DocNum", label="Belge", key=True), dict(field="CardCode", label="Cari")],
+        bands=[dict(kind="reportHeader", objects=[item("id", "field", field="DocNum")]),
+               dict(kind="detail", objects=[item("lines", "subreport", target="rows", field="DocEntry", childField="DocEntry")])])
+    child = dict(id="rows", name="Satırlar", table="INV1",
+                 bands=[dict(kind="detail", objects=[item("part", "field", field="ItemCode")])])
+    assert client.put(path, headers=H, json={"reports": [header, child]}).status_code == 200
+    def preview(**args):
+        return client.post(path + "/run", headers=H, json={"report": "invoice", "values": {"Cari": "C001", "Belge": "1003"}, **args})
+    assert preview().json()["navigation"]["total"] == 2
+    headers = SOURCE.tables[("dbo", "OINV")][1]
+    lines = SOURCE.tables[("dbo", "INV1")][1]
+    headers.extend([(4, 1010, "C001", 1, date(2026, 2, 3), Decimal(120)), (5, 1099, "C002", 1, date(2026, 2, 3), Decimal(50))])
+    lines.extend([(4, i, "NEW-" + str(i), 1, Decimal(1), Decimal(60)) for i in range(2)])
+    SOURCE.fail_on = "OCRD"
+    fresh = preview(latest=True)
+    assert fresh.status_code == 200, fresh.text
+    assert "latestFromSnapshot" not in fresh.json()
+    assert fresh.json()["navigation"] == {"current": "1010", "first": "1001", "previous": "1003", "next": None,
+                                          "last": "1010", "position": 3, "total": 3}
+    assert "NEW-0" in str(fresh.json()["sheet"]) and "NEW-1" in str(fresh.json()["sheet"])
+    assert preview(values={"Cari": "C001", "Belge": "1010"}).json()["count"] == 1
+    SOURCE.fail_on = "INV1"
+    headers.append((6, 1011, "C001", 1, date(2026, 2, 4), Decimal(10)))
+    assert preview(latest=True).status_code == 400
+    assert preview().json()["navigation"]["last"] == "1010"
+
+    # The header table can finish staging before the detail connection drops.
+    extract = FakeConnector.extract
+    def disconnect_details(self, source, timeout=0):
+        if source.table == "INV1":
+            raise ConnectorError("Bağlantı kesildi", code="unreachable")
+        return extract(self, source, timeout)
+    monkeypatch.setattr(FakeConnector, "extract", disconnect_details)
+    offline = preview(latest=True)
+    assert offline.status_code == 200, offline.text
+    assert offline.json()["latestFromSnapshot"] is True
+    assert offline.json()["navigation"] == fresh.json()["navigation"]
+    assert offline.json()["sheet"] == fresh.json()["sheet"]
+
+
+def test_last_document_without_saved_connection_keeps_filters_and_distinct_key_count(client, tmp_path):
+    assert do_import(client, ["INV1"])["status"] == "succeeded"
+    url = f"/document/{doc(client)['id']}/paginated"
+    template = dict(id="lines", name="Satırlar", table="INV1",
+                    params=[dict(label="No", field="DocEntry", key=True), dict(label="Temsilci", field="SlpCode")],
+                    bands=[dict(kind="detail", objects=[dict(id="item", kind="field", field="ItemCode", x=0, y=0, w=40, h=5)])])
+    assert client.put(url, headers=H, json={"reports": [template]}).is_success
+    path = str(tmp_path / "ornek.floem")
+    assert client.post("/document/save", headers=H, json={"path": path}).is_success
+    assert client.delete(f"/connections/{client.cid}", headers=H).is_success
+    assert client.post("/document/open", headers=H, json={"path": path}).is_success
+    url = f"/document/{doc(client)['id']}/paginated/run"
+    def last(seller):
+        result = client.post(url, headers=H, json={"report": "lines", "latest": True,
+                                                  "values": {"No": "1", "Temsilci": seller}})
+        assert result.is_success, result.text
+        assert result.json()["latestFromSnapshot"] is True
+        return result.json()
+    assert last("1")["navigation"] == dict(first="1", previous="1", current="3", next=None,
+                                           last="3", position=2, total=2)
+    assert last("2")["navigation"]["current"] == "2"
+    no_match = last("999")
+    assert no_match["navigation"]["total"] == 0 and no_match["count"] == 0
+
+
+@pytest.mark.parametrize("source_type,custom_query", [("INTEGER", False), ("TEXT", True)])
+def test_repeated_last_request_checks_source_without_reloading_unchanged_detail_table(tmp_path, source_type, custom_query):
+    import sqlite3
+    from contextlib import closing
+    from floem_bi.connectors.sqlite import SQLiteConnector
+
+    pulls, checks = [], []
+    class Tracked(SQLiteConnector):
+        def extract(self, source, timeout=0):
+            pulls.append(source)
+            return super().extract(source, timeout)
+
+        def run_query(self, *args):
+            result = super().run_query(*args)
+            checks.append(len(result.rows))
+            return result
+
+    path = tmp_path / "sap.sqlite"
+    with closing(sqlite3.connect(path, isolation_level=None)) as source:
+        source.execute(f"CREATE TABLE Lines (DocNum {source_type}, Part TEXT)")
+        source.execute("BEGIN")
+        source.executemany("INSERT INTO Lines VALUES (?,?)", [(9, "a")] * 10_000 + [(15, "b"), (15, "c")])
+        source.commit()
+        app = create_app(TOKEN, store=ConnectionStore(tmp_path / "store", use_keyring=False),
+                         connector_factory=Tracked, work_dir=tmp_path / "work")
+        with TestClient(app) as client:
+            conn = client.post("/connections", headers=H, json={"kind": "sqlite", "server": str(path), "auth": "none"}).json()
+            item = {"sql": "WITH InputRows AS (SELECT * FROM Lines) SELECT DocNum, Part FROM InputRows"} if custom_query else {"schema": "main", "table": "Lines"}
+            result = client.post("/document/import", headers=H, json={"connection_id": conn["id"], "items": [{**item, "name": "Kalemler"}]})
+            assert wait(client, result.json())["status"] == "succeeded"
+            url = f"/document/{doc(client)['id']}/paginated"
+            report = dict(id="invoice", name="Fatura", table="Kalemler", params=[dict(field="DocNum", label="No", key=True)],
+                          bands=[dict(kind="detail", objects=[dict(id="part", kind="field", field="Part", x=0, y=0, w=40, h=5)])])
+            assert client.put(url, headers=H, json={"reports": [report]}).status_code == 200
+            def latest():
+                result = client.post(url + "/run", headers=H, json={"report": "invoice", "latest": True})
+                assert result.status_code == 200, result.text
+                return result.json()
+            assert latest()["navigation"]["current"] == "15"
+            assert len(pulls) == 1 and checks == [4]
+            source.execute("UPDATE Lines SET Part='changed' WHERE Part='b'")
+            assert "changed" in str(latest()["sheet"])
+            assert len(pulls) == 2
+            source.execute("INSERT INTO Lines VALUES (20, 'latest')")
+            current = latest()
+            assert current["navigation"]["current"] == "20" and current["navigation"]["total"] == 3
+            assert len(pulls) == 3
+            assert "latest" in str(latest()["sheet"])
+            assert len(pulls) == 3 and checks == [4, 4, 4, 4]
+            source.close()
+            offline_path = path.with_suffix(".offline")
+            path.rename(offline_path)
+            cached = client.post(url + "/run", headers=H, json={"report": "invoice", "latest": True, "values": {"No": "9"}})
+            assert cached.is_success, cached.text
+            assert cached.json()["latestFromSnapshot"] is True
+            assert cached.json()["navigation"]["current"] == "20"
+            offline_path.rename(path)
+            with closing(sqlite3.connect(path, isolation_level=None)) as restored:
+                restored.execute("DELETE FROM Lines")
+            empty = latest()
+            assert "latestFromSnapshot" not in empty
+            assert empty["count"] == 0 and empty["navigation"]["total"] == 0
+
+
 def table(d, name):
     return next(t for t in d["model"]["tablolar"] if t["ad"] == name)
 
@@ -168,6 +305,23 @@ def column(d, t, c):
 
 
 ALL = ["OINV", "INV1", "OCRD", "OITM", "OSLP"]
+
+
+def test_detect_after_import_only_between_selected_tables(client):
+    job = do_import(client, ALL, detect_on_import=False)
+    assert job["status"] == "succeeded"
+    state = doc(client)
+    assert not rels(state)
+    path = f"/document/{state['id']}/relationships/detect"
+    def detect_tables(*tables):
+        return client.post(path, headers=H, json={"tables": tables})
+    assert detect_tables("OINV", "OINV").status_code == 400
+    assert detect_tables("OINV", "INV1").json()["added"] == 1
+    assert rels(doc(client)) == {("INV1[DocEntry]", "OINV[DocEntry]"): True}
+    assert detect_tables("OINV", "INV1").json()["added"] == 0
+    assert detect_tables("OINV", "INV1", "OCRD").json()["added"] >= 1
+    assert ("OINV[CardCode]", "OCRD[CardCode]") in rels(doc(client))
+    assert all("OITM" not in ref for pair in rels(doc(client)) for ref in pair)
 
 
 # ------------------------------------------------------------------ içe aktarım
@@ -215,12 +369,61 @@ def test_view_without_pk_uses_data_uniqueness(client):
     assert rels(doc(client)) == {("OITM[ItmsGrpCod]", "vw_Kategori[ItmsGrpCod]"): True}
 
 
+def test_uniqueness_checks_only_matching_fields_and_verifies_remaining_rows(client, monkeypatch):
+    from floem_bi.importer.relationships import _Profile
+
+    checked = set()
+    original = _Profile.unique_non_null
+
+    def record(profile, t, c):
+        checked.add((t.ad, c.ad))
+        return original(profile, t, c)
+
+    monkeypatch.setattr(_Profile, "unique_non_null", record)
+    do_import(client, ["OITM"])
+    assert not checked
+    # İlk 2048 değer benzersiz görünür; sonradan gelen tekrar ilişki kurmayı engeller.
+    columns, _ = SOURCE.tables[("dbo", "vw_Kategori")]
+    SOURCE.tables[("dbo", "vw_Kategori")] = (columns, [(i, str(i)) for i in range(3000)] + [(100, "x")])
+    assert do_import(client, ["vw_Kategori"])["status"] == "succeeded"
+    assert checked == {("vw_Kategori", "ItmsGrpCod")}
+    assert not rels(doc(client))
+
+
 def test_foreign_keys_take_priority(client):
     SOURCE.fks = [(ForeignKey("dbo", "OINV", "SlpCode", "dbo", "OSLP", "SlpCode", "FK_OINV_OSLP"))]
     do_import(client, ALL)
     r = rels(doc(client))
     assert r[("OINV[SlpCode]", "OSLP[SlpCode]")] is True
     assert r[("INV1[SlpCode]", "OSLP[SlpCode]")] is False
+
+
+def test_change_table_source_keeps_identity_and_rolls_back_failure(client, tmp_path):
+    assert do_import(client, ["OCRD", "OSLP"])["status"] == "succeeded"
+    state = doc(client)
+    route = f"/document/{state['id']}/table-source"
+    other = table(state, "OSLP")
+    physical = table(state, "OCRD")["kaynak"]
+
+    def change(**source):
+        response = client.post(route, headers=H, json={"model_table": "OCRD", **source})
+        assert response.status_code == 200, response.text
+        return wait(client, response.json())
+
+    sql = "SELECT CardCode, LOWER(CardCode) AS cardcode, SUM(DocTotal) AS Toplam FROM OINV GROUP BY CardCode"
+    assert change(sql=sql)["status"] == "succeeded"
+    assert table(doc(client), "OCRD")["sorgu"]["sql"] == sql
+    assert change(table="missing", schema_name="dbo")["status"] == "failed"
+    assert table(doc(client), "OCRD")["sorgu"]["sql"] == sql
+    assert doc(client)["stats"]["OCRD"]["rows"] == 2
+    assert change(table="OINV", schema_name="dbo", connection_id=client.cid)["status"] == "succeeded"
+    path = {"path": str(tmp_path / "source.floem")}
+    assert client.post("/document/save", headers=H, json=path).status_code == 200
+    saved = client.post("/document/open", headers=H, json=path).json()
+    assert table(saved, "OCRD")["sorgu"]["tablo"] == "OINV"
+    assert table(saved, "OCRD")["kaynak"] == physical
+    assert table(saved, "OSLP") == other
+    assert saved["stats"]["OCRD"]["rows"] == 3
 
 
 def test_import_sql_query_dedupes_columns(client):
@@ -453,6 +656,9 @@ def test_save_and_open_roundtrip(client, tmp_path):
     assert saved["path"].endswith("Satış Analizi.floem")
     with zipfile.ZipFile(saved["path"]) as z:
         assert set(z.namelist()) == {"manifest.json", "model.yaml", "diagram.json", "report.json", "data.duckdb"}
+        desktop = Path(__file__).resolve().parents[1] / "apps" / "desktop" / "package.json"
+        version = json.loads(desktop.read_text(encoding="utf-8"))["version"]
+        assert json.loads(z.read("manifest.json"))["app"] == f"Floem BI Desktop {version}"
         assert "Faturalar" in z.read("model.yaml").decode("utf-8")
 
     client.post("/document/new", headers=H)

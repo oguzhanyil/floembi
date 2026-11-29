@@ -21,12 +21,12 @@ function readDrag(e: DragEvent): ColumnPick | null {
 }
 
 /** Power BI'daki model görünümü tablo kartı. */
-function TableNodeImpl({ data }: NodeProps<TableNodeT>) {
+function TableNodeImpl({ data, selected: nodeSelected }: NodeProps<TableNodeT>) {
   const { table, rows, collapsed } = data;
   const mv = useModelView();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const sel = mv.selection;
-  const tableSelected = sel?.kind === "table" && sel.table === table.ad;
+  const tableSelected = nodeSelected;
 
   return (
     <div className={`tcard ${tableSelected ? "selected" : ""} ${table.gizli ? "is-hidden" : ""}`} style={{ width: NODE_WIDTH }}>

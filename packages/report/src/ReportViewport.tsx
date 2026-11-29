@@ -12,9 +12,9 @@ export function canvasScale(zoom: Zoom, box: { w: number; h: number }, width: nu
 }
 
 /** Yakınlaştırma yalnız görünümü değiştirir; kayıtlı rapor koordinatlarını değiştirmez. */
-export function ReportViewport({ width, height, children, banner, onBackground, page, theme, viewKey, tools }: {
+export function ReportViewport({ width, height, children, banner, onBack, onBackground, page, theme, viewKey, tools }: {
   width: number; height: number; children: (scale: number) => ReactNode;
-  banner?: ReactNode; onBackground?: () => void;
+  banner?: ReactNode; onBack?: () => void; onBackground?: () => void;
   page?: ReportPage; theme?: ThemeSnapshot | null; viewKey?: string;
   tools?: ReactNode;
 }) {
@@ -72,6 +72,7 @@ export function ReportViewport({ width, height, children, banner, onBackground, 
       </div>
     </div>
     <div className="canvas-zoom" role="group" aria-label="Tuval görünümü">
+      {onBack && <button type="button" className="canvas-back" title="Önceki sayfaya dön" onClick={onBack}>← Geri</button>}
       {tools}
       <select aria-label="Tuval ölçeği" value={zoom === 1 ? "actual" : typeof zoom === "number" ? "manual" : zoom}
         onChange={(e) => { if (e.target.value !== "manual") setZoom(e.target.value === "actual" ? 1 : e.target.value === "width" ? "width" : "fit"); }}>

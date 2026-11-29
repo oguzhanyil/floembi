@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -72,7 +72,7 @@ export async function testPrintLayout({ call, evaluate, waitFor, open, click, di
   const downloads = join(dir, "tasarim-pdf");
   await mkdir(downloads);
   await call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
-  await click("A4 önizleme");
+  await click("Baskı önizleme");
   await waitFor("document.querySelector('.print-download')?.download === 'FAT-0200.pdf'");
   await evaluate("document.querySelector('.print-download').click()");
   const pdf = join(downloads, "FAT-0200.pdf");
@@ -126,7 +126,7 @@ export async function testPrintLayout({ call, evaluate, waitFor, open, click, di
     await click(kind);
     await waitFor(`document.querySelectorAll('${grid} tr.band-part').length === 12`);
     assert.match(await evaluate(`document.querySelector('${grid} .band-text').innerText`), /Depo .+ · Kalem \d+/);
-    await click("A4 önizleme");
+    await click("Baskı önizleme");
     await waitFor(`document.querySelector('.print-download')?.download === '${number}.pdf'`);
     await evaluate("document.querySelector('.print-download').click()");
     const file = join(bandDownloads, number + ".pdf");
@@ -153,7 +153,7 @@ export async function testPrintLayout({ call, evaluate, waitFor, open, click, di
     await click("Alan / metin ekle");
     await setInput(`${label("Satır metni")}.querySelector('textarea')`, notes);
     await setInput(`${label("Metin boyutu (pt)")}.querySelector('input')`, "14");
-    await click("A4 önizleme");
+    await click("Baskı önizleme");
     await waitFor(`document.querySelector('.print-download')?.download === '${number}.pdf'`);
     await evaluate("document.querySelector('.print-download').click()");
     const file = join(overflow, number + ".pdf");

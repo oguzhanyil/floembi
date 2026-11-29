@@ -59,6 +59,8 @@ class SQLiteConnector:
             finally:
                 con.close()
         except sqlite3.Error as exc:
+            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN and not self.path.exists():
+                raise ConnectorError("SQLite dosyasına ulaşılamadı", code="unreachable") from exc
             raise ConnectorError("SQLite dosyası açılamadı", code="sqlite_error") from exc
 
     def test(self) -> dict:

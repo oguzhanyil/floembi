@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from tempfile import NamedTemporaryFile
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -31,7 +32,7 @@ from .print_forms import PrintTemplate
 from ..paginated.schema import Library
 
 FORMAT = "floem"
-FORMAT_VERSION = 6
+FORMAT_VERSION = 7
 MAX_JSON_BYTES = 50 * 1024 * 1024
 
 
@@ -63,14 +64,17 @@ def write(path: str | Path, content: FloemContent, db_file: str | Path, app_vers
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     manifest = {
         "format": FORMAT,
-        "format_version": max([5 if content.paginated.reports else 1, *(t.archive_version() for t in content.print_templates)]),
+        "format_version": 7 if any(p.key for t in content.paginated.reports for p in t.params) else
+            max([5 if content.paginated.reports else 1, *(t.archive_version() for t in content.print_templates)]),
         "app": f"Floem BI Desktop {app_version}",
         "created": content.manifest.get("created", now),
         "modified": now,
         "model": content.tanim.model.ad,
     }
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = None
     try:
+        with NamedTemporaryFile(dir=path.parent, prefix=".floem-", suffix=".tmp", delete=False) as file:
+            tmp = Path(file.name)
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             z.writestr("model.yaml", dump_model(content.tanim))
@@ -84,8 +88,10 @@ def write(path: str | Path, content: FloemContent, db_file: str | Path, app_vers
             z.write(db_file, "data.duckdb", compress_type=zipfile.ZIP_STORED)
         os.replace(tmp, path)
     except OSError as e:
-        tmp.unlink(missing_ok=True)
         raise FloemFileError(f"Dosya kaydedilemedi: {path}", str(e)) from e
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
     content.manifest = manifest
 
 
@@ -96,7 +102,10 @@ def _json(z: zipfile.ZipFile, name: str, default: Any) -> Any:
         return default
     if info.file_size > MAX_JSON_BYTES:
         raise FloemFileError(f"{name} beklenenden büyük")
-    return json.loads(z.read(info).decode("utf-8"))
+    try:
+        return json.loads(z.read(info).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise FloemFileError(f"{name} okunamadı", str(e)) from e
 
 
 def read(path: str | Path, db_dest: str | Path) -> FloemContent:
@@ -111,7 +120,11 @@ def read(path: str | Path, db_dest: str | Path) -> FloemContent:
         manifest = _json(z, "manifest.json", None)
         if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
             raise FloemFileError("Bu dosya bir Floem BI dosyası değil (manifest.json eksik)")
-        if int(manifest.get("format_version", 0)) > FORMAT_VERSION:
+        try:
+            version = int(manifest.get("format_version", 1))
+        except (TypeError, ValueError) as e:
+            raise FloemFileError("Dosya biçim sürümü okunamadı") from e
+        if version > FORMAT_VERSION:
             raise FloemFileError(
                 "Bu dosya Floem BI'ın daha yeni bir sürümüyle kaydedilmiş; uygulamayı güncelleyin",
                 f"dosya biçimi {manifest.get('format_version')}, desteklenen {FORMAT_VERSION}",
@@ -121,13 +134,24 @@ def read(path: str | Path, db_dest: str | Path) -> FloemContent:
             tanim = ModelTanimi.model_validate(yaml.safe_load(raw))
         except KeyError as e:
             raise FloemFileError("model.yaml eksik") from e
-        except (ValidationError, yaml.YAMLError) as e:
+        except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as e:
             raise FloemFileError("Model tanımı okunamadı", str(e)) from e
         diagram = _json(z, "diagram.json", {})
         report = _json(z, "report.json", {"version": 1, "pages": []})
+        if not isinstance(diagram, dict) or not isinstance(diagram.get("tables", {}), dict):
+            raise FloemFileError("Diyagramın tablo yerleşimleri okunamadı")
+        if not isinstance(report, dict) or not isinstance(report.get("pages", []), list):
+            raise FloemFileError("Rapor sayfaları okunamadı")
         try:
-            version = manifest.get("format_version", 1)
-            library = Library.model_validate(_json(z, "paginatedReports.json", None if version == 5 else {}))
+            library = Library.model_validate(_json(z, "paginatedReports.json", None if version in (5, 7) else {}))
+            if (manifest.get("app") in {f"Floem BI Desktop 0.1.{n}" for n in (0, 1, 2)}
+                    and any(k.id == "sap-b1-belgeleri" for k in tanim.veri_kaynaklari)):
+                for template in library.reports:
+                    if ((template.id, template.table) in {("teklif", "TeklifSatirlari"), ("fatura", "FaturaSatirlari")}
+                            and not any(p.key for p in template.params)):
+                        param = next((p for p in template.params if p.field == "DocNum" and p.op == "eq"), None)
+                        if param:
+                            param.key = True
             entries = _json(z, "documentTemplates.json", None if version in (2, 3, 4, 6) else [])
             if not isinstance(entries, list):
                 raise ValueError("Belge şablonları listesi eksik veya geçersiz")

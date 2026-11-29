@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine,
+    BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine,
     event, inspect, text,
 )
 from sqlalchemy.engine import Engine
@@ -27,6 +27,7 @@ users = Table(
     Column("email", String(254), nullable=False, unique=True),
     Column("name", String(120), nullable=False),
     Column("password_hash", String(255), nullable=False),
+    Column("deleted_at", DateTime(timezone=True)),
     # Sistem yöneticisi (Power BI'daki Fabric yöneticisi): e-posta sunucusu ve kullanıcı yetkilendirme
     Column("is_admin", Boolean, nullable=False, default=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
@@ -73,6 +74,17 @@ reports = Table(
     Column("published_by", Integer, ForeignKey("users.id"), nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=False, default=now),
     UniqueConstraint("workspace_id", "name"),
+)
+
+publish_uploads = Table(
+    "publish_uploads", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("size", BigInteger, nullable=False),
+    Column("received", BigInteger, nullable=False, default=0),
+    Column("updated_at", DateTime(timezone=True), nullable=False, default=now, index=True),
+    Column("result", Text),
 )
 
 # Rapor paylaşımı (H6: e-postayla paylaş). Paylaşılan kullanıcı raporu İzleyici olarak görür.
@@ -289,6 +301,9 @@ def _migrate(engine: Engine) -> None:
         with engine.begin() as c:
             c.execute(text("ALTER TABLE refresh_runs ADD COLUMN trigger VARCHAR(16) NOT NULL DEFAULT 'manual'"))
     cols = {c["name"] for c in inspect(engine).get_columns("users")}
+    if "deleted_at" not in cols:
+        with engine.begin() as c:
+            c.execute(text("ALTER TABLE users ADD COLUMN deleted_at TIMESTAMP"))
     if "is_admin" not in cols:
         with engine.begin() as c:
             c.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE"))

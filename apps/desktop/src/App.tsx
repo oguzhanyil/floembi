@@ -1,17 +1,20 @@
+import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
 import { ApplicationThemeControl } from "@floem/report";
 import type { ConnectResult, Connection, ImportItem, ViewAs } from "@floem/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClientProvider, toUiError, useClient } from "./api";
 import { DateTableDialog } from "./components/DateTableDialog";
 import { ErrorBox } from "./components/ErrorBox";
+import { ToolButton } from "./components/ToolIcon";
+import { DataSourceDialog } from "./components/DataSourceDialog";
 import { FormulaBar, type MeasureEdit } from "./components/FormulaBar";
-import { GetDataDialog } from "./components/GetDataDialog";
+import { GetDataDialog, type GetDataMode } from "./components/GetDataDialog";
 import { JobDialog } from "./components/JobDialog";
 import { PublishDialog } from "./components/PublishDialog";
 import { Navigator, type SelectedObject } from "./components/Navigator";
-import { SqlView } from "./components/SqlView";
+import { SqlView, type SqlSource } from "./components/SqlView";
 import { DocumentProvider, useDocument } from "./document";
-import { DataView } from "./data/DataView";
+import { DataView } from "./components/DataView";
 import { ModelView } from "./model/ModelView";
 import { ReportView } from "./report/ReportView";
 import { PrintDesigner } from "./print/PrintDesigner";
@@ -50,9 +53,11 @@ function Shell() {
   }, [doc]);
   const [reportToolbar, setReportToolbar] = useState<HTMLDivElement | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [getData, setGetData] = useState(false);
+  const [editSourceDoc, setEditSourceDoc] = useState("");
+  const [getData, setGetData] = useState<GetDataMode | null>(null);
+  const [sqlSource, setSqlSource] = useState<SqlSource | null>(null);
   const [navigator, setNavigator] = useState<ConnectResult | null>(null);
-  const [publishing, setPublishing] = useState(false);
+  const [publishMode, setPublishMode] = useState<"publish" | "settings" | null>(null);
   const [measureEdit, setMeasureEdit] = useState<MeasureEdit | null>(null);
   const [dateDialog, setDateDialog] = useState(false);
   const [transform, setTransform] = useState<{ table?: string } | null>(null);
@@ -81,6 +86,8 @@ function Shell() {
 
   const tableCount = doc?.model.tablolar.length ?? 0;
   const busy = job?.status === "running";
+  const sourceIds = new Set(doc?.model.tablolar.map(t => t.sorgu?.kaynak));
+  const sources = doc?.model.veri_kaynaklari.filter(s => sourceIds.has(s.id)) ?? [];
 
   async function reopen(c: Connection) {
     // Kayıtlı bağlantıyı Gezgin'de aç (şifre Windows'ta kayıtlı olmalı)
@@ -111,6 +118,12 @@ function Shell() {
     if (ok) setNavigator(null);
   }
 
+  function openSql(connection: ConnectResult, database = connection.database) {
+    setNavigator(null);
+    setSqlSource({ id: connection.id, database, databases: connection.databases });
+    setView("sql");
+  }
+
   async function refresh(tables?: string[]) {
     try {
       trackJob(await client.startRefresh(tables));
@@ -122,12 +135,12 @@ function Shell() {
   return (
     <div className="app">
       <header className="titlebar">
-        <span className="brand">Floem BI</span>
+        <img className="brand" src={brandLogo} alt="FloemData" />
         <span className="doc">
           {doc?.name ?? "…"}
           {doc?.dirty && <span className="dirty" title="Kaydedilmemiş değişiklikler var"> ●</span>}
         </span>
-        {doc?.path && <span className="doc-path">{doc.path}</span>}
+        {doc?.path && <span className="doc-path" title={doc.path}>{doc.path}</span>}
       <ApplicationThemeControl />
       </header>
 
@@ -147,18 +160,12 @@ function Shell() {
           </button>
           <span className="ribbon-label">Dosya</span>
         </div>
-        <div className="ribbon-group">
-          <button className="ribbon-btn" aria-pressed={view === "belge"} onClick={() => setView("belge")}>
-            <span className="ribbon-ico">▧</span>Belge Tasarımcısı
-          </button>
-          <span className="ribbon-label">Belgeler</span>
-        </div>
         {view === "rapor" && (tableCount > 0 || doc?.report.pages.some((p) => p.visuals.length > 0)) && <div className="ribbon-group">
           <div ref={setReportToolbar} />
           <span className="ribbon-label">Rapor</span>
         </div>}
         <div className="ribbon-group">
-          <button className="ribbon-btn" onClick={() => setGetData(true)}>
+          <button className="ribbon-btn" onClick={() => setGetData("tables")}>
             <span className="ribbon-ico">⛃</span>Veri al
           </button>
           <button
@@ -172,24 +179,25 @@ function Shell() {
           <button className="ribbon-btn" onClick={() => setView("sql")}>
             <span className="ribbon-ico">⌨</span>SQL sorgusu
           </button>
-          <button
-            className="ribbon-btn"
+          <ToolButton className="ribbon-btn" icon="connect" label="Bağlantıyı değiştir"
+            onClick={() => setEditSourceDoc(doc!.id)} disabled={busy || !sources.length} />
+          <ToolButton className="ribbon-btn" icon="refresh" label="Yenile · Tüm tabloları kaynaktan yeniden yükle"
             onClick={() => void refresh()}
             disabled={busy || !doc?.model.tablolar.some((t) => t.sorgu)}
-            title="Tüm tabloları kaynaktan yeniden yükle"
-          >
-            <span className="ribbon-ico">⟳</span>Yenile
-          </button>
+          />
           <span className="ribbon-label">Veri</span>
         </div>
         <div className="ribbon-group">
           <button
             className="ribbon-btn"
-            onClick={() => setPublishing(true)}
+            onClick={() => setPublishMode("publish")}
             disabled={busy || tableCount === 0}
             title="Raporu floembi.app'te yayımla"
           >
             <span className="ribbon-ico">☁</span>Yayımla
+          </button>
+          <button className="ribbon-btn" title="Floemway ayarları" onClick={() => setPublishMode("settings")}>
+            <span className="ribbon-ico" aria-hidden="true">⚙</span>Floemway
           </button>
           <span className="ribbon-label">Paylaş</span>
         </div>
@@ -282,7 +290,7 @@ function Shell() {
               <h2>Rapora veri ekleyin</h2>
               <p>Başlamak için bir kaynağa bağlanın. Yüklediğiniz tablolar burada görselleştirilebilecek.</p>
               <div className="start-actions">
-                <button className="tile" onClick={() => setGetData(true)}>
+                <button className="tile" onClick={() => setGetData("tables")}>
                   <strong>Veri al</strong>
                   <span>SQL Server, HANA, SQLite veya REST</span>
                 </button>
@@ -299,7 +307,7 @@ function Shell() {
           </div> : doc && <PrintDesigner key={doc.id} />)}
           {view === "model" && (
             <ModelView
-              onGetData={() => setGetData(true)}
+              onGetData={() => setGetData("tables")}
               onRefreshTable={(t) => void refresh([t])}
               onTransformTable={(t) => setTransform({ table: t })}
               onEditMeasure={(name) => setMeasureEdit({ mode: "edit", name })}
@@ -309,7 +317,9 @@ function Shell() {
           {view === "sql" && (
             <SqlView
               connections={connections}
-              onNewConnection={() => setGetData(true)}
+              source={sqlSource}
+              onSourceChange={setSqlSource}
+              onNewConnection={() => setGetData("sql")}
               onImport={(connectionId, database, sql, name) => startImport(connectionId, [{ database, sql, name }])}
               onProcedure={(connectionId, item) => startImport(connectionId, [item])}
             />
@@ -326,7 +336,7 @@ function Shell() {
             <div className="empty-state">
               <h2>Tablo görünümü</h2>
               <p>Modelde henüz tablo yok. Veri al ile tabloları yükleyin.</p>
-              <button className="primary" onClick={() => setGetData(true)}>
+              <button className="primary" onClick={() => setGetData("tables")}>
                 Veri al
               </button>
             </div>
@@ -334,20 +344,26 @@ function Shell() {
         </main>
       </div>
 
+      {doc && editSourceDoc === doc.id && sources.length > 0 && <DataSourceDialog
+        sources={sources} connections={connections} onClose={() => setEditSourceDoc("")}
+        onConnected={c => setConnections(current => [...current.filter(item => item.id !== c.id), c])} />}
       {getData && (
         <GetDataDialog
-          onClose={() => setGetData(false)}
-          onConnected={(c) => {
-            setGetData(false);
-            refreshConnections();
-            setNavigator(c);
+          initialMode={getData}
+          onClose={() => setGetData(null)}
+          onConnected={(c, mode) => {
+            setGetData(null);
+            setConnections((current) => [...current.filter((item) => item.id !== c.id), c]);
+            if (mode === "sql") openSql(c);
+            else setNavigator(c);
           }}
         />
       )}
-      {navigator && <Navigator connection={navigator} onClose={() => setNavigator(null)} onLoad={loadFromNavigator} />}
-      {opening && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Dosya açılıyor"><div className="modal" role="status" aria-busy="true"><h2>Dosya açılıyor…</h2><p>Power BI dosyalarında yerleşim, model ve gömülü veri aktarımı biraz sürebilir.</p></div></div>}
+      {navigator && <Navigator connection={navigator} onClose={() => setNavigator(null)} onLoad={loadFromNavigator}
+        onOpenSql={(database) => openSql(navigator, database)} />}
+      {opening && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Dosya açılıyor"><div className="modal" role="status" aria-busy="true"><h2><span className="loading-spinner" aria-hidden="true" /> Dosya açılıyor…</h2><p>Power BI dosyalarında yerleşim, model ve gömülü veri aktarımı biraz sürebilir.</p></div></div>}
       {job && <JobDialog onShowModel={() => setView("model")} />}
-      {publishing && <PublishDialog onClose={() => setPublishing(false)} />}
+      {publishMode && <PublishDialog mode={publishMode} onClose={() => setPublishMode(null)} />}
       {rolesOpen && <RolesDialog onClose={() => setRolesOpen(false)} />}
       {viewAsOpen && (
         <ViewAsDialog

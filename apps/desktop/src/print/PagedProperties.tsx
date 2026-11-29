@@ -1,4 +1,5 @@
 import type { Calculation, Condition, PagedReport, PrintBand, PrintFormat, PrintItem } from "@floem/client";
+import { ToolButton } from "../components/ToolIcon";
 import { paperWidth, tools } from "./pagedModel";
 
 export function Choice({
@@ -160,9 +161,8 @@ export function PagedProperties({
       </div>
       <div className="pg-actions">
         {["Sola", "Ortala", "Sağa"].map((s, i) => (
-          <button key={s} onClick={() => edit({ x: ((width - o.w) * i) / 2 })}>
-            {s}
-          </button>
+          <ToolButton key={s} label={s} icon={i === 1 ? "center" : "left"}
+            className={i === 2 ? "pg-align-right" : ""} onClick={() => edit({ x: ((width - o.w) * i) / 2 })} />
         ))}
       </div>
       {o.kind === "text" && (
@@ -171,6 +171,21 @@ export function PagedProperties({
           <textarea value={o.text ?? ""} onChange={(e) => edit({ text: e.target.value })} />
         </label>
       )}
+      {o.kind === "image" && <label>Görsel dosyası
+        <input type="file" accept="image/png,image/jpeg" onChange={e => {
+          const input = e.currentTarget, file = input.files?.[0];
+          if (!file) return;
+          input.setCustomValidity("");
+          if (file.size > 1000000 || !["image/png","image/jpeg"].includes(file.type)) {
+            input.setCustomValidity("En fazla 1 MB boyutunda PNG veya JPEG seçin.");
+            input.reportValidity();
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => edit({imageData:String(reader.result)});
+          reader.readAsDataURL(file);
+        }} />
+      </label>}
       {o.kind === "text" && (
         <label>
           <input
@@ -344,7 +359,7 @@ export function PagedProperties({
           />
         </label>
       </div>
-      <button onClick={() => edit({ background: null })}>Dolguyu temizle</button>
+      <ToolButton icon="erase" label="Dolguyu temizle" onClick={() => edit({ background: null })} />
       {(o.kind === "line" || o.kind === "box") && (
         <Num
           label="Çizgi kalınlığı (mm)"
@@ -390,7 +405,7 @@ export function PagedProperties({
           </label>
         </>
       )}
-      <button onClick={remove}>Nesneyi kaldır</button>
+      <ToolButton icon="remove" label="Nesneyi kaldır" onClick={remove} />
     </fieldset>
   );
 }

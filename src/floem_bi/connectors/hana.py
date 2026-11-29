@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pyodbc
 
-from .base import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ExtractColumn, ForeignKey, ResultSet, SourceRef
+from .base import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ExtractColumn, ForeignKey, ResultSet, SourceRef, odbc_unreachable
 from .sqlguard import ensure_read_only
 
 
@@ -57,21 +57,26 @@ class HanaConnector:
         self.driver = _driver()
 
     @contextmanager
-    def _connect(self, timeout: int | None = None):
+    def _connect(self, timeout: int | None = None, schema: str | None = None):
         connection_string = (
             f"DRIVER={_odbc(self.driver)};SERVERNODE={_odbc(self.spec.server)};"
             f"UID={_odbc(self.spec.user)};PWD={_odbc(self.spec.password)}"
         )
+        con = None
         try:
             con = pyodbc.connect(connection_string, timeout=self.spec.login_timeout, autocommit=True)
             if timeout:
                 con.timeout = timeout
             try:
+                if schema:
+                    con.execute(f"SET SCHEMA {_quote(schema)}").close()
                 yield con
             finally:
                 con.close()
         except pyodbc.Error as exc:
             # ODBC hata metni bağlantı dizisini taşıyabileceği için açıklamaya eklenmez.
+            if exc.args and odbc_unreachable(str(exc.args[0]), connecting=con is None):
+                raise ConnectorError("SAP HANA sunucusuna ulaşılamadı", code="unreachable") from exc
             raise ConnectorError("SAP HANA bağlantısı veya sorgusu başarısız", code="hana_error") from exc
 
     def _fetch(self, sql: str, params: tuple = (), database: str | None = None) -> list[tuple]:
@@ -110,9 +115,10 @@ class HanaConnector:
     def foreign_keys(self, database: str) -> list[ForeignKey]:
         return []
 
-    def _execute(self, sql: str, limit: int, timeout: int, metadata: list[ColumnInfo] | None = None) -> ResultSet:
+    def _execute(self, sql: str, limit: int, timeout: int, metadata: list[ColumnInfo] | None = None,
+                 schema: str | None = None) -> ResultSet:
         start = time.perf_counter()
-        with self._connect(timeout) as con:
+        with self._connect(timeout, schema) as con:
             cursor = con.cursor().execute(sql)
             names = [d[0] for d in cursor.description or []]
             data = [list(row) for row in cursor.fetchmany(limit + 1)]
@@ -126,7 +132,7 @@ class HanaConnector:
         return self._execute(f"SELECT * FROM {_quote(schema)}.{_quote(table)}", max(1, min(limit, 1000)), 60, columns)
 
     def run_query(self, database: str | None, sql: str, limit: int = 1000, timeout: int = 60) -> ResultSet:
-        return self._execute(ensure_read_only(sql, None), limit, timeout)
+        return self._execute(ensure_read_only(sql, None), limit, timeout, schema=database or self.spec.database)
 
     @contextmanager
     def extract(self, source: SourceRef, timeout: int = 0):
@@ -139,7 +145,8 @@ class HanaConnector:
         else:
             sql = ensure_read_only(source.sql or "", None)
             metadata = []
-        with self._connect(timeout or None) as con:
+        query_schema = (source.database or self.spec.database) if source.sql else None
+        with self._connect(timeout or None, query_schema) as con:
             cursor = con.cursor().execute(sql)
             try:
                 yield _Extraction(cursor, metadata)

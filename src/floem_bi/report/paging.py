@@ -5,7 +5,29 @@ import json
 from ..compiler import CompiledQuery
 
 
-def paged_result(model, engine, q, compile_for, group, labels, meta, revision, user, roles):
+def ordered_rows(compiled, group, explicit, sort_maps, where, params, limit, offset=0):
+    aliases = [f'c{i}' for i in range(len(compiled.columns))]
+    source = f'({compiled.sql}) AS _grid({",".join(aliases)})'
+    specified = {o.index for o in explicit}
+    ordering = [f'_grid.c{o.index} {"DESC" if o.desc else "ASC"} NULLS LAST' for o in explicit]
+    time_keys = set(compiled.time_keys)
+    bindings = [*compiled.parameters, *params]
+    for i in range(len(group)):
+        if i not in specified:
+            if i in sort_maps:
+                lookup = sort_maps[i]
+                ordering.append(f'(SELECT MIN(s) FROM ({lookup.sql}) AS sort_map(label,s) '
+                                f'WHERE label IS NOT DISTINCT FROM _grid.c{i}) ASC NULLS LAST')
+                time_keys.update(lookup.time_keys)
+                bindings.extend(lookup.parameters)
+            ordering.append(f'_grid.c{i} ASC NULLS LAST')
+    if not ordering:
+        ordering = [f'_grid.{name} ASC NULLS LAST' for name in aliases]
+    sql = f'SELECT * FROM {source}{where} ORDER BY {",".join(ordering)} LIMIT {limit} OFFSET {offset}'
+    return CompiledQuery(sql, compiled.dialect, compiled.columns, time_keys, bindings)
+
+
+def paged_result(model, engine, q, compile_for, group, labels, meta, revision, user, roles, sort_maps):
     from .query import QueryError, _num
     page = q.page
     snapshot = hashlib.sha256(json.dumps([revision, getattr(user, "upn", None), roles], sort_keys=True).encode()).hexdigest()
@@ -51,12 +73,7 @@ def paged_result(model, engine, q, compile_for, group, labels, meta, revision, u
     def execute(sql, columns):
         return engine.execute(CompiledQuery(sql, compiled.dialect, columns, compiled.time_keys, params))
     total_rows = execute(f"SELECT count(*) FROM {source}{where}", ["count"]).rows[0][0]
-    ordering = [(o.index, o.desc) for o in q.order_by]
-    ordering += [(i, False) for i in range(len(group)) if i not in {o.index for o in q.order_by}]
-    if not ordering:
-        ordering = [(i, False) for i in range(count)]
-    order = ",".join(f"{aliases[i]} {'DESC' if desc else 'ASC'} NULLS LAST" for i, desc in ordering)
-    result = execute(f"SELECT * FROM {source}{where} ORDER BY {order} LIMIT {page.size} OFFSET {page.offset}", compiled.columns)
+    result = engine.execute(ordered_rows(compiled, group, q.order_by, sort_maps, where, params, page.size, page.offset))
     total = None
     if q.totals and group and labels:
         t = engine.execute(compile_for([], None, []))

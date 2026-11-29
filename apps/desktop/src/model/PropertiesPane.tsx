@@ -45,11 +45,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /** Power BI model görünümündeki "Özellikler" bölmesi. */
 export function PropertiesPane({
-  selection, onSelect, onPreview, onEditRelationship, onRefresh, onTransform, onNewMeasure,
+  selection, onSelect, onPreview, onEditSource, onEditRelationship, onRefresh, onTransform, onNewMeasure,
 }: {
   selection: Selection;
   onSelect: (s: Selection) => void;
   onPreview: (table: string) => void;
+  onEditSource: (table: string) => void;
   onEditRelationship: (kimden: string, kime: string) => void;
   onRefresh: (table: string) => void;
   onTransform: (table: string) => void;
@@ -243,6 +244,7 @@ export function PropertiesPane({
           </Section>
         )}
         <div className="prop-actions">
+          {t.kaynak.katman === "veri" && <button onClick={() => onEditSource(t.ad)}>Kaynağı düzenle</button>}
           <button onClick={() => onPreview(t.ad)}>Veriyi önizle</button>
           <button onClick={() => onNewMeasure(t.ad)}>Yeni ölçü</button>
           {src && <button onClick={() => onRefresh(t.ad)}>Yenile</button>}

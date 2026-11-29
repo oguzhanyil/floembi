@@ -17,7 +17,7 @@ export async function testPaged({ call, evaluate, waitFor, open, dir, source, ou
   await evaluate(`window.fixture.paged=${JSON.stringify(path)}`);
   await open("paged");
   const btn = (s) =>
-    `[...document.querySelectorAll('.pg-studio button')].find(b=>b.textContent.trim()===${JSON.stringify(s)})`;
+    `[...document.querySelectorAll('.pg-studio button')].find(b=>(b.getAttribute('aria-label') || b.textContent.trim())===${JSON.stringify(s)})`;
   const click = async (s) => {
     await waitFor(btn(s));
     await evaluate(`${btn(s)}.click()`);
@@ -50,7 +50,7 @@ export async function testPaged({ call, evaluate, waitFor, open, dir, source, ou
     }
   }
   await click("Tasarım");
-  await click("Kopyala");
+  await click("Raporu kopyala");
   await click("Yeni sürüm başlat");
   const pointOf = (selector) =>
     evaluate(
@@ -139,16 +139,20 @@ export async function testPaged({ call, evaluate, waitFor, open, dir, source, ou
   await evaluate("document.querySelector('.ribbon-btn[title=\"Ctrl+S\"]').click()");
   await waitFor('!document.querySelector(".dirty")');
   await open("paged");
-  await waitFor("document.querySelector('.pg-toolbar').innerText.includes('kopyası')");
-  const tab = `[...document.querySelectorAll('.print-top button')].find(b=>b.textContent==='Fatura')`;
-  await evaluate(tab + ".click()");
+  await waitFor("document.querySelector('.design-picker [role=option][data-design^=\"paged:\"]') && [...document.querySelectorAll('.design-picker [role=option]')].some(o=>o.textContent.includes('kopyası'))");
+  const changeKind = async value => {
+    await evaluate("document.querySelector('.design-picker input').click()");
+    const selector = value === "paged" ? '[data-design^="paged:"]' : '[data-design="form:'+value+'"]';
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  };
+  await changeKind("invoice");
   await waitFor("document.querySelector('[aria-label=\"Taşınabilir belge başlığı\"]')");
   const h = "[aria-label='Taşınabilir belge başlığı']",
     hPos = await pointOf(h);
   await drag(hPos, { x: hPos.x + 42, y: hPos.y + 14 });
   await waitFor(`parseFloat(document.querySelector(${JSON.stringify(h)}).style.left)>0`);
   const legacy = (s) =>
-    `[...document.querySelectorAll('.print-studio button')].find(b=>b.textContent.trim()===${JSON.stringify(s)})`;
+    `[...document.querySelectorAll('.print-studio button')].find(b=>(b.getAttribute('aria-label') || b.textContent.trim())===${JSON.stringify(s)})`;
   await evaluate(legacy("Metin kutusu ekle") + ".click()");
   await waitFor("document.querySelector('[aria-label^=\"Metin kutusu Metin\"]')");
   const free = ".free-form-box.selected",
@@ -173,7 +177,7 @@ export async function testPaged({ call, evaluate, waitFor, open, dir, source, ou
     "(()=>{const e=document.querySelector('.free-form-box textarea');e.value='Teslim alan: {CardName}';e.blur()})()",
   );
   await waitFor("document.querySelector('.free-form-box.selected')?.textContent.includes('Teslim alan:')");
-  await evaluate(legacy("A4 önizleme") + ".click()");
+  await evaluate(legacy("Baskı önizleme") + ".click()");
   await waitFor("document.querySelector('.print-download')");
   await evaluate("document.querySelector('.print-download').click()");
   const pdf = join(target, "FAT-0200.pdf");
@@ -181,12 +185,13 @@ export async function testPaged({ call, evaluate, waitFor, open, dir, source, ou
     await new Promise((r) => setTimeout(r, 100));
   assert((await stat(pdf)).size > 2000);
   if (output) await copyFile(pdf, join(output, "Serbest-FAT-0200.pdf"));
-  await evaluate("document.querySelector('.print-top button:last-child').click()");
+  await changeKind("paged");
   await waitFor("document.querySelector('.pg-toolbar')");
-  await evaluate(
-    `(()=>{const s=[...document.querySelectorAll('.pg-toolbar label')].find(l=>l.textContent.startsWith('Yeni rapor kaynağı')).querySelector('select');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}))})()`,
-  );
   await click("Yeni rapor");
+  await evaluate(
+    `(()=>{const s=document.querySelector('.pg-new-dialog[open] select');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+  );
+  await click("Oluştur");
   await click("Baskı önizleme");
   await waitFor("document.querySelector('.paged-paper')?.textContent.includes('Belge başlığı')");
   assert.match(await evaluate("document.querySelector('.paged-controls span').textContent"), /1 \/ 1/);

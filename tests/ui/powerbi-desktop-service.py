@@ -4,6 +4,7 @@ import struct
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import tempfile
 import sys
@@ -42,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="floem-powerbi-ui-", dir=sys.argv[1] if 
             {"value": "rapor da açılır", "textStyle": {"fontStyle": "italic", "color": "#164D82"}}]}]
     container["config"] = json.dumps(config)
     with zipfile.ZipFile(text, "w") as z: z.writestr("Report/Layout", json.dumps(layout).encode("utf-16-le"))
-    native = ROOT / "research/repos/pbixray/data/abc.pbix"
+    native = Path(os.environ.get("FLOEM_TEST_PBIXRAY_ABC", ROOT / "research/repos/pbixray/data/abc.pbix"))
     pbix = None
     if native.is_file():
         pbix = area / "Native.pbix"
@@ -88,6 +89,19 @@ with tempfile.TemporaryDirectory(prefix="floem-powerbi-ui-", dir=sys.argv[1] if 
     paths = {"appearance": str(appearance), "project": str(project), "broken": str(broken), "text": str(text), "pbix": str(pbix) if pbix else None, "saved": str(area / "Saved.floem")}
     before = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for k, p in paths.items() if p and k != "saved"}
     app = create_app("powerbi-ui-fixture", store=ConnectionStore(area / "store", use_keyring=False), work_dir=area / "work")
+    if os.environ.get("FLOEM_UI_GATEWAY_SETTINGS") == "1":
+        import socket
+        import threading
+        import uvicorn
+        from gateway_settings_server import setup
+
+        publish, _, _ = setup(area / "publish")
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        paths["gatewayServer"] = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        web = uvicorn.Server(uvicorn.Config(publish, log_level="warning"))
+        threading.Thread(target=web.run, kwargs={"sockets": [sock]}, daemon=True).start()
     with TestClient(app) as client:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self): self.proxy()

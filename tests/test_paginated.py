@@ -23,7 +23,10 @@ def test_subreport_link_reprints_headers_and_exports_word():
     parent, child, *rest = library().reports
 
     class Source:
-        def rows(self, t, link=""):
+        def choices(self, _):
+            return {"Fatura numarası": ["FAT-TEST"]}
+
+        def rows(self, t, link="", **_):
             if t.id == parent.id:
                 return [
                     dict(
@@ -143,7 +146,10 @@ def test_formula_types_and_dynamic_pivot():
     assert evaluate(cond, row, Totals([row]), 1) == "Evet"
 
     class Source:
-        def rows(self, *_args):
+        def choices(self, _):
+            return {}
+
+        def rows(self, *_args, **_kwargs):
             return [
                 dict(ItemCode="X", WhsCode="A", LineTotal=20),
                 dict(ItemCode="X", WhsCode="A", LineTotal=10),
@@ -280,3 +286,80 @@ def test_blank_document_needs_no_source_and_fills_one_sheet(tmp_path):
         )
         result = run(Library(reports=[report]), Run(report="blank"), SnapshotSource(*doc._semantic_engine()))
         assert len(result["pages"]) == 1 and "Alt metin" in result["pages"][0]
+
+
+def test_document_number_and_linked_lines_filter_large_snapshot_before_limit():
+    import duckdb
+    from floem_bi.engine.duckdb_engine import DuckDBEngine
+    from floem_bi.model import ModelTanimi, SemanticModel
+    from floem_bi.paginated.schema import Parameter
+    from floem_bi.paginated.source import MAX_CHOICES, SnapshotSource
+
+    header = Template(id="header", name="Belge", table="Header",
+                      params=[Parameter(field="DocNum", label="Numara", default="0")],
+                      bands=[Band(kind="detail", height=10, objects=[
+                          obj("subreport", field="DocNum", target="lines", childField="DocNum"),
+                      ])])
+    lines = Template(id="lines", name="Kalemler", table="Lines",
+                     bands=[Band(kind="detail", objects=[obj(field="LineNum")])])
+    lib = Library(reports=[header, lines])
+    model = SemanticModel(ModelTanimi.model_validate({
+        "model": {"ad": "Test"},
+        "tablolar": [{"ad": table, "kaynak": {"katman": "veri", "tablo": table},
+                     "sutunlar": [{"ad": col, "tip": "int64"} for col in cols]}
+                    for table, cols in [("Header", ["DocNum"]), ("Lines", ["DocNum", "LineNum"])]],
+        "roller": [{"ad": "Saha", "tablo_izinleri": [
+            {"tablo": "Header", "filtre": "Header[DocNum] >= 90000"},
+            {"tablo": "Lines", "filtre": "Lines[LineNum] > 0"},
+        ]}],
+    }))
+    with duckdb.connect() as con:
+        con.execute("CREATE SCHEMA veri")
+        con.execute("CREATE TABLE veri.Header AS SELECT i DocNum FROM range(200000) t(i)")
+        con.execute("CREATE TABLE veri.Lines AS SELECT i // 5 DocNum, i % 5 LineNum FROM range(1000000) t(i)")
+        source = SnapshotSource(model, DuckDBEngine(None, model, con=con), roles=["Saha"])
+        result = run(lib, Run(report="header", values={"Numara": "0199999"}), source)
+        assert result["count"] == 1
+        assert sorted(row[0] for row in result["sheet"]) == [1, 2, 3, 4]
+        assert len(result["options"]["Numara"]) == MAX_CHOICES
+        assert all(int(v) >= 90000 for v in result["options"]["Numara"])
+        assert "199999" not in result["options"]["Numara"]
+        assert run(lib, Run(report="header", values={"Numara": "70000"}), source)["count"] == 0
+        header.params[0].op = "ge"
+        assert run(lib, Run(report="header", values={"Numara": 199998}), source)["count"] == 2
+        header.params[0].op = "eq"
+        header.params[0].key = True
+        newest = run(lib, Run(report="header"), source)
+        assert newest["count"] == 1 and newest["navigation"] == {
+            "first": "90000", "previous": "199998", "current": "199999", "next": None, "last": "199999",
+            "position": 110000, "total": 110000}
+
+
+def test_key_text_document_numbers_with_gaps_and_duplicates(tmp_path):
+    from floem_bi.document import Document
+    from floem_bi.model.schema import Tablo, TabloKaynak, Sutun
+    from floem_bi.paginated.schema import Parameter
+    from floem_bi.paginated.source import SnapshotSource
+    with closing(Document.new(tmp_path)) as doc:
+        doc.con.execute("CREATE TABLE veri.docs AS SELECT * FROM (VALUES ('9'),('10'),('10'),('105'),(NULL)) t(n)")
+        doc.tanim.tablolar.append(Tablo(ad="Docs", kaynak=TabloKaynak(katman="veri", tablo="docs"), sutunlar=[Sutun(ad="n")]))
+        param = Parameter(field="n", label="Numara", key=True)
+        template = Template(id="doc", name="Belge", table="Docs", params=[param], bands=[Band(kind="detail", objects=[obj(field="n")])])
+        lib = Library(reports=[template])
+        source = SnapshotSource(*doc._semantic_engine())
+        preview = run(lib, Run(report="doc", values={"Numara":"10"}), source)
+        assert preview["count"] == 2 and preview["navigation"] == {
+            "current":"10", "first":"9", "previous":"9", "next":"105", "last":"105", "position":2, "total":3}
+        missing = run(lib, Run(report="doc", values={"Numara":"11"}), source)["navigation"]
+        assert missing["position"] is None and missing["total"] == 3
+        assert run(lib, Run(report="doc"), source)["navigation"]["current"] == "105"
+        template.params.append(Parameter(field="n", label="Arama", kind="text", op="contains"))
+        scoped = run(lib, Run(report="doc", values={"Arama":"1", "Numara":"10"}), source)
+        assert scoped["count"] == 2
+        assert (scoped["navigation"]["position"], scoped["navigation"]["total"]) == (1, 2)
+        with pytest.raises(ValueError, match="anahtar"):
+            Template.model_validate({**template.model_dump(), "params":[param, param.model_copy(update={"label":"İkinci"})]})
+        doc.con.execute("DELETE FROM veri.docs")
+        empty = run(lib, Run(report="doc"), source)
+        assert empty["count"] == empty["navigation"]["total"] == 0
+        assert all(v is None for k, v in empty["navigation"].items() if k != "total")

@@ -9,15 +9,14 @@
 }
 .pg-toolbar,
 .pg-actions,
-.pg-palette,
-.pg-fields {
+.pg-palette {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
 .pg-toolbar {
   align-items: end;
-  padding: 8px 16px;
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -78,10 +77,69 @@
 .pg-panel button {
   font-size: 12px;
 }
+.pg-object-list,
+.pg-fields {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  max-height: 14rem;
+  overflow: auto;
+  margin-block: 5px;
+}
+.print-studio :is(.pg-fields, .pg-object-list) button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: start;
+  min-width: 0;
+  padding: 4px 6px;
+  border-color: transparent;
+}
+.pg-panel button svg { flex: none; }
+.pg-fields button span, .pg-object-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.print-studio .pg-panel button:is([aria-current="true"], [aria-pressed="true"]) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 650;
+}
+.pg-palette { margin-bottom: 6px; }
+.pg-align-right svg { transform: scaleX(-1); }
 .pg-stage {
+  position: relative;
   padding: 20px 26px;
   background: #e4e9ed;
 }
+.pg-marquee {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 1px solid #0878bd;
+  background: rgb(8 120 189 / 15%);
+}
+.pg-context-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 154px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px #0003;
+}
+.print-studio .pg-context-menu button {
+  width: 100%;
+  text-align: start;
+  border: 0;
+}
+.print-studio .pg-context-menu button:hover { background: var(--accent-soft); }
 .pg-sheet {
   background: white;
   color: #172e40;
@@ -193,3 +251,12 @@
   font: 8px monospace;
   color: #4e6473;
 }
+.pg-new-dialog {
+  width: min(380px, 92vw);
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pg-new-dialog::backdrop { background: #0006; }

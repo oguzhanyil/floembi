@@ -13,6 +13,7 @@ import hmac
 import os
 import shutil
 import threading
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -23,19 +24,22 @@ from pydantic import ValidationError, BaseModel, ConfigDict, Field, model_valida
 
 from ..connectors import ConnectionSpec, ConnectorError, ResultSet, SourceRef, json_value
 from ..connectors.sqlserver import make_connector
-from ..document import Document, DocumentError, FloemFileError, ImportItem, Job, JobConflict, JobRunner, JobTable, OpsIn
-from ..model.schema import VeriKaynagi
+from ..document import APP_VERSION, Document, DocumentError, FloemFileError, ImportItem, Job, JobConflict, JobRunner, JobTable, OpsIn
+from ..model.schema import TabloSorgu, VeriKaynagi
 from ..model.semantic import ModelError
 from ..transform import parse_steps
 from ..report import QueryError, VisualQuery
 from .connections import ConnectionStore
 from .publish import PublishClient
+from ..gateway.settings import GatewayCreateIn, GatewayNameIn, GatewaySourceEditIn, GatewaySourceIn
 from .component_library import ComponentStore
 from ..report.schema import ComponentDefinition
 from ..document.print_forms import FormKind, PrintTemplate, read_form
 from ..compiler import CompileError
 from ..paginated.schema import Library, Run as PaginatedRun
-from ..paginated.source import SnapshotSource
+from ..paginated.source import SnapshotSource, document_tables
+from ..paginated.latest_key import snapshot_matches_source
+from ..importer.loader import Cancelled
 from ..paginated.service import run as run_paginated
 
 
@@ -74,7 +78,12 @@ class ImportItemIn(BaseModel):
         return self
 
 
+class RelationshipSelection(BaseModel):
+    tables: list[str] = Field(min_length=2)
+
+
 class ImportIn(BaseModel):
+    detect_on_import: bool = True  # Eski Desktop istemcilerinin yükleme davranışı
     connection_id: str
     database: str | None = None
     items: list[ImportItemIn] = Field(min_length=1, max_length=200)
@@ -89,6 +98,25 @@ class TransformIn(BaseModel):
 
 class RefreshIn(BaseModel):
     tables: list[str] | None = None
+
+
+class TransformBatchIn(BaseModel):
+    changes: list[TransformIn] = Field(min_length=1)
+
+
+class SourceRefreshIn(BaseModel):
+    source_id: str = Field(min_length=1, max_length=160)
+    connection_id: str = Field(min_length=1, max_length=160)
+    database: str | None = Field(default=None, max_length=128)
+
+
+class TableSourceIn(BaseModel):
+    model_table: str = Field(min_length=1)
+    connection_id: str | None = None
+    database: str | None = None
+    schema_name: str | None = None
+    table: str | None = None
+    sql: str | None = None
 
 
 class PathIn(BaseModel):
@@ -118,6 +146,10 @@ class PublishLoginIn(BaseModel):
     server_url: str = Field(min_length=1)
     email: str = Field(min_length=3)
     password: str = Field(min_length=1)
+
+
+class PublishWorkspaceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
 
 
 class PublishIn(BaseModel):
@@ -164,7 +196,7 @@ def create_app(
     work_dir: Path | None = None,
     open_path: str | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Floem BI Desktop servis", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Floem BI Desktop servis", version=APP_VERSION, docs_url=None, redoc_url=None)
     # Geliştirme modunda arayüz Vite'tan (http://127.0.0.1:5199) yüklenir; tarayıcı bu kaynaktan
     # servise giden istekler için CORS izni ister. Yalnızca Electron'un bildirdiği o tek adrese
     # izin verilir; derlenmiş uygulamada değişken yoktur ve hiçbir kaynağa izin açılmaz.
@@ -247,15 +279,12 @@ def create_app(
     def connector(cid: str):
         return connector_factory(store.get(cid))
 
-    def connector_for_source(kaynak_id: str):
+    def connector_for_source(kaynak_id: str, document: Document | None = None):
         """Modeldeki veri kaynağı için kayıtlı bağlantıyı bulur (başka makinede kaydedilmiş dosyalar dahil)."""
-        k = next((x for x in doc().tanim.veri_kaynaklari if x.id == kaynak_id), None)
-        try:
+        k = next((x for x in (document or doc()).tanim.veri_kaynaklari if x.id == kaynak_id), None)
+        if k is None:
             return connector_factory(store.get(kaynak_id))
-        except ConnectorError as e:
-            if e.code != "not_found" or k is None:
-                raise
-        cid = store.find(k.sunucu, k.veritabani, k.kimlik, k.kullanici)
+        cid = store.find(k.sunucu, k.veritabani, k.kimlik, k.kullanici, kind=k.tur, preferred_id=kaynak_id)
         if cid is None:
             raise ConnectorError(
                 f"'{k.sunucu}' kaynağı için bu bilgisayarda kayıtlı bağlantı yok. "
@@ -406,12 +435,60 @@ def create_app(
                 current._touch()
         return {"ok": True}
 
+    def refresh_latest(current, library, template, values) -> bool:
+        model, _ = current._semantic_engine()
+        tables = document_tables(model, library, template)
+        targets = [t for t in tables if t.sorgu]
+        if not targets:
+            return False
+
+        # Resolve all connections before reading the first table of a multi-table document.
+        try:
+            connections = {s: connector_for_source(s, current) for s in {t.sorgu.kaynak for t in targets}}
+        except ConnectorError as exc:
+            # During resolution, not_found means a missing saved connection or SQLite file.
+            # During extraction it can mean a broken table binding and must remain visible.
+            if exc.code in ("credentials_required", "not_found", "driver_missing", "unreachable"):
+                return False
+            raise
+
+        def refresh_tables(job):
+            if len(tables) == 1:
+                conn = connections[targets[0].sorgu.kaynak]
+                if snapshot_matches_source(template, tables, conn, current.con, values=values):
+                    job.tables[0].status = "done"
+                    return
+            current.run_refresh(job, connections.__getitem__, targets)
+
+        job = Job("refresh", current.id, [JobTable(t.ad, t.sorgu.tablo or "SQL sorgusu") for t in targets])
+        try:
+            runner.start(job, refresh_tables, background=False)
+        except ConnectorError as exc:
+            if exc.code == "unreachable":
+                return False
+            raise
+        return True
+
     @app.post("/document/{document_id}/paginated/run", dependencies=[Depends(auth)])
     def preview_paginated(document_id: str, body: PaginatedRun):
         current = print_document(document_id)
         try:
             with current.lock:
-                return run_paginated(current.content.paginated, body, SnapshotSource(*current._semantic_engine()))
+                if current.closed or current is not doc():
+                    raise DocumentError("Açık rapor değişti. Belgeyi yeniden seçin.")
+                library = current.content.paginated
+                from_snapshot = False
+                if body.latest:
+                    template = library.latest().get(body.report)
+                    if not template or not any(p.key for p in template.params):
+                        raise DocumentError("Son belge için bir anahtar parametre seçin.", code="paginated")
+                    from_snapshot = not refresh_latest(current, library, template, body.values)
+                result = run_paginated(library, body, SnapshotSource(*current._semantic_engine()))
+                if from_snapshot:
+                    result["latestFromSnapshot"] = True
+                return result
+        except Cancelled as e:
+            raise DocumentError("Belge yenilemesi iptal edildi.", code="cancelled") from e
         except (ValueError, ModelError, CompileError, ArithmeticError) as e:
             raise DocumentError(str(e), code="paginated") from e
 
@@ -460,9 +537,20 @@ def create_app(
         result = doc().apply_steps(body.table, _steps(body))
         return {**result, "document": doc().state()}
 
+    @app.post("/document/{document_id}/transform/apply-batch", dependencies=[Depends(auth)])
+    def transform_apply_batch(document_id: str, body: TransformBatchIn):
+        current = print_document(document_id)
+        result = current.apply_step_batch([(item.table, _steps(item)) for item in body.changes])
+        return {**result, "document": current.state()}
+
     @app.post("/document/dax/validate", dependencies=[Depends(auth)])
     def dax_validate(body: DaxIn):
         return doc().validate_dax(body.expression, body.table)
+
+    @app.post("/document/{document_id}/relationships/detect", dependencies=[Depends(auth)])
+    def detect_relationships(document_id: str, body: RelationshipSelection):
+        ensure_idle()
+        return print_document(document_id).detect_selected(body.tables, connector_for_source)
 
     @app.post("/document/relationship-profile", dependencies=[Depends(auth)])
     def relationship_profile(body: ProfileIn):
@@ -490,7 +578,7 @@ def create_app(
             kimlik=spec.auth, kullanici=spec.user,
         )
         job = Job("import", d.id, [JobTable(n, it.source.label()) for n, it in zip(names, items)])
-        runner.start(job, lambda j: d.run_import(j, conn, kaynak, items, names))
+        runner.start(job, lambda j: d.run_import(j, conn, kaynak, items, names, detect_on_import=body.detect_on_import))
         return job.to_dict()
 
     @app.post("/document/refresh", dependencies=[Depends(auth)])
@@ -503,6 +591,69 @@ def create_app(
             JobTable(t.ad, f"{t.sorgu.sema}.{t.sorgu.tablo}" if t.sorgu.tablo else "SQL sorgusu") for t in targets
         ])
         runner.start(job, lambda j: d.run_refresh(j, connector_for_source, targets))
+        return job.to_dict()
+
+    @app.post("/document/refresh/source", dependencies=[Depends(auth)])
+    def refresh_document_source(body: SourceRefreshIn):
+        d = doc()
+        source = next((s for s in d.tanim.veri_kaynaklari if s.id == body.source_id), None)
+        if source is None:
+            raise DocumentError("Belgenin veri kaynağı bulunamadı", code="source_not_found")
+        spec = store.get(body.connection_id)
+        if source.tur != spec.kind:
+            raise DocumentError("Kaynakla aynı türde bir bağlantı seçin", code="source_invalid")
+        database = (body.database or "").strip() or None
+        if spec.kind in ("rest", "sqlite"):
+            database = spec.database
+        if spec.kind == "hana" and spec.database and database and database != spec.database:
+            raise DocumentError("Hedef şema için kayıtlı bir bağlantı seçin", code="source_invalid")
+        targets = [t for t in d.refresh_targets() if t.sorgu.kaynak == source.id]
+        if not targets:
+            raise DocumentError("Bu kaynağa bağlı tablo yok", code="nothing_to_refresh")
+        selected = VeriKaynagi(id=source.id, tur=spec.kind, sunucu=spec.server, veritabani=database or spec.database,
+                              kimlik=spec.auth, kullanici=spec.user)
+        job = Job("refresh", d.id, [JobTable(t.ad, database or t.sorgu.veritabani or spec.server) for t in targets])
+        conn = connector_factory(spec)
+        runner.start(job, lambda j: d.run_refresh(j, lambda _: conn, targets, binding=selected, keep_databases=database is None))
+        return job.to_dict()
+
+    @app.post("/document/{document_id}/table-source", dependencies=[Depends(auth)])
+    def change_table_source(document_id: str, body: TableSourceIn):
+        d = print_document(document_id)
+        target = next((t for t in d.tanim.tablolar if t.ad == body.model_table), None)
+        if target is None or target.kaynak.katman != "veri":
+            raise DocumentError("Kaynağı güncellenecek veri tablosu bulunamadı")
+        sources = d.tanim.veri_kaynaklari
+        current = next((s for s in sources if target.sorgu and s.id == target.sorgu.kaynak), None)
+        if body.connection_id:
+            spec = store.get(body.connection_id)
+            source = VeriKaynagi(id=body.connection_id, tur=spec.kind, sunucu=spec.server, veritabani=spec.database,
+                                 kimlik=spec.auth, kullanici=spec.user)
+            if any(s.id == source.id and s != source for s in sources):
+                source = source.model_copy(update={"id": str(uuid.uuid4())})
+            conn = connector_factory(spec)
+        elif current:
+            source = current
+            conn = connector_for_source(current.id)
+        else:
+            raise DocumentError("Tablo için bir bağlantı seçin")
+        sql = (body.sql or "").strip() or None
+        table = (body.table or "").strip() or None
+        if bool(sql) == bool(table) or (source.tur == "rest" and sql):
+            raise DocumentError("Kaynak türüne uygun bir tablo veya SQL sorgusu girin")
+        database = (body.database or "").strip() or source.veritabani
+        schema = (body.schema_name or "").strip() or None
+        if source.tur in ("sqlite", "rest"):
+            database = source.veritabani
+        if source.tur == "rest":
+            schema, table = "api", "Kayıtlar"
+        if source.tur == "hana" and source.veritabani and database != source.veritabani:
+            raise DocumentError("Hedef şema için kayıtlı bir SAP HANA bağlantısı seçin")
+        query = TabloSorgu(kaynak=source.id, veritabani=database,
+                           sema=(schema or {"sqlserver": "dbo", "sqlite": "main", "hana": database}.get(source.tur)) if table else None,
+                           tablo=table, sql=sql, adimlar=target.sorgu.adimlar if target.sorgu else [])
+        job = Job("refresh", d.id, [JobTable(target.ad, table or "SQL sorgusu")])
+        runner.start(job, lambda j: d.run_refresh(j, lambda _: conn, [target], table_source=(query, source)))
         return job.to_dict()
 
     # ------------------------------------------------------------ yayımlama
@@ -523,9 +674,37 @@ def create_app(
     def publish_workspaces():
         return publisher.workspaces()
 
+    @app.post("/publish/workspaces", status_code=201, dependencies=[Depends(auth)])
+    def publish_create_workspace(body: PublishWorkspaceIn):
+        return publisher.create_workspace(body.name)
+
     @app.get("/publish/gateways/{workspace_id}", dependencies=[Depends(auth)])
     def publish_gateways(workspace_id: int):
         return publisher.gateways(workspace_id)
+
+    @app.post("/publish/gateways", dependencies=[Depends(auth)])
+    def create_gateway(body: GatewayCreateIn):
+        return publisher.gateway_settings_request("POST", "/api/gateways", body.model_dump())
+
+    @app.put("/publish/workspaces/{wid}/gateways/{gid}", dependencies=[Depends(auth)])
+    def rename_gateway(wid: int, gid: int, body: GatewayNameIn):
+        return publisher.gateway_settings_request("PUT", f"/api/workspaces/{wid}/gateways/{gid}", body.model_dump())
+
+    @app.get("/publish/workspaces/{wid}/gateway-sources", dependencies=[Depends(auth)])
+    def gateway_sources(wid: int):
+        return publisher.gateway_settings_request("GET", f"/api/workspaces/{wid}/gateway-sources")
+
+    @app.get("/publish/workspaces/{wid}/source-status", dependencies=[Depends(auth)])
+    def gateway_source_status(wid: int):
+        return publisher.gateway_settings_request("GET", f"/api/workspaces/{wid}/source-status")
+
+    @app.post("/publish/gateway-sources", dependencies=[Depends(auth)])
+    def add_gateway_source(body: GatewaySourceIn):
+        return publisher.gateway_settings_request("POST", "/api/gateway-sources", body.model_dump())
+
+    @app.put("/publish/workspaces/{wid}/gateway-sources/{sid}", dependencies=[Depends(auth)])
+    def edit_gateway_source(wid: int, sid: int, body: GatewaySourceEditIn):
+        return publisher.gateway_settings_request("PUT", f"/api/workspaces/{wid}/gateway-sources/{sid}", body.model_dump())
 
     @app.post("/publish", dependencies=[Depends(auth)])
     def publish(body: PublishIn):
@@ -541,6 +720,9 @@ def create_app(
             raise DocumentError("Yayımlanacak veri yok; önce tablo yükleyin", code="nothing_to_publish")
         sources = []
         used = {t.sorgu.kaynak for t in d.tanim.tablolar if t.sorgu}
+        if any(k.id in used and k.tur == "sqlserver" and not k.sunucu for k in d.tanim.veri_kaynaklari):
+            raise DocumentError("Yayımlamadan önce belgenin SQL Server bağlantısını seçin ve verileri yükleyin",
+                                code="credentials_required")
         for k in d.tanim.veri_kaynaklari:
             if k.id not in used or k.tur != "sqlserver":
                 continue
@@ -555,7 +737,7 @@ def create_app(
                     except ConnectorError as e:
                         if e.code != "not_found":
                             raise
-                        cid = store.find(k.sunucu, database, k.kimlik, k.kullanici)
+                        cid = store.find(k.sunucu, database, k.kimlik, k.kullanici, kind=k.tur, preferred_id=k.id)
                         spec = store.get(cid) if cid else None
                     item["password"] = spec.password if spec else None
                 except ConnectorError:

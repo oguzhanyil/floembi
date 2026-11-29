@@ -117,6 +117,182 @@ def test_gateway_refresh_success(server, floem_file, monkeypatch):
     assert server.get(f"/api/datasets/{dsid}", headers=headers).json()["version"] == 2
 
 
+def test_last_document_reads_gateway_without_refreshing_visuals(server, floem_file, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from floem_bi.server import db
+    from test_server import IZL
+
+    # Yayımlanmış üst model aynı anda görselleştirmeler tarafından da kullanılır.
+    admin = login(server, YON)
+    viewer = login(server, IZL)
+    library = {"reports": [{"id": "customers", "name": "Cari", "table": "OCRD",
+                            "params": [{"label": "Key", "field": "CardCode", "key": True},
+                                       {"label": "Ad", "field": "CardName", "kind": "text"}],
+                            "bands": [{"kind": "detail", "objects": [{"id": "n", "kind": "field", "field": "CardName",
+                                       "x": 0, "y": 0, "w": 80, "h": 5}]}]}]}
+    path = f"/document/{td.doc(floem_file)['id']}/paginated"
+    assert floem_file.put(path, headers=td.H, json=library).is_success
+    assert floem_file.post("/document/ops", headers=td.H, json={"ops": [
+        {"op": "set_role", "name": "Ege", "filters": [{"table": "OCRD", "filtre": '[CardName] = "Ege Yapı"'}]}]}).is_success
+    floem_file.post("/document/save", headers=td.H, json={})
+    published = publish(server, admin, floem_file.path).json()
+    dsid, rid = published["dataset_id"], published["report_id"]
+    with server.app.state.db.begin() as c:
+        c.execute(db.shares.insert().values(report_id=rid, user_id=2, shared_by=1))
+    route = f"/api/reports/{rid}/paginated/run"
+    request = {"report": "customers", "values": {"Key": "C001"}, "latest": True}
+    assert server.post(route, headers=viewer, json=request).status_code == 403
+    def check_snapshot(endpoint, auth, current, count, **values):
+        body = {**request, "values": {**request["values"], **values}}
+        response = server.post(endpoint, headers=auth, json=body)
+        assert response.is_success, response.text
+        result = response.json()
+        assert result["latestFromSnapshot"] is True
+        assert result["navigation"]["current"] == current and result["navigation"]["total"] == count
+
+    check_snapshot(route, admin, "C002", 2)
+    check_snapshot(route, admin, "C001", 1, Ad="Anadolu Gıda")
+    check_snapshot(route, admin, None, 0, Ad="Veri yok")
+    gid, key = setup_gateway(server, admin, dsid)
+    check_snapshot(route, admin, "C002", 2)
+    assigned = server.post(f"/api/datasets/{dsid}/security/members", headers=admin,
+                           json={"role":"Ege","email":IZL[0]})
+    assert assigned.is_success, assigned.text
+    app = server.put("/api/workspaces/1/app", headers=admin, json={
+        "name":"Belgeler","items":[{"report_id":rid,"title":"Cari"}]}).json()
+    app_path = f"/api/apps/{app['app']['id']}"
+    iid = server.get(app_path, headers=admin).json()["items"][0]["id"]
+    app_route = f"{app_path}/items/{iid}/paginated/run"
+    table_rows = td.SOURCE.tables[("dbo", "OCRD")][1]
+    table_rows.extend([("C050", "Ege Yapı", 2), ("C999", "Başka cari", 1)])
+    monkeypatch.setattr(gateway_agent, "make_connector", td.FakeConnector)
+    with server, connect_gateway(server, gid, key, admin) as ws, ThreadPoolExecutor(1) as pool:
+        for endpoint, auth, expected in [(route, viewer, "C050"), (app_route, admin, "C999")]:
+            response = pool.submit(server.post, endpoint, headers=auth, json=request)
+            job = ws.receive_json()
+            assert [t["name"] for t in job["tables"]] == ["OCRD"]
+            gateway_agent.extract_job(job, key, lambda data: ws.send_bytes(data) if isinstance(data, bytes) else ws.send_json(data))
+            fresh = response.result(timeout=15)
+            assert fresh.is_success, fresh.text
+            assert fresh.json()["navigation"]["current"] == expected
+            assert "latestFromSnapshot" not in fresh.json()
+        continued = server.post(route, headers=viewer, json={"report":"customers", "values":{"Key":"C050"}})
+        assert continued.json()["sheet"] == [["Ege Yapı"]]
+        assert continued.json()["navigation"]["total"] == 2
+        assert "latestFromSnapshot" not in continued.json()
+        assert server.post(app_route, headers=admin, json={"report":"customers","values":{"Key":"C999"},"output":"word"}).json()["word"]
+        # Keep the last fully committed document even if the gateway disconnects mid-read.
+        pending = pool.submit(server.post, route, headers=viewer, json=request)
+        interrupted = ws.receive_json()
+        ws.send_json({"type": "table_start", "run_id": interrupted["run_id"], "name": "OCRD"})
+        ws.close()
+        saved = pending.result(timeout=15)
+        assert saved.is_success and saved.json()["latestFromSnapshot"] is True, saved.text
+        assert saved.json()["navigation"]["current"] == "C050"
+    check_snapshot(route, viewer, "C050", 2)
+    check_snapshot(app_route, admin, "C999", 4)
+    assert server.get(f"/api/datasets/{dsid}", headers=admin).json()["version"] == 1
+    assert server.get(f"/api/datasets/{dsid}/refreshes", headers=admin).json() == []
+    # Sonradan başka DB'ye bağlanan model, önceki kaynağın aynı kimliğini koruyabilir.
+    import yaml
+    with server.app.state.db.begin() as c:
+        ds = c.execute(db.datasets.select().where(db.datasets.c.id == dsid)).one()
+        model = yaml.safe_load(ds.model_yaml)
+        model["veri_kaynaklari"][0]["sunucu"] = "DIGER-SERVER"
+        c.execute(db.datasets.update().where(db.datasets.c.id == dsid).values(
+            model_yaml=yaml.safe_dump(model), version=ds.version + 1))
+    assert server.get("/api/workspaces/1/source-status", headers=admin).json()[0]["ready"] is False
+    check_snapshot(route, admin, "C999", 4)
+    failure = server.post(f"/api/datasets/{dsid}/refresh", headers=admin).json()
+    assert failure["status"] == "failed" and failure["stage"] == "Eşleme"
+
+
+def test_reconnected_gateway_keeps_new_job_separate(server, floem_file, monkeypatch):
+    admin = login(server, YON)
+    dsid = publish(server, admin, floem_file.path).json()["dataset_id"]
+    gid, key = setup_gateway(server, admin, dsid)
+    monkeypatch.setattr(gateway_agent, "make_connector", td.FakeConnector)
+    route = f"/api/datasets/{dsid}/refresh"
+    with server, connect_gateway(server, gid, key, admin) as first:
+        old = server.post(route, headers=admin).json()
+        assert first.receive_json()["run_id"] == old["id"]
+        first.send_json({"type": "start", "run_id": old["id"]})
+        wait_run(server, admin, dsid, "running")
+        with connect_gateway(server, gid, key, admin) as second:
+            wait_run(server, admin, dsid, "failed")
+            new = server.post(route, headers=admin).json()
+            job = second.receive_json()
+            assert job["run_id"] == new["id"] != old["id"]
+            gateway_agent.extract_job(job, key, lambda item: second.send_bytes(item) if isinstance(item, bytes) else second.send_json(item))
+            assert wait_run(server, admin, dsid, "succeeded")["id"] == new["id"]
+    assert server.get(f"/api/datasets/{dsid}", headers=admin).json()["version"] == 2
+
+
+def test_latest_key_probe_checks_document_contents_before_skipping_table_transfer(server, floem_file, monkeypatch):
+    import pyarrow as pa
+    from concurrent.futures import ThreadPoolExecutor
+
+    auth = login(server, YON)
+    library = {"reports": [{"id":"invoice", "name":"Fatura", "table":"OINV",
+                            "params":[{"label":"Belge","field":"DocNum","key":True,"kind":"number"}],
+                            "bands":[{"kind":"detail","objects":[{"id":"customer","kind":"field","field":"CardCode",
+                                      "x":0,"y":0,"w":80,"h":5}]}]}]}
+    path = f"/document/{td.doc(floem_file)['id']}/paginated"
+    assert floem_file.put(path, headers=td.H, json=library).is_success
+    floem_file.post("/document/save", headers=td.H, json={})
+    published = publish(server, auth, floem_file.path).json()
+    dsid, rid = published["dataset_id"], published["report_id"]
+    gid, key = setup_gateway(server, auth, dsid)
+    route = f"/api/reports/{rid}/paginated/run"
+    payload = {"report":"invoice","values":{"Belge":1001},"latest":True}
+    monkeypatch.setattr(gateway_agent, "make_connector", td.FakeConnector)
+    with server, connect_gateway(server, gid, key, auth) as ws, ThreadPoolExecutor(1) as pool:
+        for name, changed in [("C001", False), ("C099", True), ("C099", False)]:
+            if changed:
+                rows = td.SOURCE.tables[("dbo","OINV")][1]
+                rows[-1] = (*rows[-1][:2], name, *rows[-1][3:])
+            response = pool.submit(server.post, route, headers=auth, json=payload)
+            probe = ws.receive_json()
+            assert len(probe["tables"]) == 1 and probe["tables"][0]["name"] == "key_probe"
+            assert "floem_probe_bounds" in probe["tables"][0]["query"]["sql"]
+            check = pa.table({"row_kind":[0], "first_key":[1001], "last_key":[1003], "prev_key":[1002],
+                              "key_count":[3], "CardCode":[name], "DocNum":[1003]})
+            for kind in ("start", "table_start"):
+                ws.send_json({"type":kind, "run_id":probe["run_id"], "name":"key_probe"})
+            ws.send_bytes(gateway_agent._arrow_bytes(check))
+            for kind in ("table_end", "done"):
+                ws.send_json({"type":kind, "run_id":probe["run_id"], "name":"key_probe"})
+            if changed:
+                full = ws.receive_json()
+                assert [t["name"] for t in full["tables"]] == ["OINV"]
+                gateway_agent.extract_job(full, key, lambda data: ws.send_bytes(data) if isinstance(data, bytes) else ws.send_json(data))
+            result = response.result(timeout=15)
+            assert result.is_success, result.text
+            assert result.json()["sheet"] == [[name]] and result.json()["navigation"]["current"] == "1003"
+            assert "latestFromSnapshot" not in result.json()
+
+        from floem_bi.connectors.base import ConnectorError
+
+        def unreachable(_):
+            raise ConnectorError("SQL Server'a ulaşılamadı", code="unreachable")
+
+        monkeypatch.setattr(gateway_agent, "make_connector", unreachable)
+        pending = pool.submit(server.post, route, headers=auth, json=payload)
+        probe = ws.receive_json()
+        gateway_agent.extract_job(probe, key, ws.send_json)
+        result = pending.result(timeout=15)
+        assert result.is_success and result.json()["latestFromSnapshot"] is True, result.text
+        assert result.json()["sheet"] == [["C099"]] and result.json()["navigation"]["current"] == "1003"
+
+        # An unrecognized legacy error or a real SQL failure must remain an error.
+        pending = pool.submit(server.post, route, headers=auth, json=payload)
+        for code in ({}, {"code": "permission_denied"}):
+            job = ws.receive_json()
+            ws.send_json({"type": "error", "run_id": job["run_id"], "message": "SQL hatası", **code})
+        result = pending.result(timeout=15)
+        assert result.status_code == 502 and result.json()["error"]["code"] == "gateway_read"
+
+
 def test_gateway_login_failure_and_offline_keep_snapshot(server, floem_file):
     headers = login(server, YON)
     published = publish(server, headers, floem_file.path).json()

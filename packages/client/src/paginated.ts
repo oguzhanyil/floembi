@@ -8,6 +8,7 @@ export type BandKind =
   | "reportFooter"
   | "pageFooter";
 export type ItemKind =
+  | "image"
   | "text"
   | "field"
   | "formula"
@@ -56,6 +57,7 @@ export interface PrintItem {
   w: number;
   h: number;
   text?: string;
+  imageData?: string;
   field?: string;
   color?: string;
   background?: string | null;
@@ -92,6 +94,7 @@ export interface PrintGroup extends PrintOrder {
   repeat?: boolean;
 }
 export interface PrintParameter {
+  key?: boolean;
   field: string;
   label: string;
   kind: "choice" | "date" | "number" | "text";
@@ -116,6 +119,8 @@ export interface PagedLibrary {
   reports: PagedReport[];
 }
 export interface PrintOutput {
+  navigation?: { current: string | null; first: string | null; previous: string | null; next: string | null; last: string | null; position?: number | null; total?: number };
+  latestFromSnapshot?: boolean;
   width: number;
   height: number;
   name: string;
@@ -125,7 +130,7 @@ export interface PrintOutput {
   sheet: Scalar[][];
 }
 export interface PagedRunner {
-  preview(report: string, values: Record<string, Scalar>): Promise<PrintOutput>;
+  preview(report: string, values: Record<string, Scalar>, latest?: boolean): Promise<PrintOutput>;
   word(report: string, values: Record<string, Scalar>): Promise<{ word: string }>;
 }
 export function latestReports(library: PagedLibrary) {

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 
 import pyodbc
 
-from .base import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ExtractColumn, ForeignKey, ResultSet, SourceRef
+from .base import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ExtractColumn, ForeignKey, ResultSet, SourceRef, odbc_unreachable
 from .sqlguard import ensure_read_only
 
 SYSTEM_DATABASES = {"master", "tempdb", "model", "msdb"}
@@ -58,7 +59,7 @@ def _friendly(e: pyodbc.Error, spec: ConnectionSpec, phase: str = "query") -> Co
         return ConnectorError("Veritabanı açılamadı (yok ya da bu kullanıcının erişim yetkisi yok)", raw, "database_denied")
     if "SSL" in raw or "certificate" in raw.lower():
         return ConnectorError("Sunucu sertifikası doğrulanamadı ('Sunucu sertifikasına güven' seçeneğini deneyin)", raw, "tls")
-    if phase == "connect" and (state in ("08001", "HYT00", "08S01") or "timeout" in raw.lower()):
+    if odbc_unreachable(state, connecting=phase == "connect") or (phase == "connect" and "timeout" in raw.lower()):
         return ConnectorError(f"'{spec.server}' sunucusuna ulaşılamadı (ad/port, ağ veya güvenlik duvarını kontrol edin)", raw, "unreachable")
     if state == "HYT00" or "timeout" in raw.lower():
         return ConnectorError("Sorgu zaman aşımına uğradı", raw, "timeout")
@@ -271,14 +272,16 @@ class _SqlServerExtraction:
                 precision=d[4], scale=d[5], nullable=bool(d[6]), is_primary_key=name in pk,
             ))
         self._all = len(self._keep) == len(cur.description)
+        if not self._keep:
+            raise ConnectorError("Sorguda içe aktarılabilir sütun yok", code="no_columns")
 
-    def fetch(self, n: int) -> list[tuple]:
+    def fetch(self, n: int) -> Sequence[Sequence]:
         try:
             rows = self._cur.fetchmany(n)
         except pyodbc.Error as e:
             raise _friendly(e, self._spec) from e
         if self._all:
-            return [tuple(r) for r in rows]
+            return rows
         keep = self._keep
         return [tuple(r[i] for i in keep) for r in rows]
 

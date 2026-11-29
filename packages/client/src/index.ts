@@ -455,7 +455,11 @@ export interface VisualFormat {
   showTotals?: boolean;
   /** Matris varsayılanı ayrı sütunlar, ağaç tablo varsayılanı girintili tek sütundur. */
   matrixRowLayout?: "columns" | "compact";
+  matrixInitialDepth?: number;
   /** Tablo araçları: belirtilmemiş seçenekler eski raporlarda açık kalır. */
+  gridSorting?: boolean;
+  gridPinFirstColumn?: boolean;
+  gridPagination?: boolean;
   gridFilters?: boolean;
   gridSearch?: boolean;
   gridColumnChooser?: boolean;
@@ -512,6 +516,9 @@ export interface VisualFormat {
   /** PBIP gibi boş verili taslaklarda örnek görünüm göster. */
   templatePreview?: boolean;
   dataLabels?: boolean;
+  categoryLimit?: number;
+  categoryOrder?: "axis" | "value";
+  comboSecondaryAxis?: boolean;
   legend?: "top" | "bottom" | "right" | "none";
   xAxisTitle?: boolean;
   yAxisTitle?: boolean;
@@ -802,6 +809,7 @@ export interface DocumentClient {
   tablePreview(table: string, limit?: number): Promise<QueryResult>;
   setReport(report: ReportDefinition): Promise<{ ok: boolean; dirty: boolean }>;
   query(q: VisualQuery, viewAs?: ViewAs | null): Promise<VisualResult>;
+  detectRelationships(documentId: string, tables: string[]): Promise<{ added: number; warnings: string[] }>;
   relationshipProfile(kimden: string, kime: string): Promise<RelationshipProfile>;
   validateDax(expression: string): Promise<{ ok: boolean; errors: DaxDiagnostic[] }>;
   transformPreview(table: string, steps: TransformStep[], upto?: number | null, limit?: number): Promise<TransformPreview>;
@@ -818,7 +826,7 @@ export interface PublishSession {
   server_url: string;
   email: string;
   logged_in: boolean;
-  user: { id: number; email: string; name: string } | null;
+  user: WebUser | null;
 }
 
 export interface PublishResult {
@@ -911,11 +919,29 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
       table, adimlar: steps,
     });
   }
+  applyStepBatch(id: string, changes: { table: string; adimlar: TransformStep[] }[]) {
+    return this.doc.request<{ warnings: string[]; document: DocumentState }>("POST",
+      `/document/${encodeURIComponent(id)}/transform/apply-batch`, { changes });
+  }
+  detectRelationships(documentId: string, tables: string[]) {
+    return this.doc.request<{ added: number; warnings: string[] }>("POST", `/document/${documentId}/relationships/detect`, { tables });
+  }
   relationshipProfile(kimden: string, kime: string) {
     return this.doc.request<RelationshipProfile>("POST", "/document/relationship-profile", { kimden, kime });
   }
   startImport(connectionId: string, database: string | null, items: ImportItem[]) {
-    return this.doc.request<Job>("POST", "/document/import", { connection_id: connectionId, database, items });
+    return this.doc.request<Job>("POST", "/document/import", { connection_id: connectionId, database, items, detect_on_import: false });
+  }
+  refreshSource(sourceId: string, connectionId: string, database: string | null) {
+    return this.doc.request<Job>("POST", "/document/refresh/source", {
+      source_id: sourceId, connection_id: connectionId, database,
+    });
+  }
+  changeTableSource(documentId: string, source: {
+    model_table: string; connection_id: string | null; database: string | null;
+    schema_name: string | null; table: string | null; sql: string | null;
+  }) {
+    return this.doc.request<Job>("POST", `/document/${encodeURIComponent(documentId)}/table-source`, source);
   }
   startRefresh(tables?: string[]) {
     return this.doc.request<Job>("POST", "/document/refresh", { tables: tables ?? null });
@@ -942,8 +968,27 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   publishWorkspaces() {
     return this.doc.request<WorkspaceInfo[]>("GET", "/publish/workspaces");
   }
+  publishCreateWorkspace(name: string) {
+    return this.doc.request<WorkspaceInfo>("POST", "/publish/workspaces", { name });
+  }
   publishGateways(workspaceId: number) {
     return this.doc.request<GatewayInfo[]>("GET", `/publish/gateways/${workspaceId}`);
+  }
+  createGateway(workspaceId: number, name: string) {
+    return this.doc.request<GatewayEnrollment>("POST", "/publish/gateways", { workspace_id: workspaceId, name });
+  }
+  renameGateway(workspaceId: number, id: number, name: string) {
+    return this.doc.request<{ id: number; name: string }>("PUT", `/publish/workspaces/${workspaceId}/gateways/${id}`, { name });
+  }
+  gatewaySources(workspaceId: number) {
+    return this.doc.request<GatewaySource[]>("GET", `/publish/workspaces/${workspaceId}/gateway-sources`);
+  }
+  sourceStatus(workspaceId: number) {
+    return this.doc.request<GatewaySourceStatus[]>("GET", `/publish/workspaces/${workspaceId}/source-status`);
+  }
+  saveGatewaySource(workspaceId: number, sourceId: number | null, source: GatewaySourceSettings) {
+    if (sourceId === null) return this.doc.request<{ id: number }>("POST", "/publish/gateway-sources", source);
+    return this.doc.request<{ id: number }>("PUT", `/publish/workspaces/${workspaceId}/gateway-sources/${sourceId}`, source);
   }
   publish(workspaceId: number, gatewayId?: number | null) {
     return this.doc.request<PublishResult>("POST", "/publish", { workspace_id: workspaceId, gateway_id: gatewayId ?? null });
@@ -1231,7 +1276,10 @@ export interface MailMessage {
 
 export interface GatewayInfo { id: number; name: string; registered: boolean; online: boolean;
   public_key: string | null; last_seen: string | null }
-export interface GatewayEnrollment extends GatewayInfo { registration_token: string; expires_in: number }
+export interface GatewayEnrollment { id: number; name: string; registration_token: string; expires_in: number }
+export interface GatewaySourceSettings {
+  gateway_id: number; server: string; database: string; username: string; password?: string;
+}
 export interface GatewaySource {
   id: number; gateway_id: number; gateway_name: string; server: string; database: string; username: string;
 }
@@ -1268,7 +1316,8 @@ export interface RefreshRun {
 /** floembi.app sunucusu istemcisi (Bearer oturum belirteci). */
 function pagedRunner(http: HttpClient, path: string) {
   return {
-    preview: (report: string, values: Record<string,Scalar>) => http.request<PrintOutput>("POST", path, { report, values }),
+    preview: (report: string, values: Record<string,Scalar>, latest = false) =>
+      http.request<PrintOutput>("POST", path, { report, values, ...(latest && { latest: true }) }),
     word: (report: string, values: Record<string,Scalar>) => http.request<{word: string}>("POST", path, { report, values, output: "word" }),
   };
 }
@@ -1292,6 +1341,12 @@ export class WebClient {
   me() {
     return this.http.request<WebUser & { is_admin: boolean; workspaces: WorkspaceInfo[]; mail_mode: MailMode }>(
       "GET", "/api/me");
+  }
+  createWorkspace(name: string) {
+    return this.http.request<WorkspaceInfo>("POST", "/api/workspaces", { name });
+  }
+  deleteWorkspace(workspaceId: number) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/workspaces/${workspaceId}`);
   }
   content(workspaceId: number) {
     return this.http.request<WorkspaceContent>("GET", `/api/workspaces/${workspaceId}/content`);
@@ -1421,6 +1476,12 @@ export class WebClient {
   }
   testMailConfig(cfg: MailConfigInput, to: string | null) {
     return this.http.request<MailSendResult>("POST", "/api/admin/mail/test", { ...cfg, to });
+  }
+  createUser(email: string, name: string, password: string) {
+    return this.http.request<WebUser>("POST", "/api/admin/users", { email, name, password });
+  }
+  deleteUser(userId: number) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/admin/users/${userId}`);
   }
   adminUsers() {
     return this.http.request<AdminUsers>("GET", "/api/admin/users");

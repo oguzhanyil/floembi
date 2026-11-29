@@ -26,7 +26,7 @@ export function RepeaterVisual({ v, extra, revision, run, onSelectRow, selectedK
   }, [definition, config]);
   const valid = !!v.group.length && !!definition && !template.error;
   const query = { group: v.group, values: v.values, filters: [...v.filters, ...extra], totals: false };
-  const data = useServerPage(query, revision, valid ? run : noTemplateRun, v.format.gridSearch !== false, false, gridPageSize(v.format.gridPageSize));
+  const data = useServerPage(query, revision, valid ? run : noTemplateRun, v.format.gridSearch === true, false, gridPageSize(v.format.gridPageSize));
   const feedback = useRuntimeFeedback(data.error ? "error" : data.loading ? "loading" : !data.result?.rows.length ? "empty" : "ready", data.error, data.reset, valid);
   const download = useGridExport(run, { ...data.query, page: { ...data.query.page!, snapshot: data.result?.page?.snapshot } }, data.scope, v.title ?? "Satır verisi");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -52,7 +52,7 @@ export function RepeaterVisual({ v, extra, revision, run, onSelectRow, selectedK
   const rows = data.result?.rows ?? [], height = config.itemHeight;
   const range = windowRange(rows.length, scrollTop, size.height, height);
   return <div className="v-repeater" aria-busy={data.loading}>
-    {v.format.gridSearch !== false && <input type="search" aria-label="Tekrarlayıcı satırlarında ara" placeholder="Tüm satır gruplarında ara" value={data.search} onChange={(e) => data.setSearch(e.target.value)} />}
+    {v.format.gridSearch === true && <input type="search" aria-label="Tekrarlayıcı satırlarında ara" placeholder="Tüm satır gruplarında ara" value={data.search} onChange={(e) => data.setSearch(e.target.value)} />}
     {feedback}
     {!feedback && (data.error || error) && <div className="v-error" role="alert">{data.error ?? error}<button type="button" onClick={() => { setError(""); data.reset(); }}>İlk sayfadan yeniden yükle</button></div>}
     {!feedback && data.loading && <span role="status">Yükleniyor…</span>}

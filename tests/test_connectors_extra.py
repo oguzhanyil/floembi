@@ -105,6 +105,50 @@ def test_hana_uses_installed_odbc_driver(monkeypatch):
         connector.run_query(None, "DELETE FROM SALES")
 
 
+@pytest.mark.parametrize("kind", ["sqlserver", "hana"])
+@pytest.mark.parametrize("phase,state,is_offline", [
+    ("connect", "HYT00", True), ("query", "08S01", True),
+    ("connect", "28000", False), ("query", "HYT00", False), ("query", "42000", False),
+])
+def test_odbc_reports_transport_loss_separately_from_query_and_login_errors(monkeypatch, kind, phase, state, is_offline):
+    from unittest.mock import Mock
+    import pyodbc
+
+    monkeypatch.setattr(pyodbc, "drivers", lambda: ["HDBODBC", "ODBC Driver 18 for SQL Server"])
+    error = pyodbc.Error(state, "test")
+    connect = Mock()
+    if phase == "connect":
+        connect.side_effect = error
+    else:
+        connect.return_value.cursor.return_value.execute.side_effect = error
+    monkeypatch.setattr(pyodbc, "connect", connect)
+    connector = make_connector(ConnectionSpec(kind, "localhost", user="reader", password="test"))
+    with pytest.raises(ConnectorError) as err:
+        connector.run_query(None, "SELECT 1")
+    assert (err.value.code == "unreachable") == is_offline
+
+
+def test_hana_custom_sql_uses_selected_schema_for_preview_and_import(monkeypatch):
+    from unittest.mock import Mock, call
+    import pyodbc
+
+    monkeypatch.setattr(pyodbc, "drivers", lambda: ["HDBODBC"])
+    connection = Mock()
+    monkeypatch.setattr(pyodbc, "connect", lambda *args, **kwargs: connection)
+    cursor = connection.cursor.return_value.execute.return_value
+    cursor.description = [("ID", int, None, None, None, None, False)]
+    cursor.fetchmany.return_value = [(7,)]
+    connector = make_connector(ConnectionSpec(kind="hana", server="localhost", database="DEFAULT",
+                                               auth="sql", user="reader", password="test"))
+    sql = 'SELECT "ID" FROM "ORDERS"'
+    selected = 'COMPANY"B'
+    assert connector.run_query(selected, sql).rows == [[7]]
+    with connector.extract(SourceRef(database=selected, sql=sql)) as extraction:
+        assert extraction.fetch(3) == [(7,)]
+    assert connection.execute.call_args_list == [call('SET SCHEMA "COMPANY""B"')] * 2
+    assert connection.cursor.return_value.execute.call_args_list == [call(sql)] * 2
+
+
 def test_sqlite_desktop_import_flow(tmp_path):
     path = tmp_path / "kaynak.sqlite"
     with sqlite3.connect(path) as con:

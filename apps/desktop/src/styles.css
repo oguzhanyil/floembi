@@ -38,8 +38,9 @@ button:disabled { cursor: default; opacity: 0.55; }
 /* ---- düzen ---- */
 .app { display: grid; grid-template-rows: auto auto auto 1fr; height: 100%; }
 .titlebar { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: #252423; color: #fff; }
-.titlebar .brand { font-weight: 600; letter-spacing: 0.2px; }
+.titlebar .brand { display: block; width: auto; height: 30px; }
 .titlebar .doc { opacity: 0.8; }
+.titlebar .doc-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ribbon { display: flex; gap: 0; background: var(--surface); border-bottom: 1px solid var(--border); padding: 6px 8px 0; min-height: 86px; min-width: 0; overflow-x: auto; }
 .ribbon-group { display: flex; align-items: flex-start; gap: 4px; padding: 0 10px 18px; border-right: 1px solid var(--border); position: relative; }
@@ -52,6 +53,13 @@ button:disabled { cursor: default; opacity: 0.55; }
 .ribbon-report-tools .ribbon-btn { white-space: nowrap; }
 .ribbon-report-tools svg.ribbon-ico { width: 22px; height: 22px; }
 .ribbon-btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.app > .ribbon { min-height: 49px; padding: 2px 6px; scrollbar-width: thin; }
+.app > .ribbon .ribbon-group { flex: none; align-items: center; gap: 2px; padding: 0 5px 13px; white-space: nowrap; }
+.app > .ribbon .pad { padding: 3px 5px; }
+.app > .ribbon .ribbon-label { bottom: 0; font-size: 10px; line-height: 12px; }
+.app > .ribbon .ribbon-btn { flex-direction: row; gap: 4px; min-width: 30px; padding: 3px 5px; font-size: 12px; white-space: nowrap; }
+.app > .ribbon .ribbon-ico { font-size: 16px; }
+.app > .ribbon svg.ribbon-ico { width: 16px; height: 16px; }
 
 .workspace { display: grid; grid-template-columns: 48px 1fr; min-height: 0; }
 .view-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 4px; background: var(--surface); border-right: 1px solid var(--border); }
@@ -128,6 +136,7 @@ input:not([type]), input[type="text"], input[type="password"], select { border: 
 .sql-split { display: grid; grid-template-rows: minmax(140px, 40%) 1fr; flex: 1; min-height: 0; }
 .code-editor { border-bottom: 1px solid var(--border); min-height: 0; }
 .sql-results { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+.result-copy { display: flex; align-items: center; gap: 8px; padding: 4px 14px; color: var(--muted); }
 .status { padding: 6px 14px; color: var(--muted); border-bottom: 1px solid var(--border); }
 
 /* ---- hata ---- */
@@ -136,3 +145,6 @@ input:not([type]), input[type="text"], input[type="password"], select { border: 
 .error-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--danger); color: #fff; font-weight: 700; font-size: 12px; flex: none; }
 .error-message { flex: 1; color: var(--danger); font-weight: 600; }
 .error-detail { white-space: pre-wrap; font-family: var(--mono); font-size: 11px; margin: 6px 0 0; color: var(--text); }
+
+.data-view { height: 100%; display: flex; flex-direction: column; background: var(--surface); }
+.data-view-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }

@@ -61,12 +61,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [rev, setRev] = useState(0);
   const client = useMemo(() => new WebClient(window.location.origin, stored?.token ?? null), [stored]);
+  const activeToken = useRef(stored?.token ?? null);
 
   const logout = useCallback(() => {
+    activeToken.current = null;
     writeStored(null);
     setStored(null);
     setWorkspaces([]);
     setIsAdmin(false);
+    setMailMode(null);
   }, []);
 
   const guard = useCallback(
@@ -74,22 +77,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         return await p;
       } catch (e) {
-        if (e instanceof FloemApiError && e.status === 401) logout();
+        if (e instanceof FloemApiError && e.status === 401 && stored?.token === activeToken.current) logout();
         throw e;
       }
     },
-    [logout],
+    [logout, stored],
   );
 
   useEffect(() => {
     if (!stored) return;
+    let active = true;
     guard(client.me())
       .then((me) => {
+        if (!active || activeToken.current !== stored.token) return;
         setWorkspaces(me.workspaces);
         setMailMode(me.mail_mode);
         setIsAdmin(Boolean(me.is_admin));
       })
       .catch(() => undefined);
+    return () => { active = false; };
   }, [stored, client, guard, rev]);
 
   // Anlık güncelleme: oturum açıkken tek SSE bağlantısı; koparsa yeni biletle yeniden bağlanır
@@ -142,7 +148,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [stored, client]);
 
   const adopt = useCallback((token: string, user: WebUser) => {
+    activeToken.current = token;
     const s = { token, user };
+    setWorkspaces([]);
+    setIsAdmin(false);
+    setMailMode(null);
     writeStored(s);
     setStored(s);
   }, []);
@@ -150,10 +160,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await new WebClient(window.location.origin, null).login(email, password);
-    const s = { token: res.token, user: res.user };
-    writeStored(s);
-    setStored(s);
-  }, []);
+    adopt(res.token, res.user);
+  }, [adopt]);
 
   return (
     <Ctx.Provider

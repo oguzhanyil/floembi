@@ -57,3 +57,7 @@
 .paged-view [role="alert"] {
   color: #9a281a;
 }
+.record-arrows { display: inline-flex; align-items: center; gap: 3px; }
+.record-position { margin-inline-start: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.paged-controls .record-arrows button { color: #fff; background: #167345; border: 1px solid #135f39; font-weight: 700; min-width: 32px; }
+.paged-controls .record-arrows button:disabled { opacity: .42; }

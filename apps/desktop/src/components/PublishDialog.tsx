@@ -1,13 +1,19 @@
 import type { GatewayInfo, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
 import { ErrorBox } from "./ErrorBox";
+import { GatewaySettings } from "./GatewaySettings";
 
 const CAN_PUBLISH = new Set(["admin", "member", "contributor"]);
 
 /** Power BI Desktop'taki "Yayımla": floembi.app'te oturum aç, çalışma alanı seç, yükle. */
-export function PublishDialog({ onClose }: { onClose: () => void }) {
+export function PublishDialog({ mode, onClose }: {
+  mode: "publish" | "settings"; onClose: () => void;
+}) {
+  const [manageFromPublish, setManageFromPublish] = useState(false);
+  const settings = mode === "settings" || manageFromPublish;
+  const title = settings ? "Floemway ayarları" : "floembi.app'te yayımla";
   const client = useClient();
   const { doc, save } = useDocument();
   const [session, setSession] = useState<PublishSession | null>(null);
@@ -16,11 +22,13 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [picked, setPicked] = useState<number | null>(null);
+  const [workspaceName, setWorkspaceName] = useState("");
   const [gateways, setGateways] = useState<GatewayInfo[]>([]);
   const [gatewayId, setGatewayId] = useState<number | null>(null);
-  const [busy, setBusy] = useState<null | "login" | "publish" | "save">(null);
+  const [busy, setBusy] = useState<null | "login" | "publish" | "save" | "workspace">(null);
   const [error, setError] = useState<UiError | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
     client
@@ -35,11 +43,15 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   }, [client]);
 
   useEffect(() => {
-    if (workspaces && picked === null) setPicked(workspaces.find((w) => CAN_PUBLISH.has(w.role))?.id ?? null);
-  }, [workspaces, picked]);
+    if (workspaces && picked === null) {
+      const preferred = settings ? workspaces.find(w => ["admin", "member"].includes(w.role)) ?? workspaces[0]
+        : workspaces.find(w => CAN_PUBLISH.has(w.role));
+      setPicked(preferred?.id ?? null);
+    }
+  }, [workspaces, picked, settings]);
 
   useEffect(() => {
-    if (picked === null || !session?.logged_in) return;
+    if (settings || picked === null || !session?.logged_in) return;
     let active = true;
     setGateways([]);
     setGatewayId(null);
@@ -50,10 +62,9 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
       setGatewayId(registered.length === 1 ? registered[0].id : null);
     }).catch((e) => { if (active) setError(toUiError(e)); });
     return () => { active = false; };
-  }, [client, picked, session?.logged_in]);
+  }, [client, picked, session?.logged_in, settings]);
 
   const needsSave = !doc?.path || doc.dirty;
-  const localServer = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/?$/i.test(server.trim());
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -75,12 +86,41 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
     setSession(await client.publishLogout());
     setWorkspaces(null);
     setPicked(null);
+    setWorkspaceName("");
   }
 
   async function doSave() {
     setBusy("save");
     try {
       await save();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const showPublishError = useCallback((err: unknown) => {
+    const ui = toUiError(err);
+    setError(ui);
+    if (ui.code === "publish_unauthorized") {
+      setSession((s) => (s ? { ...s, logged_in: false, user: null } : s));
+      setWorkspaces(null);
+      setPicked(null);
+    }
+  }, []);
+
+  async function createWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = workspaceName.trim();
+    if (!name) return;
+    setBusy("workspace");
+    setError(null);
+    try {
+      const workspace = await client.publishCreateWorkspace(name);
+      setWorkspaces((current) => [...(current ?? []), workspace]);
+      setPicked(workspace.id);
+      setWorkspaceName("");
+    } catch (err) {
+      showPublishError(err);
     } finally {
       setBusy(null);
     }
@@ -93,28 +133,23 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
     try {
       setResult(await client.publish(picked, gatewayId));
     } catch (err) {
-      const ui = toUiError(err);
-      setError(ui);
-      if (ui.code === "publish_unauthorized") {
-        setSession((s) => (s ? { ...s, logged_in: false, user: null } : s));
-        setWorkspaces(null);
-      }
+      showPublishError(err);
     } finally {
       setBusy(null);
     }
   }
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-      <div className="modal publish-dialog" role="dialog" aria-label="floembi.app'te yayımla">
+    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && !busy && !savingSettings && onClose()}>
+      <div className={`modal publish-dialog${settings ? " gateway-dialog" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
-          <h2>floembi.app'te yayımla</h2>
-          <button className="link" onClick={onClose} aria-label="Kapat" disabled={!!busy}>
+          <h2>{title}</h2>
+          <button className="link" onClick={onClose} aria-label="Kapat" disabled={!!busy || savingSettings}>
             ✕
           </button>
         </header>
         <div className="modal-body form">
-          {result ? (
+          {result && !settings ? (
             <div className="publish-done">
               <p className="ok-big">✓ Başarılı</p>
               <p>
@@ -131,7 +166,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                 </p>
               )}
             </div>
-          ) : needsSave ? (
+          ) : needsSave && !settings ? (
             <>
               <p>Yayımlamadan önce raporu kaydetmeniz gerekiyor (yayımlanan, diske kaydedilmiş dosyadır).</p>
               <div>
@@ -156,10 +191,6 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                 Şifre
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
               </label>
-              {localServer && <p className="hint">
-                Geliştirme kullanıcıları: <code>yonetici@floembi.test</code> (Floem.Yonetici1) ve{" "}
-                <code>izleyici@floembi.test</code> (Floem.Izleyici1). Sunucuyu başlatmak için: <code>npm run server</code>
-              </p>}
               <div>
                 <button className="primary" disabled={!!busy}>
                   {busy === "login" ? "Oturum açılıyor…" : "Oturum aç"}
@@ -170,10 +201,22 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
             <>
               <p className="muted">
                 {session.user?.name} ({session.user?.email}) ·{" "}
-                <button className="link inline-link" onClick={logout}>
+                <button className="link inline-link" onClick={logout} disabled={!!busy || savingSettings}>
                   Farklı hesap
                 </button>
               </p>
+              {settings ? <>
+                <label>Çalışma alanı
+                  <select value={picked ?? ""} disabled={savingSettings || !workspaces.length}
+                    onChange={e => { setError(null); setPicked(Number(e.target.value)); }}>
+                    {!workspaces.length && <option value="">Çalışma alanı yok</option>}
+                    {workspaces.map(w => <option key={w.id} value={w.id}>{w.name} · {w.role_label}</option>)}
+                  </select>
+                </label>
+                {picked !== null && <GatewaySettings key={picked} workspaceId={picked}
+                  canManage={workspaces.some(w => w.id === picked && ["admin", "member"].includes(w.role))}
+                  onUnauthorized={showPublishError} onSaving={setSavingSettings} />}
+              </> : <>
               <p>
                 <strong>{doc?.name}</strong> için bir hedef seçin:
               </p>
@@ -183,7 +226,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                   const allowed = CAN_PUBLISH.has(w.role);
                   return (
                     <label key={w.id} className={`ws-item ${allowed ? "" : "disabled"}`}>
-                      <input type="radio" name="ws" checked={picked === w.id} disabled={!allowed} onChange={() => setPicked(w.id)} />
+                      <input type="radio" name="ws" checked={picked === w.id} disabled={!allowed || !!busy} onChange={() => setPicked(w.id)} />
                       <span>
                         <strong>{w.name}</strong>
                         <span className="muted"> · {w.role_label}{allowed ? "" : " (yayımlama yetkisi yok)"}</span>
@@ -192,8 +235,22 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                   );
                 })}
               </div>
+              {session.user?.is_admin && (
+                <form className="form" onSubmit={createWorkspace}>
+                  <label>
+                    Yeni çalışma alanı adı
+                    <input value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} maxLength={120} required disabled={!!busy} />
+                  </label>
+                  <div>
+                    <button disabled={!!busy || !workspaceName.trim()}>
+                      {busy === "workspace" ? "Oluşturuluyor…" : "Çalışma alanı oluştur"}
+                    </button>
+                  </div>
+                </form>
+              )}
               {picked !== null && <div className="form">
                 <h3>Floemway</h3>
+                <button type="button" className="link inline-link" onClick={() => { setError(null); setManageFromPublish(true); }}>Floemway ayarları</button>
                 {gateways.length === 0 ? <p className="hint">Kayıtlı Floemway yok. Rapor yayımlanır; kaynak bağlantıları Floemway kaydından sonra bekler.</p> :
                   gateways.length === 1 ? <p className="hint">Bağlantılar {gateways[0].name} ile otomatik eşlenecek.</p> :
                     <label>Bağlantıları kullanacak Floemway
@@ -203,18 +260,24 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                       </select>
                     </label>}
               </div>}
+              </>}
             </>
           )}
           {error && <ErrorBox error={error} onClose={() => setError(null)} />}
         </div>
         <footer className="modal-foot">
-          {!result && session?.logged_in && workspaces && !needsSave && (
+          {manageFromPublish && <button disabled={!!busy || savingSettings} onClick={() => {
+            if (!workspaces?.some(w => w.id === picked && CAN_PUBLISH.has(w.role))) setPicked(null);
+            setError(null);
+            setManageFromPublish(false);
+          }}>Yayına dön</button>}
+          {!settings && !result && session?.logged_in && workspaces && !needsSave && (
             <button className="primary" onClick={publish} disabled={picked === null || !!busy}>
               {busy === "publish" ? "Yayımlanıyor…" : "Yayımla"}
             </button>
           )}
-          <button onClick={onClose} disabled={!!busy}>
-            {result ? "Kapat" : "İptal"}
+          <button onClick={onClose} disabled={!!busy || savingSettings}>
+            {settings || result ? "Kapat" : "İptal"}
           </button>
         </footer>
       </div>

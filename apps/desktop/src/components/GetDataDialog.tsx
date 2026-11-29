@@ -10,20 +10,25 @@ const SOURCES: { kind: ConnectionKind; label: string; hint: string }[] = [
   { kind: "rest", label: "REST API", hint: "HTTPS JSON kaynağını içe aktarır." },
 ];
 
-/** "Veri Al" penceresi: dört kaynak türünü aynı Gezgin akışına bağlar. */
+export type GetDataMode = "tables" | "sql";
+
 export function GetDataDialog({
   onClose,
   onConnected,
+  sourceKind,
+  initialMode,
 }: {
   onClose: () => void;
-  onConnected: (c: ConnectResult) => void;
+  onConnected: (c: ConnectResult, mode: GetDataMode) => void;
+  sourceKind?: ConnectionKind;
+  initialMode?: GetDataMode;
 }) {
   const client = useClient();
   const [form, setForm] = useState<ConnectionInput>({
-    kind: "sqlserver",
+    kind: sourceKind ?? "sqlserver",
     server: "",
     database: "",
-    auth: "sql",
+    auth: sourceKind === "sqlite" || sourceKind === "rest" ? "none" : "sql",
     user: "",
     password: "",
     trust_server_certificate: true,
@@ -31,6 +36,7 @@ export function GetDataDialog({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UiError | null>(null);
+  const [mode, setMode] = useState<GetDataMode>(initialMode ?? "tables");
 
   const set = <K extends keyof ConnectionInput>(k: K, v: ConnectionInput[K]) => setForm((f) => ({ ...f, [k]: v }));
   const pick = (kind: ConnectionKind) => {
@@ -45,7 +51,7 @@ export function GetDataDialog({
     setError(null);
     try {
       const res = await client.connect({ ...form, database: form.database?.trim() || null });
-      onConnected(res);
+      onConnected(res, form.kind === "rest" ? "tables" : mode);
     } catch (err) {
       setError(toUiError(err));
     } finally {
@@ -70,7 +76,7 @@ export function GetDataDialog({
         </header>
         <div className="modal-body form">
           <div className="source-types" role="group" aria-label="Veri kaynağı türü">
-            {SOURCES.map((source) => (
+            {SOURCES.filter(source => !sourceKind || source.kind === sourceKind).map((source) => (
               <button key={source.kind} type="button" className={form.kind === source.kind ? "active" : ""}
                 onClick={() => pick(source.kind)} title={source.hint}>
                 {source.label}
@@ -141,6 +147,13 @@ export function GetDataDialog({
               Gizli bilgiyi bu bilgisayarda hatırla (Windows Kimlik Bilgisi Yöneticisi)
             </label>
           )}
+          {initialMode && form.kind !== "rest" && <fieldset disabled={busy}>
+            <legend>Veri alma yöntemi</legend>
+            <label className="inline"><input type="radio" name="importMode" checked={mode === "tables"}
+              onChange={() => setMode("tables")} /> Tablo veya görünüm seç</label>
+            <label className="inline"><input type="radio" name="importMode" checked={mode === "sql"}
+              onChange={() => setMode("sql")} /> SQL sorgusu yaz</label>
+          </fieldset>}
           <p className="hint">Floem BI yalnızca okuma yapar. Kaynakta salt okuma yetkili bir kullanıcı kullanmanız önerilir.</p>
           {error && <ErrorBox error={error} />}
         </div>

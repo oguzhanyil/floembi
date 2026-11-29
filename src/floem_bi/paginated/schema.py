@@ -49,12 +49,13 @@ class Formula(Model):
 
 class Object(Model):
     id: Name
-    kind: Literal["text", "field", "formula", "line", "box", "page", "barcode", "subreport", "crossTab"]
+    kind: Literal["text", "field", "formula", "line", "box", "page", "barcode", "subreport", "crossTab", "image"]
     x: float = Field(ge=0, le=420)
     y: float = Field(ge=0, le=420)
     w: float = Field(gt=0, le=420)
     h: float = Field(gt=0, le=420)
     text: str = Field(default="", max_length=4000)
+    imageData: str = Field(default="", max_length=1_500_000, pattern=r"^(data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+)?$")
     field: str = ""
     formula: Formula | None = None
     font: float = Field(default=10, ge=5, le=72)
@@ -95,6 +96,7 @@ class Group(Order):
 
 
 class Parameter(Model):
+    key: bool = False
     field: Name
     label: Name
     kind: Literal["choice", "date", "number", "text"] = "choice"
@@ -134,6 +136,9 @@ class Template(Model):
             raise ValueError("Grup, bölüm veya nesne yineleniyor")
         if ("detail", "") not in keys:
             raise ValueError("Detay bölümü gerekli")
+        keys_marked = [p for p in self.params if p.key]
+        if len(keys_marked) > 1 or any(p.op != "eq" for p in keys_marked):
+            raise ValueError("Bir raporda yalnızca bir anahtar parametre olabilir ve filtresi Eşit olmalıdır.")
         if len({p.label for p in self.params}) != len(self.params):
             raise ValueError("Parametre adları benzersiz olmalı")
         for b in self.bands:
@@ -168,8 +173,43 @@ class Library(Model):
     def latest(self):
         return {t.id: t for t in sorted(self.reports, key=lambda t: t.version)}
 
+    def rename_table(self, old: str, new: str) -> None:
+        for report in self.reports:
+            if report.table.lower() == old.lower():
+                report.table = new
+
+    def rename_column(self, table: str, old: str, new: str) -> None:
+        table, old = table.lower(), old.lower()
+        children = {id for id, template in self.latest().items() if template.table.lower() == table}
+
+        def rename(obj, *attributes):
+            for attribute in attributes:
+                if getattr(obj, attribute).lower() == old:
+                    setattr(obj, attribute, new)
+
+        for report in self.reports:
+            local = report.table.lower() == table
+            if local:
+                for binding in [*report.groups, *report.sort, *report.params]:
+                    rename(binding, "field")
+            for band in report.bands:
+                if local:
+                    rename(band, "group")
+                for item in band.objects:
+                    if item.kind == "subreport" and item.target in children:
+                        rename(item, "childField")
+                    if local:
+                        rename(item, "field", "column", "measure")
+                        if item.rule:
+                            rename(item.rule, "field")
+                        if item.formula:
+                            rename(item.formula, "field", "other")
+                            if item.formula.condition:
+                                rename(item.formula.condition, "field")
+
 
 class Run(Model):
     report: Name
     values: dict[str, Scalar] = Field(default_factory=dict, max_length=20)
     output: Literal["preview", "word"] = "preview"
+    latest: bool = False

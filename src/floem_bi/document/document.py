@@ -16,6 +16,7 @@ import copy
 import shutil
 import threading
 import uuid
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -37,9 +38,9 @@ from ..report import Report, VisualQuery, empty_report, run_visual_query
 from . import floemfile
 from .floemfile import FloemContent, FloemFileError
 from .jobs import Job
-from .ops import DATA_SCHEMA, OpContext, RenameColumn, TIP_ADI, phys_col, phys_table, sanitize_name
+from .ops import DATA_SCHEMA, OpContext, RenameColumn, RenameTable, TIP_ADI, phys_col, phys_table, sanitize_name
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.17"
 STAGE_PREFIX = "__stg_"
 RAW_SUFFIX = "__ham"          # dönüştürme adımı olan tablonun kaynaktan gelen ham hâli
 PREVIEW_LIMIT = 1000
@@ -133,6 +134,9 @@ class Document:
                 raise FloemFileError("Dosyadaki model geçersiz", str(e)) from e
             content.diagram.setdefault("tables", {})
             return cls(d, content, str(Path(path).resolve()))
+        except (OSError, zipfile.BadZipFile, duckdb.Error) as e:
+            shutil.rmtree(d, ignore_errors=True)
+            raise FloemFileError("Floem dosyası okunamadı", str(e)) from e
         except BaseException:
             shutil.rmtree(d, ignore_errors=True)
             raise
@@ -176,15 +180,18 @@ class Document:
             target = target.resolve()
             if not target.parent.exists():
                 raise DocumentError(f"Klasör bulunamadı: {target.parent}", code="path_invalid")
-            # Rapor adı dosya adından gelir (Power BI'daki gibi)
-            self.content.tanim.model.ad = target.stem
             self.con.execute("CHECKPOINT")
             self.con.close()
             self._engine = None
             try:
-                floemfile.write(target, self.content, self.db_path, APP_VERSION)
+                model_info = self.tanim.model.model_copy(update={"ad": target.stem})
+                saved = copy.copy(self.content)
+                saved.tanim = self.tanim.model_copy(update={"model": model_info})
+                floemfile.write(target, saved, self.db_path, APP_VERSION)
             finally:
                 self._open_db()
+            self.content.tanim = saved.tanim
+            self.content.manifest = saved.manifest
             self.path = str(target)
             self.dirty = False
             self.revision += 1
@@ -236,6 +243,7 @@ class Document:
             ctx = OpContext(
                 self.tanim.model_copy(deep=True), copy.deepcopy(self.content.diagram),
                 report=copy.deepcopy(self.content.report),
+                paginated=self.content.paginated.model_copy(deep=True) if any(isinstance(op, (RenameTable, RenameColumn)) for op in ops) else None,
             )
             for op in ops:
                 op.apply(ctx)
@@ -257,6 +265,8 @@ class Document:
             self.content.tanim = ctx.tanim
             self.content.diagram = ctx.diagram
             self.content.report = ctx.report
+            if ctx.paginated is not None:
+                self.content.paginated = ctx.paginated
             self._touch()
 
     @staticmethod
@@ -527,12 +537,16 @@ class Document:
     def _load_all(self, job: Job, plans: list[tuple[Connector, SourceRef]], cur) -> list[LoadResult]:
         results = []
         for i, (connector, source) in enumerate(plans):
+            if job.cancelled():
+                raise Cancelled()
             jt = job.tables[i]
             jt.status = "running"
             with connector.extract(source) as ex:
                 job.on_cancel = ex.cancel
-                res = load(cur, ex, _q(_stage(job, i)), job.cancelled, lambda n, jt=jt: setattr(jt, "rows", n))
-            job.on_cancel = None
+                try:
+                    res = load(cur, ex, _q(_stage(job, i)), job.cancelled, lambda n, jt=jt: setattr(jt, "rows", n))
+                finally:
+                    job.on_cancel = None
             jt.status = "done"
             results.append(res)
         if job.cancelled():
@@ -547,17 +561,55 @@ class Document:
                 self.con.execute(f"DROP TABLE IF EXISTS {_q(_stage(job, i))}")
 
     def _check_alive(self, job: Job) -> None:
+        if job.cancelled():
+            raise Cancelled()
         if self.closed or job.doc_id != self.id:
             raise DocumentError("Belge kapatıldığı için işlem iptal edildi", code="document_closed")
 
+    @staticmethod
+    def _add_suggestions(tanim, suggestions):
+        for s in suggestions:
+            tanim.iliskiler.append(s.iliski)
+            for ref in (s.iliski.kimden, s.iliski.kime):
+                tn, cn = parse_column_ref(ref)
+                ctx = OpContext(tanim, {})
+                c = ctx.column(ctx.table(tn), cn)
+                if c.tip in NUMERIC_TIPS:
+                    c.ozet = "none"
+
+    def detect_selected(self, names, connector_for_source):
+        with self.lock:
+            if self.closed:
+                raise DocumentError("Açık belge değişti")
+            tanim = self.tanim.model_copy(deep=True)
+            selected = {OpContext(tanim, {}).table(n).ad for n in names}
+            if len(selected) < 2:
+                raise DocumentError("En az iki farklı tablo seçin")
+            sources = {(t.sorgu.kaynak, t.sorgu.veritabani or "") for t in tanim.tablolar
+                       if t.ad in selected and t.sorgu and t.sorgu.tablo}
+            fks, warnings = [], []
+            for source, db in sorted(sources):
+                try:
+                    fks.extend((source, db, fk) for fk in connector_for_source(source).foreign_keys(db or None))
+                except ConnectorError as e:
+                    warnings.append(e.message)
+            suggestions = detect(self.con, tanim, selected, fks, selected_only=True)
+            if suggestions:
+                self._add_suggestions(tanim, suggestions)
+                self.validate(tanim)
+                self.content.tanim = tanim
+                self._touch()
+            return {"added": len(suggestions), "warnings": warnings}
+
     def run_import(
         self, job: Job, connector: Connector, kaynak: VeriKaynagi, items: list[ImportItem], names: list[str],
+        *, detect_on_import: bool = True,
     ) -> None:
         warnings: list[str] = []
         fks = []
-        for db in sorted({it.source.database or "" for it in items if it.source.table}):
+        for db in sorted({it.source.database or "" for it in items if detect_on_import and it.source.table}):
             try:
-                fks += [(db, fk) for fk in connector.foreign_keys(db or None)]
+                fks += [(kaynak.id, db, fk) for fk in connector.foreign_keys(db or None)]
             except ConnectorError as e:
                 warnings.append(f"Yabancı anahtarlar okunamadı ({db}): {e.message}")
         cur = self.con.cursor()
@@ -586,16 +638,10 @@ class Document:
                         phys_taken.add(phys.lower())
                         cur.execute(f"ALTER TABLE {_q(_stage(job, i))} RENAME TO {qident(phys)}")
                         tanim.tablolar.append(_table_from(name, phys, it.source, kaynak.id, res))
-                    suggestions = detect(cur, tanim, set(names), fks)
-                    for s in suggestions:
-                        tanim.iliskiler.append(s.iliski)
-                        for ref in (s.iliski.kimden, s.iliski.kime):
-                            tn, cn = parse_column_ref(ref)
-                            ctx = OpContext(tanim, {})
-                            c = ctx.column(ctx.table(tn), cn)
-                            if c.tip in NUMERIC_TIPS:
-                                c.ozet = "none"
+                    suggestions = detect(cur, tanim, set(names), fks) if detect_on_import else []
+                    self._add_suggestions(tanim, suggestions)
                     self.validate(tanim)
+                    self._check_alive(job)
                     cur.execute("DROP TABLE IF EXISTS floem.tarih_map")   # tarihler değişmiş olabilir
                     cur.execute("COMMIT")
                 except BaseException:
@@ -698,7 +744,7 @@ class Document:
             }
 
     def _rebuild(self, cur, tanim: ModelTanimi, t: Tablo, stage: str, warnings: list[str],
-                 old_steps: list | None = None) -> None:
+                 old_steps: list | None = None, references: OpContext | None = None) -> None:
         """Ham tablodan adımlarla son tabloyu yeniden kurar ve model sütunlarını eşitler.
 
         `old_steps` verilirse (düzenleyiciden "Uygula"), adımlarla tipi değişen sütunların model
@@ -716,7 +762,7 @@ class Document:
                 old = {c.lower(): tip_from_duckdb(ty) for c, ty in build(cur, _q(raw_name(t)), old_steps, tables).columns}
             except StepError:
                 old = {}
-            self._carry_renames(tanim, t, old_steps, steps, [c for c, _ in cols])
+            self._carry_renames(references, t, old_steps, steps, [c for c, _ in cols])
             for name, tip in cols:
                 if old.get(name.lower()) not in (None, tip):
                     adopt.add(name.lower())
@@ -725,13 +771,12 @@ class Document:
         cur.execute(f"DROP TABLE IF EXISTS {_q(t.kaynak.tablo)}")
         cur.execute(f"ALTER TABLE {_q(stage)} RENAME TO {qident(t.kaynak.tablo)}")
 
-    def _carry_renames(self, tanim: ModelTanimi, t: Tablo, old_steps: list, steps: list, final: list[str]) -> None:
+    def _carry_renames(self, ctx: OpContext, t: Tablo, old_steps: list, steps: list, final: list[str]) -> None:
         """Adımlarla yeniden adlandırılan sütunları modelde de yeniden adlandırır (ilişki, ölçü ve
         rapor referanslarıyla); böylece sütun silinip yeniden eklenmiş gibi özelliklerini kaybetmez."""
         old_trace, new_trace = _rename_trace(old_steps), _rename_trace(steps)
         back = {v.lower(): k for k, v in old_trace.items()}
         names = {c.lower(): c for c in final}
-        ctx = OpContext(tanim, {}, report=self._pending_report)
         for c in list(t.sutunlar):
             if c.ifade is not None:
                 continue
@@ -762,42 +807,54 @@ class Document:
         return out
 
     def apply_steps(self, table: str, raw_steps: list[dict]) -> dict:
-        """Power Query'deki "Kapat ve uygula": adımları kaydeder, tabloyu yeniden kurar."""
+        return self.apply_step_batch([(table, raw_steps)])
+
+    def apply_step_batch(self, changes: list[tuple[str, list[dict]]]) -> dict:
+        """Düzenleyicideki bütün tabloları son bağımlılık sırasıyla tek işlemde uygular."""
         with self.lock:
-            t0 = self._transform_table(table)
-            steps = parse_steps(raw_steps)
-            self._check_cycle(self.tanim, t0, steps)
             tanim = self.tanim.model_copy(deep=True)
-            self._pending_report = copy.deepcopy(self.content.report)
-            t = next(x for x in tanim.tablolar if x.ad == t0.ad)
-            old_steps = parse_steps(t.sorgu.adimlar)
-            t.sorgu.adimlar = [s.model_dump(exclude_defaults=False) for s in steps]
+            references = OpContext(tanim, {}, report=copy.deepcopy(self.content.report),
+                                   paginated=self.content.paginated.model_copy(deep=True))
+            previous = {}
+            changed = []
+            for name, raw_steps in changes:
+                t = references.table(name)
+                if not t.sorgu:
+                    raise DocumentError(f"{t.ad} bir veri kaynağından gelmiyor", code="not_transformable")
+                if t.ad in previous:
+                    raise DocumentError(f"{t.ad} birden çok kez seçildi", code="transform_invalid")
+                previous[t.ad] = parse_steps(t.sorgu.adimlar)
+                t.sorgu.adimlar = [step.model_dump() for step in parse_steps(raw_steps)]
+                changed.append(t)
+            order = _topo(changed + self._dependents(tanim, {t.ad.lower() for t in changed}))
             warnings: list[str] = []
             cur = self.con.cursor()
             try:
-                has_raw = raw_name(t).lower() in self._physical_tables(cur)
                 cur.execute("BEGIN TRANSACTION")
                 try:
-                    if steps:
-                        if not has_raw:
-                            cur.execute(f"ALTER TABLE {_q(t.kaynak.tablo)} RENAME TO {qident(raw_name(t))}")
-                        self._rebuild(cur, tanim, t, f"{STAGE_PREFIX}tr_{t.kaynak.tablo}", warnings, old_steps)
-                    elif has_raw:
-                        # adımlar kaldırıldı: ham tablo yeniden asıl tablo olur
-                        try:
-                            before = {c.lower(): tip_from_duckdb(ty) for c, ty in build(
-                                cur, _q(raw_name(t)), old_steps, self._table_map(tanim, exclude=t)).columns}
-                        except StepError:
-                            before = {}
-                        cur.execute(f"DROP TABLE IF EXISTS {_q(t.kaynak.tablo)}")
-                        cur.execute(f"ALTER TABLE {_q(raw_name(t))} RENAME TO {qident(t.kaynak.tablo)}")
-                        old = [(r[0], tip_from_duckdb(r[1])) for r in cur.execute(
-                            f"DESCRIBE {_q(t.kaynak.tablo)}").fetchall()]
-                        self._carry_renames(tanim, t, old_steps, [], [n for n, _ in old])
-                        _sync_columns(tanim, t, [(n, tip, False) for n, tip in old], _q(t.kaynak.tablo), cur,
-                                      warnings, {n.lower() for n, tip in old if before.get(n.lower()) not in (None, tip)})
-                    for i, o in enumerate(self._dependents(tanim, {t.ad.lower()})):
-                        self._rebuild(cur, tanim, o, f"{STAGE_PREFIX}tr{i}_{o.kaynak.tablo}", warnings)
+                    for index, t in enumerate(order):
+                        stage = f"{STAGE_PREFIX}tr{index}_{t.kaynak.tablo}"
+                        if t.ad not in previous:
+                            self._rebuild(cur, tanim, t, stage, warnings)
+                            continue
+                        has_raw = raw_name(t).lower() in self._physical_tables(cur)
+                        if t.sorgu.adimlar:
+                            if not has_raw:
+                                cur.execute(f"ALTER TABLE {_q(t.kaynak.tablo)} RENAME TO {qident(raw_name(t))}")
+                            self._rebuild(cur, tanim, t, stage, warnings, previous[t.ad], references)
+                        elif has_raw:
+                            try:
+                                before = {c.lower(): tip_from_duckdb(ty) for c, ty in build(
+                                    cur, _q(raw_name(t)), previous[t.ad], self._table_map(tanim, exclude=t)).columns}
+                            except StepError:
+                                before = {}
+                            cur.execute(f"DROP TABLE IF EXISTS {_q(t.kaynak.tablo)}")
+                            cur.execute(f"ALTER TABLE {_q(raw_name(t))} RENAME TO {qident(t.kaynak.tablo)}")
+                            raw_cols = [(r[0], tip_from_duckdb(r[1])) for r in cur.execute(
+                                f"DESCRIBE {_q(t.kaynak.tablo)}").fetchall()]
+                            self._carry_renames(references, t, previous[t.ad], [], [n for n, _ in raw_cols])
+                            _sync_columns(tanim, t, [(n, tip, False) for n, tip in raw_cols], _q(t.kaynak.tablo), cur,
+                                          warnings, {n.lower() for n, tip in raw_cols if before.get(n.lower()) not in (None, tip)})
                     self.validate(tanim)
                     cur.execute("DROP TABLE IF EXISTS floem.tarih_map")
                     cur.execute("COMMIT")
@@ -807,8 +864,8 @@ class Document:
             finally:
                 cur.close()
             self.content.tanim = tanim
-            self.content.report = self._pending_report
-            self._pending_report = None
+            self.content.report = references.report
+            self.content.paginated = references.paginated
             self._touch()
             return {"warnings": warnings}
 
@@ -816,7 +873,9 @@ class Document:
         wanted = {n.lower() for n in only} if only else None
         return [t for t in self.tanim.tablolar if t.sorgu and (wanted is None or t.ad.lower() in wanted)]
 
-    def run_refresh(self, job: Job, connector_for: Callable[[str], Connector], targets: list[Tablo]) -> None:
+    def run_refresh(self, job: Job, connector_for: Callable[[str], Connector], targets: list[Tablo],
+                    *, binding: VeriKaynagi | None = None, keep_databases: bool = False,
+                    table_source: tuple[TabloSorgu, VeriKaynagi] | None = None) -> None:
         """Power BI Desktop'taki "Yenile": tabloları kaynaktan yeniden yükler, şema değişikliklerini uygular."""
         warnings: list[str] = []
         cur = self.con.cursor()
@@ -825,14 +884,35 @@ class Document:
         phys_names = [t.kaynak.tablo for t in targets]
         try:
             for t in targets:
-                s = t.sorgu
+                s = table_source[0] if table_source else t.sorgu
                 if s.kaynak not in connectors:
                     connectors[s.kaynak] = connector_for(s.kaynak)
-                plans.append((connectors[s.kaynak], SourceRef(s.veritabani, s.sema, s.tablo, s.sql)))
+                database = binding.veritabani if binding and not keep_databases else s.veritabani
+                schema = database if binding and binding.tur == "hana" and s.tablo and not keep_databases else s.sema
+                plans.append((connectors[s.kaynak], SourceRef(database, schema, s.tablo, s.sql)))
             results = self._load_all(job, plans, cur)
             with self.lock:
                 self._check_alive(job)
                 tanim = self.tanim.model_copy(deep=True)
+                if table_source:
+                    query, source = table_source
+                    original, = targets
+                    target = next((v for v in tanim.tablolar if v.ad == original.ad), None)
+                    if target is None or target.kaynak != original.kaynak or target.sorgu != original.sorgu:
+                        raise DocumentError("İşlem sırasında tablo değişti. Kaynağı yeniden seçin.")
+                    target.sorgu = query
+                    existing = next((v for v in tanim.veri_kaynaklari if v.id == source.id), None)
+                    if existing is None:
+                        tanim.veri_kaynaklari.append(source)
+                    elif existing != source:
+                        raise DocumentError("İşlem sırasında bağlantı değişti. Kaynağı yeniden seçin.")
+                if binding:
+                    tanim.veri_kaynaklari = [binding if s.id == binding.id else s for s in tanim.veri_kaynaklari]
+                    queries = {t.ad: ref for t, (_, ref) in zip(targets, plans)}
+                    for table in tanim.tablolar:
+                        if table.sorgu and table.sorgu.kaynak == binding.id and table.ad in queries:
+                            table.sorgu.veritabani = queries[table.ad].database
+                            table.sorgu.sema = queries[table.ad].schema
                 cur.execute("BEGIN TRANSACTION")
                 try:
                     transformed: list[Tablo] = []
@@ -857,6 +937,7 @@ class Document:
                     for k, t in enumerate(order):
                         self._rebuild(cur, tanim, t, f"{STAGE_PREFIX}tr{k}_{t.kaynak.tablo}", warnings)
                     self.validate(tanim)
+                    self._check_alive(job)
                     cur.execute("DROP TABLE IF EXISTS floem.tarih_map")   # tarihler değişmiş olabilir
                     cur.execute("COMMIT")
                 except BaseException:

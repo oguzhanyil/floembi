@@ -99,7 +99,8 @@ class Layout:
                 label(
                     o,
                     value,
-                    kind=o.kind if o.kind in ("page", "line", "box", "barcode") else "text",
+                    kind=o.kind if o.kind in ("page", "line", "box", "barcode", "image") else "text",
+                    imageData=o.imageData,
                     color=o.ruleColor if hit and o.ruleColor else o.color,
                     symbology=o.symbology,
                     value=v if o.kind in ("field", "formula") else value,
@@ -154,13 +155,15 @@ class Layout:
             if child.id in chain or len(chain) >= 6:
                 raise ValueError("Alt rapor döngüsü veya altı düzeyden derin bağlantı")
             key = (child.id, flow.childField)
-            if key not in self.links:
-                groups = defaultdict(list)
-                for r in self.source.rows(child, flow.childField):
-                    groups[r[flow.childField]].append(r)
-                self.links[key] = groups
             value = row.get(flow.field)
-            child_rows = self.links[key].get(value, []) if value is not None else []
+            groups = self.links.setdefault(key, {})
+            if value is not None and value not in groups:
+                missing = {r[flow.field] for r in total.rows} - groups.keys() - {None}
+                groups.update((v, []) for v in missing)
+                for r in self.source.rows(child, flow.childField, link_values=missing):
+                    if r[flow.childField] in missing:
+                        groups[r[flow.childField]].append(r)
+            child_rows = groups.get(value, [])
             scale = min(1, flow.w / (child.size[0] - 2 * child.margin))
             child_rows = ordered(child, child_rows, {})
             child_total = Totals(child_rows)

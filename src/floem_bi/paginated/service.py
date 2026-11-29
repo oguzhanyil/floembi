@@ -33,12 +33,17 @@ def run(library, request, source):
     template = library.latest().get(request.report)
     if not template:
         raise ValueError("Rapor kütüphanede bulunamadı")
-    rows = source.rows(template)
-    options = {}
-    for p in template.params:
-        if p.kind == "choice":
-            options[p.label] = sorted({str(r[p.field]) for r in rows if r[p.field] is not None})
-    filtered = ordered(template, rows, request.values)
+    values = dict(request.values)
+    key = next((p for p in template.params if p.key), None)
+    if request.latest:
+        if not key:
+            raise ValueError("Son belge için bir anahtar parametre seçin.")
+        values.pop(key.label, None)
+    nav = source.navigation(template, key, values) if key else None
+    if key:
+        values[key.label] = nav["current"]
+    rows = [] if nav and nav["current"] is None else source.rows(template, values=values)
+    filtered = ordered(template, rows, values)
     layout = Layout(library, source)
     width, height = template.size
     pages = layout.pages(template, filtered)
@@ -59,7 +64,8 @@ def run(library, request, source):
         "width": width,
         "height": height,
         "count": len(filtered),
-        "options": options,
+        "options": source.choices(template),
+        **({"navigation": nav} if nav else {}),
         "pages": [svg(width, height, d) for d in drawings],
         "sheet": sheet,
     }

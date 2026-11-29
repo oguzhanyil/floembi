@@ -1,7 +1,7 @@
 {
   "name": "@floem/desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.17",
   "description": "Floem BI Desktop",
   "main": "electron/main.cjs",
   "type": "module",

@@ -51,3 +51,10 @@ def test_dax_validate(client):
     assert bad["ok"] is False and bad["errors"][0]["start"] == len("SUM(Satis[Tutar]")
     sem = client.post("/dax/validate", json={"expression": "SUM(Satis[Olmayan])"}).json()
     assert sem["ok"] is False and "Sütun bulunamadı" in sem["errors"][0]["message"]
+
+
+def test_validate_uses_visual_query_compiler(client):
+    expression = "COUNTROWS(FILTER(VALUES(Urun[Kategori]), LEN(Urun[Kategori]) > 0))"
+    assert client.post("/dax/validate", json={"expression": expression}).json() == {"ok": True, "errors": []}
+    invalid = client.post("/dax/validate", json={"expression": "COUNTROWS(FILTER(Eksik, TRUE()))"})
+    assert invalid.is_success and not invalid.json()["ok"]

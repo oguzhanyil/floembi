@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 
 from ..compiler import CompiledQuery
+from ..compiler.table_query import ident
 from ..compiler.timeintel import mapping_rows
 from ..model import SemanticModel
 
@@ -50,7 +51,7 @@ class DuckDBEngine:
         if dt is None:
             raise RuntimeError("Modelde tarih tablosu işaretlenmemiş")
         key = self.model.column(dt.ad, dt.tarih_tablosu.anahtar_sutun)[1]
-        return f'"{dt.kaynak.katman}"."{dt.kaynak.tablo}"', f'"{key.kaynak or key.ad}"'
+        return f'{ident(dt.kaynak.katman)}.{ident(dt.kaynak.tablo)}', ident(key.kaynak or key.ad)
 
     def ensure_time_maps(self, keys: set[str]) -> None:
         """Sorgunun ihtiyaç duyduğu zaman zekâsı eşlemelerini (bir kez) üretir."""
@@ -64,9 +65,15 @@ class DuckDBEngine:
             src, key_col = self._date_source()
             for k in sorted(missing):
                 if k.startswith("MONTH:"):
-                    dates = [r[0] for r in self._con.execute(f"SELECT DISTINCT {key_col} FROM {src} ORDER BY 1").fetchall()]
+                    dates = [r[0] for r in self._con.execute(
+                        f"SELECT DISTINCT CAST({key_col} AS DATE) FROM {src} WHERE {key_col} IS NOT NULL"
+                    ).fetchall()]
                     rows = mapping_rows(k, dates)
-                    self._con.executemany(f"INSERT INTO {MAP_SCHEMA}.{MAP_TABLE} VALUES (?, ?, ?)", rows)
+                    if rows:
+                        self._con.execute(
+                            f"INSERT INTO {MAP_SCHEMA}.{MAP_TABLE} SELECT ?, unnest(?::DATE[]), unnest(?::DATE[])",
+                            [k, [r[1] for r in rows], [r[2] for r in rows]],
+                        )
                 else:
                     trunc = {"YTD": "year", "QTD": "quarter", "MTD": "month"}[k]
                     # timeintel.period_to_date ile aynı kural, büyük tablo için SQL ile

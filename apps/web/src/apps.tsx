@@ -3,7 +3,7 @@ import {
   type VisualQuery,
 } from "@floem/client";
 import { PagedViewer, ReportViewer } from "@floem/report";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLive, useSession } from "./session";
 
 interface Err {
@@ -84,27 +84,43 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
 
   const [appRev, setAppRev] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const appRequest = useRef(0);
   useEffect(() => {
-    guard(client.app(id)).then(setApp).catch((e) => setError(toErr(e)));
+    const request = ++appRequest.current;
+    guard(client.app(id)).then((info) => {
+      if (request === appRequest.current) { setError(null); setApp(info); }
+    }).catch((e) => {
+      if (request === appRequest.current) { setApp(null); setError(toErr(e)); }
+    });
+    return () => { appRequest.current++; };
   }, [client, guard, id, appRev]);
 
-  const current = app ? (app.items.find((i) => i.id === itemId) ?? app.items[0] ?? null) : null;
-  const [paged,setPaged] = useState(false);
+  const current = itemId === null ? app?.items[0] : app?.items.find((i) => i.id === itemId);
+  const [viewChoice, chooseView] = useState<{ itemId: number; paged: boolean }>();
+  const paged = viewChoice && viewChoice.itemId === current?.id ? viewChoice.paged : !!item?.definition.paginated?.reports.some(t => t.params.some(p => p.key));
+  const setPaged = (value: boolean) => { if (current) chooseView({ itemId: current.id, paged: value }); };
   const pagedRunner = useMemo(()=>client.appPagedRunner(id,current?.id??0),[id,current?.id,client]);
+  const itemRequest = useRef(0);
   const load = useCallback(() => {
     if (!current) return;
+    const request = ++itemRequest.current;
     setItemError(null);
     guard(client.appItem(id, current.id))
       .then((v) => {
+        if (request !== itemRequest.current) return;
         setItem(v);
         setRev((x) => x + 1);
       })
       .catch((e) => {
+        if (request !== itemRequest.current) return;
         setItem(null);
         setItemError(toErr(e));
       });
   }, [client, guard, id, current]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { itemRequest.current++; };
+  }, [load]);
 
   const run = useCallback(
     (q: VisualQuery) => guard(client.appItemQuery(id, current!.id, q)),
@@ -116,6 +132,8 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
   useLive((e) => {
     if (e.type === "app" && e.app_id === id) {
       if (e.removed) {
+        appRequest.current++;
+        itemRequest.current++;
         setApp(null);
         setError({ message: "Bu uygulama yayından kaldırıldı ya da erişiminiz kalktı" });
         return;
@@ -179,8 +197,8 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
       </aside>
       <section className="app-main">
         {itemError && <div className="page-wrap"><ErrorLine error={itemError} /></div>}
-        {!current && <div className="page-wrap muted">Bu uygulamada rapor yok.</div>}
-        {item && current && (
+        {!current && <div className="page-wrap muted">{itemId === null ? "Bu uygulamada rapor yok." : "Bu rapor artık uygulamada yer almıyor."}</div>}
+        {item && current && item.id === current.id && (
           <div className="report-page">
             <div className="report-bar">
               <div><strong>{item.title}</strong></div>
@@ -195,7 +213,7 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
               {Boolean(item.definition.paginated?.reports.length) && <button onClick={()=>setPaged(!paged)}>{paged?"Rapor tuvaline dön":"Sayfalı raporları aç"}</button>}
             </div>
             <div className="report-body">
-              {paged && item.definition.paginated ? <PagedViewer key={rev} library={item.definition.paginated} runner={pagedRunner}/> :
+              {paged && item.definition.paginated ? <PagedViewer key={item.id} dataRev={rev} library={item.definition.paginated} runner={pagedRunner}/> :
                 <ReportViewer report={item.definition} run={run} workflow={workflow} dataRev={`${current.id}:${item.dataset.version}:${rev}`} />}
             </div>
           </div>

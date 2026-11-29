@@ -66,7 +66,21 @@ export async function testMatrix({ call, evaluate, waitFor, openMenu, choose, in
     const shot = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(resolve(process.env.FLOEM_UI_ARTIFACT_DIR), 'matrix-hierarchy.png'), Buffer.from(shot.data, 'base64'));
   }
-  await evaluate(`${minus}.click()`); await waitFor(`${count} === 5`);
+  const buttonPosition = `(() => {
+    const rect = ${minus}.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`;
+  await evaluate('Object.assign(document.querySelector(".matrix-fixture .visual").style, { width: "260px", height: "170px" })');
+  const position = await evaluate(buttonPosition);
+  await evaluate('document.querySelector(".v-matrix-wrap").scrollTo(120, 150)');
+  await waitFor('document.querySelector(".v-matrix-wrap").scrollTop > 50 && document.querySelector(".v-matrix-wrap").scrollLeft > 0');
+  assert.deepEqual(await evaluate(buttonPosition), position, 'Matris kayarken düzey düğmeleri sabit kalmalı');
+  assert(await evaluate('document.querySelector(".v-matrix-tools").getBoundingClientRect().bottom <= document.querySelector(".v-matrix thead th").getBoundingClientRect().top + 1'), 'Sütun başlıkları araç çubuğunun altında kalmalı');
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+  await waitFor(`${count} === 5`);
+  await evaluate('Object.assign(document.querySelector(".matrix-fixture .visual").style, { width: "1200px", height: "500px" })');
+  await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
   await openMenu('.matrix-fixture .visual'); await choose('Bir düzey daralt'); await waitFor(`${count} === 2`);
   assert(await evaluate(`${minus}.disabled`));
   await openMenu('.matrix-fixture .visual'); await choose('Tümünü genişlet'); await waitFor(`${count} === 9`);
@@ -79,6 +93,8 @@ export async function testMatrix({ call, evaluate, waitFor, openMenu, choose, in
   const compact = await download('matrix-compact');
   assert.equal(compact.cells.C1, 'Müşteri', 'Excel, girintili görünümde de ayrı düzey sütunlarını korumalı');
   await evaluate('window.setMatrixTree(true)');
+  await waitFor('document.querySelector(".v-tree-tools") && !document.querySelector(".v-tree-tools input")');
+  await evaluate('window.setMatrixOptions({gridSearch:true,gridSorting:true})');
   await waitFor('document.querySelector(".v-tree-tools input")');
   await input('.v-tree-tools input', 'İstanbul');
   await waitFor(`${count} === 2`);

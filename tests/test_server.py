@@ -52,6 +52,49 @@ def login(server, who):
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
+def test_previously_published_sap_document_arrows_in_report_and_app(server, tmp_path):
+    import json
+    from contextlib import closing
+    from floem_bi.document import Document
+    from floem_bi.model.schema import Tablo, TabloKaynak, Sutun
+    from floem_bi.paginated.schema import Library
+
+    path = tmp_path / "Teklif.floem"
+    with closing(Document.new(tmp_path)) as doc:
+        doc.con.execute("CREATE TABLE veri.lines AS SELECT * FROM (VALUES (9), (10), (10), (105)) t(DocNum)")
+        doc.tanim.tablolar.append(Tablo(ad="TeklifSatirlari", kaynak=TabloKaynak(katman="veri", tablo="lines"),
+                                       sutunlar=[Sutun(ad="DocNum", tip="int64")]))
+        doc.content.paginated = Library.model_validate({"reports": [{"id":"teklif", "name":"Teklif",
+            "table":"TeklifSatirlari","params":[{"field":"DocNum","label":"Belge","default":"0"}],
+            "bands":[{"kind":"detail","objects":[]}]}]})
+        doc.save(path)
+    auth = login(server, YON)
+    rid = publish(server, auth, path).json()["report_id"]
+    report_path = f"/api/reports/{rid}"
+    definition = server.get(report_path, headers=auth).json()["definition"]
+    assert definition["paginated"]["reports"][0]["params"][0].pop("key") is False
+    with server.app_.state.db.begin() as c:
+        c.execute(db.reports.update().where(db.reports.c.id == rid).values(definition=json.dumps(definition)))
+    app = server.put("/api/workspaces/1/app", headers=auth,
+                     json={"name":"Belgeler","items":[{"report_id":rid,"title":"Teklif"}]}).json()
+    app_path = f"/api/apps/{app['app']['id']}"
+    iid = server.get(app_path, headers=auth).json()["items"][0]["id"]
+    item_path = f"{app_path}/items/{iid}"
+    for route in (report_path, item_path):
+        assert server.get(route, headers=auth).json()["definition"]["paginated"]["reports"][0]["params"][0]["key"]
+        opened = server.post(route + "/paginated/run", headers=auth, json={"report":"teklif"}).json()
+        assert opened["navigation"]["current"] == "105" and "latestFromSnapshot" not in opened
+        latest = server.post(route + "/paginated/run", headers=auth,
+                             json={"report":"teklif","values":{"Belge":"9"},"latest":True})
+        assert latest.is_success and latest.json()["navigation"]["current"] == "105"
+        assert latest.json()["latestFromSnapshot"] is True
+        previous = server.post(route + "/paginated/run", headers=auth,
+                               json={"report":"teklif","values":{"Belge":opened["navigation"]["previous"]}}).json()
+        assert previous["count"] == 2
+        assert previous["navigation"] == {"first":"9","previous":"9","current":"10","next":"105",
+                                           "last":"105","position":2,"total":3}
+
+
 def publish(server, headers, path, wid=1):
     with open(path, "rb") as f:
         return server.post(f"/api/workspaces/{wid}/publish", headers=headers,
@@ -67,6 +110,55 @@ def test_login(server):
     assert me["workspaces"] == [{"id": 1, "name": "Satış Ekibi", "role": "admin", "role_label": "Yönetici"}]
     assert server.get("/api/me").status_code == 401
     assert server.get("/api/me", headers={"Authorization": "Bearer bozuk.token.x"}).status_code == 401
+
+
+def test_admin_account_and_workspace_lifecycle(server, floem_file):
+    admin = login(server, YON)
+    viewer = login(server, IZL)
+    workspace_input = {"name": "  Finans  "}
+    assert server.post("/api/workspaces", headers=viewer, json=workspace_input).status_code == 403
+    created = server.post("/api/workspaces", headers=admin, json=workspace_input)
+    assert created.status_code == 201
+    workspace = created.json()
+    assert (workspace["name"], workspace["role"]) == ("Finans", "admin")
+    wid = workspace["id"]
+    assert workspace in server.get("/api/me", headers=admin).json()["workspaces"]
+    assert server.post("/api/workspaces", headers=admin, json=workspace_input).status_code == 409
+
+    account = ("finans@example.test", "Finans.Ornek1")
+    body = {"email": account[0].upper(), "name": "Finans Kullanıcısı", "password": account[1]}
+    assert server.post("/api/admin/users", headers=viewer, json=body).status_code == 403
+    grant = {"emails": [account[0]], "workspace_id": wid, "role": "contributor"}
+    assert server.post("/api/admin/users/grant", headers=admin, json=grant).status_code == 200
+    created = server.post("/api/admin/users", headers=admin, json=body)
+    assert created.status_code == 201
+    uid = created.json()["id"]
+    assert server.post("/api/admin/users", headers=admin, json=body).status_code == 409
+    headers = login(server, account)
+    assert server.get("/api/me", headers=headers).json()["workspaces"][0]["id"] == wid
+    assert not server.get("/api/admin/users", headers=admin).json()["invitations"]
+    assert publish(server, headers, floem_file.path, wid).status_code == 200
+    assert server.delete(f"/api/admin/users/{uid}", headers=viewer).status_code == 403
+    admin_id = server.get("/api/me", headers=admin).json()["id"]
+    assert server.delete(f"/api/admin/users/{admin_id}", headers=admin).status_code == 400
+    role_url = f"/api/admin/users/{uid}/workspaces/{wid}"
+    assert server.put(role_url, headers=admin, json={"role": "admin"}).status_code == 200
+    assert server.delete(f"/api/admin/users/{admin_id}/workspaces/{wid}", headers=admin).status_code == 200
+    assert server.delete(f"/api/admin/users/{uid}", headers=admin).status_code == 409
+    assert server.get("/api/me", headers=headers).status_code == 200
+    assert server.post("/api/admin/users/grant", headers=admin, json={
+        "emails": [YON[0]], "workspace_id": wid, "role": "admin", "notify": False,
+    }).status_code == 200
+    assert server.delete(f"/api/admin/users/{uid}", headers=admin).status_code == 200
+    assert server.get("/api/me", headers=headers).status_code == 401
+    assert server.post("/api/auth/login", json={"email": account[0], "password": account[1]}).status_code == 401
+    users = server.get("/api/admin/users", headers=admin).json()["users"]
+    assert all(row["id"] != uid for row in users)
+    assert server.get(f"/api/workspaces/{wid}/content", headers=admin).json()["reports"]
+    recreated = server.post("/api/admin/users", headers=admin, json=body)
+    assert recreated.status_code == 201 and recreated.json()["id"] != uid
+    assert server.get("/api/me", headers=headers).status_code == 401
+    assert not server.get("/api/me", headers=login(server, account)).json()["workspaces"]
 
 
 def test_real_address_pilot_publish_invite_and_revoke(tmp_path, monkeypatch, floem_file):
@@ -107,6 +199,45 @@ def test_real_address_pilot_publish_invite_and_revoke(tmp_path, monkeypatch, flo
     assert publish(pilot, recipient, floem_file.path).status_code == 403
     assert pilot.delete(f"/api/reports/{rid}/share/{accepted['user']['id']}", headers=admin).status_code == 200
     assert pilot.get(f"/api/reports/{rid}", headers=recipient).status_code == 403
+
+
+def test_delete_workspace_removes_published_content(server, floem_file):
+    admin = login(server, YON)
+    viewer = login(server, IZL)
+    target = server.post("/api/workspaces", headers=admin, json={"name": "Arşiv"}).json()["id"]
+    published = publish(server, admin, floem_file.path, target).json()
+    report = published["report_id"]
+    snapshot_root = server.app.state.settings.data_dir / "datasets" / str(published["dataset_id"])
+    assert snapshot_root.is_dir()
+    assert server.post(f"/api/reports/{report}/share", headers=admin,
+                       json={"emails": ["pending@example.test", IZL[0]]}).status_code == 200
+    assert server.delete(f"/api/workspaces/{target}", headers=viewer).status_code == 403
+    assert server.get(f"/api/reports/{report}", headers=viewer).status_code == 200
+    query = {"values": [{"table": "INV1", "column": "LineTotal"}]}
+    assert server.post(f"/api/reports/{report}/query", headers=viewer, json=query).status_code == 200
+    assert server.delete(f"/api/workspaces/{target}", headers=admin).status_code == 200
+    assert server.delete(f"/api/workspaces/{target}", headers=admin).status_code == 404
+    assert server.get(f"/api/reports/{report}", headers=viewer).status_code == 404
+    assert server.get(f"/api/workspaces/{target}/content", headers=admin).status_code == 404
+    assert [w["id"] for w in server.get("/api/workspaces", headers=admin).json()] == [1]
+    assert not server.get("/api/admin/users", headers=admin).json()["invitations"]
+    assert not snapshot_root.exists()
+
+
+def test_pilot_restarts_after_last_workspace_is_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot_config, "save_server_secret", lambda *_: None)
+    directory = tmp_path / "empty-pilot"
+    account = ("admin@example.test", "Admin.Ornek1")
+    bootstrap(directory, account[0], "Yönetici", account[1])
+    settings = ServerSettings(data_dir=directory, secret="k" * 48, seed_users=False, pilot=True)
+    with TestClient(create_server(settings)) as client:
+        headers = login(client, account)
+        wid = client.get("/api/workspaces", headers=headers).json()[0]["id"]
+        assert client.delete(f"/api/workspaces/{wid}", headers=headers).status_code == 200
+    with TestClient(create_server(settings)) as client:
+        headers = login(client, account)
+        assert client.get("/api/workspaces", headers=headers).json() == []
+        assert client.post("/api/workspaces", headers=headers, json={"name": "Yeni"}).status_code == 201
 
 
 def test_pilot_login_throttle():
@@ -196,6 +327,34 @@ def test_bad_upload(server, tmp_path):
     assert publish(server, h, bad, wid=99).status_code == 404
 
 
+def test_upload_parts_require_owner_role_order_and_complete_content(server, monkeypatch):
+    from floem_bi.server import app as server_module
+
+    monkeypatch.setattr(server_module, "CHUNK_SIZE", 32)
+    root = "/api/workspaces/1/publish/uploads"
+    admin, viewer = login(server, YON), login(server, IZL)
+    assert server.post(root, json={"size": 40}).status_code == 401
+    assert server.post(root, headers=viewer, json={"size": 40}).status_code == 403
+    assert server.post(root, headers=admin, json={"size": 2**31 + 1}).status_code == 413
+    key = server.post(root, headers=admin, json={"size": 40}).json()["id"]
+    url = f"{root}/{key}"
+    other = server.post("/api/workspaces", headers=admin, json={"name": "İkinci"}).json()["id"]
+    assert server.put(url.replace("/1/", f"/{other}/") + "/parts/0", headers=admin, content=b"a"*32).status_code == 404
+    assert server.put(url + "/parts/0", headers=viewer, content=b"a"*32).status_code == 403
+    assert server.post(url + "/complete", headers=admin).status_code == 409
+    assert server.put(url + "/parts/32", headers=admin, content=b"b"*8).status_code == 409
+    assert server.put(url + "/parts/0", headers=admin, content=b"x"*33).status_code == 413
+    assert server.put(url + "/parts/0", headers=admin, content=b"x").status_code == 400
+    for _ in range(2):
+        assert server.put(url + "/parts/0", headers=admin, content=b"a"*32).json() == {"received": 32}
+    assert server.put(url + "/parts/0", headers=admin, content=b"b"*32).status_code == 409
+    assert server.put(url + "/parts/32", headers=admin, content=b"b"*8).json() == {"received": 40}
+    assert server.post(url + "/complete", headers=admin).json()["error"]["code"] == "file_error"
+    assert server.delete(url, headers=admin).json() == {"cancelled": True}
+    assert not list((server.app_.state.settings.data_dir / "tmp/publish-uploads").glob("*.part"))
+    assert server.post(url + "/complete", headers=admin).status_code == 404
+
+
 def test_query_error_is_readable(server, floem_file):
     h = login(server, YON)
     rid = publish(server, h, floem_file.path).json()["report_id"]
@@ -228,6 +387,49 @@ def live_server(tmp_path):
     t.join(5)
 
 
+def test_large_desktop_publication_retries_without_duplicate_versions(floem_file, live_server, tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    import duckdb
+    from floem_bi.desktop_service.publish import PublishClient
+    from floem_bi.document import DocumentError, floemfile
+    from floem_bi.publication import CHUNK_SIZE, SINGLE_REQUEST_LIMIT
+
+    snapshot = tmp_path / "large.duckdb"
+    content = floemfile.read(Path(floem_file.path), snapshot)
+    with duckdb.connect(str(snapshot)) as con:
+        con.execute("CREATE TABLE synthetic AS SELECT i, md5(i::varchar) a, md5((i+1)::varchar) b, "
+                    "md5((i+2)::varchar) c, md5((i+3)::varchar) d FROM range(1800000) t(i)")
+    path = tmp_path / "large.floem"
+    floemfile.write(path, content, snapshot, "0.1.17")
+    assert path.stat().st_size > SINGLE_REQUEST_LIMIT
+    desktop = PublishClient(tmp_path)
+    desktop.login(live_server, *YON)
+    request = desktop._call
+    lost = {"/parts/0", "/complete"}
+    lengths = []
+
+    def drop_one_reply(method, route, *args, **kwargs):
+        result = request(method, route, *args, **kwargs)
+        if "/parts/" in route:
+            lengths.append(len(kwargs["data"]))
+        for suffix in tuple(lost):
+            if route.endswith(suffix):
+                lost.remove(suffix)
+                raise DocumentError("Yanıt kesildi", code="publish_unreachable")
+        return result
+
+    monkeypatch.setattr(desktop, "_call", drop_one_reply)
+    receipt = desktop.publish(1, str(path))
+    assert receipt["version"] == 1 and receipt["report_version"] == 1 and not lost
+    assert max(lengths) == CHUNK_SIZE and len(lengths) >= 13
+    dataset = tmp_path / "live/datasets" / str(receipt["dataset_id"])
+    assert [p.name for p in dataset.iterdir()] == ["v1"]
+    with snapshot.open("rb") as expected, (dataset / "v1/data.duckdb").open("rb") as actual:
+        assert hashlib.file_digest(expected, "sha256").digest() == hashlib.file_digest(actual, "sha256").digest()
+    assert not list((tmp_path / "live/tmp/publish-uploads").glob("*.part"))
+
+
 def test_desktop_publish_flow(floem_file, live_server):
     desk = floem_file
     r = desk.post("/publish/login", headers=td.H, json={"server_url": live_server, "email": YON[0], "password": "yanlis"})
@@ -247,8 +449,16 @@ def test_desktop_publish_flow(floem_file, live_server):
     assert r.json()["name"] == "Satış Raporu" and r.json()["url"].startswith(live_server)
     assert r.json()["gateway_sync"]["status"] == "pending"
 
+    created = desk.post("/publish/workspaces", headers=td.H, json={"name": "Desktop Çalışma Alanı"})
+    assert created.status_code == 201
+    workspace = created.json()
+    assert workspace in desk.get("/publish/workspaces", headers=td.H).json()
+    assert desk.post("/publish", headers=td.H, json={"workspace_id": workspace["id"]}).status_code == 200
+
     # izleyici: sunucunun yetki mesajı Desktop'ta okunur şekilde görünür
     desk.post("/publish/login", headers=td.H, json={"server_url": live_server, "email": IZL[0], "password": IZL[1]})
+    denied = desk.post("/publish/workspaces", headers=td.H, json={"name": "Yetkisiz"})
+    assert denied.status_code == 400 and denied.json()["error"]["code"] == "forbidden"
     r = desk.post("/publish", headers=td.H, json={"workspace_id": 1})
     assert r.status_code == 400 and r.json()["error"]["code"] == "forbidden"
     assert "yayımlama yetkiniz yok" in r.json()["error"]["message"]
@@ -299,6 +509,68 @@ def test_desktop_publish_auto_syncs_floemway(floem_file, live_server, tmp_path):
         ciphertext = conn.execute("SELECT password_enc FROM gateway_sources").fetchone()[0]
     assert ciphertext != "x"
     assert SealedBox(key).decrypt(bytes.fromhex(ciphertext)) == b"x"
+
+
+def test_desktop_gateway_settings_persist_and_respect_roles(floem_file, live_server, tmp_path):
+    import base64
+    import json
+    import sqlite3
+    import urllib.request
+    from nacl.public import PrivateKey, SealedBox
+
+    desk = floem_file
+    def sign_in(account):
+        assert desk.post("/publish/login", headers=td.H, json={
+            "server_url": live_server, "email": account[0], "password": account[1],
+        }).is_success
+
+    sign_in(YON)
+    gw = desk.post("/publish/gateways", headers=td.H, json={"workspace_id": 1, "name": "Depo"}).json()
+    key = PrivateKey.generate()
+    reg = urllib.request.Request(live_server + "/api/gateways/register", method="POST",
+        headers={"Content-Type": "application/json"}, data=json.dumps({
+            "token": gw["registration_token"], "public_key": base64.b64encode(bytes(key.public_key)).decode(),
+        }).encode())
+    with urllib.request.urlopen(reg) as response:
+        assert response.status == 200
+
+    base = "/publish/workspaces/1"
+    name_path = f"{base}/gateways/{gw['id']}"
+    assert desk.put(name_path, headers=td.H, json={"name": " Müşteri ağı "}).is_success
+    source = {"gateway_id": gw["id"], "server": "ERP", "database": "TEST", "username": "reader"}
+    sid = desk.post("/publish/gateway-sources", headers=td.H, json={**source, "password": "ilk"}).json()["id"]
+    path = f"{base}/gateway-sources/{sid}"
+    assert desk.put(path, headers=td.H, json={**source, "database": "TEST2"}).is_success
+    def stored_password():
+        with sqlite3.connect(tmp_path / "live" / "floem.db") as conn:
+            encrypted = conn.execute("SELECT password_enc FROM gateway_sources WHERE id = ?", (sid,)).fetchone()[0]
+        return SealedBox(key).decrypt(bytes.fromhex(encrypted)).decode()
+
+    assert stored_password() == "ilk"
+    assert desk.put(path, headers=td.H, json={**source, "server": "ERP2"}).json()["error"]["code"] == "password_required"
+    assert desk.put(path, headers=td.H, json={**source, "server": "ERP2", "password": "yenisi"}).is_success
+    assert stored_password() == "yenisi"
+    other = desk.post("/publish/workspaces", headers=td.H, json={"name": "Ayrı alan"}).json()["id"]
+    wrong_scope = f"/publish/workspaces/{other}"
+    assert desk.put(f"{wrong_scope}/gateway-sources/{sid}", headers=td.H, json=source).json()["error"]["code"] == "not_found"
+    assert desk.put(f"{wrong_scope}/gateways/{gw['id']}", headers=td.H, json={"name": "X"}).json()["error"]["code"] == "not_found"
+    second = desk.post("/publish/gateway-sources", headers=td.H, json={**source, "password": "ikinci"}).json()["id"]
+    assert sid != second
+    assert desk.put(path, headers=td.H, json={**source, "password": "aynı"}).json()["error"]["code"] == "source_exists"
+    desk.post("/publish/logout", headers=td.H)
+    sign_in(YON)
+    saved = desk.get(f"{base}/gateway-sources", headers=td.H).json()
+    assert saved[0] == {**source, "server": "ERP2", "gateway_name": "Müşteri ağı", "id": sid}
+    assert len(saved) == 2
+    assert desk.get(f"{base}/source-status", headers=td.H).json() == []
+    sign_in(IZL)
+    assert desk.get("/publish/gateways/1", headers=td.H).json()["error"]["code"] == "forbidden"
+    with sqlite3.connect(tmp_path / "live" / "floem.db") as conn:
+        conn.execute("INSERT INTO members (workspace_id, user_id, role) SELECT 1, id, 'viewer' FROM users WHERE email = ?", (IZL[0],))
+    assert desk.get("/publish/gateways/1", headers=td.H).json()[0]["name"] == "Müşteri ağı"
+    assert desk.get(f"{base}/gateway-sources", headers=td.H).json()["error"]["code"] == "forbidden"
+    assert desk.put(name_path, headers=td.H, json={"name": "X"}).json()["error"]["code"] == "forbidden"
+    assert desk.put(path, headers=td.H, json=source).json()["error"]["code"] == "forbidden"
 
 
 def test_desktop_publish_unreachable(floem_file):
@@ -736,6 +1008,29 @@ def test_app_publish_access_and_frozen_version(server, floem_file):
     assert server.get("/api/apps", headers=hn).json() == []
 
 
+def test_app_reorder_preserves_item_links_and_removes_only_unselected(server, floem_file):
+    auth = login(server, YON)
+    rid = publish(server, auth, floem_file.path).json()["report_id"]
+    with server.app_.state.db.begin() as c:
+        original = dict(c.execute(db.reports.select().where(db.reports.c.id == rid)).one()._mapping)
+        original.pop("id")
+        other = c.execute(db.reports.insert().values(**{**original, "name": "İkinci"})).inserted_primary_key[0]
+
+    def update(ids):
+        result = server.put("/api/workspaces/1/app", headers=auth,
+                            json={"name": "Saha", "items": [{"report_id": x} for x in ids]})
+        assert result.is_success, result.text
+        return server.get(f"/api/apps/{result.json()['app']['id']}", headers=auth).json()
+
+    initial = update([rid, other])
+    ids = {item["report_id"]: item["id"] for item in initial["items"]}
+    ordered = update([other, rid])
+    assert [(i["report_id"], i["id"]) for i in ordered["items"]] == [(other, ids[other]), (rid, ids[rid])]
+    remaining = update([other])
+    assert remaining["items"][0]["id"] == ids[other]
+    assert server.get(f"/api/apps/{initial['id']}/items/{ids[rid]}", headers=auth).status_code == 404
+
+
 def test_live_update_events(server, floem_file):
     """SSE: yeniden yayımlama ve App güncellemesi yalnızca erişimi olanların açık ekranlarına bildirilir."""
     import asyncio
@@ -765,6 +1060,10 @@ def test_live_update_events(server, floem_file):
             await asyncio.to_thread(publish, server, hy, floem_file.path)
             ev = await asyncio.wait_for(izl.queue.get(), 10)
             assert ev["type"] == "report" and ev["dataset_version"] == 3
+            await asyncio.to_thread(server.delete, f"/api/apps/{aid}/access/2", headers=hy)
+            assert await asyncio.wait_for(izl.queue.get(), 10) == {"type": "app", "app_id": aid, "removed": True}
+            await asyncio.to_thread(server.post, f"/api/apps/{aid}/access", headers=hy,
+                                    json={"emails": ["izleyici@floembi.test"], "notify": False})
             await asyncio.to_thread(server.delete, "/api/workspaces/1/app", headers=hy)
             ev = await asyncio.wait_for(izl.queue.get(), 10)
             assert ev == {"type": "app", "app_id": aid, "removed": True}

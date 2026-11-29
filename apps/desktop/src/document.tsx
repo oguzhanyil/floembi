@@ -129,6 +129,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const apply = useCallback(
     async (ops: ModelOp[]) => {
       try {
+        if (ops.some(op => op.op === "rename_table" || op.op === "rename_column")) await flushAll();
         setDoc(await client.applyOps(ops));
         return true;
       } catch (e) {
@@ -136,7 +137,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, setDoc],
+    [client, setDoc, flushAll],
   );
 
   const save = useCallback(

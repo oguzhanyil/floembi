@@ -20,10 +20,12 @@ export function Navigator({
   connection,
   onClose,
   onLoad,
+  onOpenSql,
 }: {
   connection: ConnectResult;
   onClose: () => void;
   onLoad?: (selection: SelectedObject[]) => void;
+  onOpenSql: (database: string | null) => void;
 }) {
   const client = useClient();
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
@@ -34,6 +36,7 @@ export function Navigator({
   const [focus, setFocus] = useState<{ db: string; obj: DbObject } | null>(null);
   const [preview, setPreview] = useState<QueryResult | "loading" | UiError | null>(null);
   const [filter, setFilter] = useState("");
+  const [queryDatabase, setQueryDatabase] = useState(connection.database);
 
   const databases = connection.database ? [connection.database] : connection.databases;
 
@@ -56,10 +59,14 @@ export function Navigator({
   function toggleDb(db: string) {
     const next = !expanded[db];
     setExpanded((x) => ({ ...x, [db]: next }));
-    if (next) void loadObjects(db);
+    if (next) {
+      setQueryDatabase(db);
+      void loadObjects(db);
+    }
   }
 
   async function showPreview(db: string, obj: DbObject) {
+    setQueryDatabase(db);
     setFocus({ db, obj });
     setPreview("loading");
     try {
@@ -70,6 +77,7 @@ export function Navigator({
   }
 
   function toggleCheck(db: string, obj: DbObject) {
+    setQueryDatabase(db);
     const k = key(db, obj);
     setChecked((c) => {
       const n = { ...c };
@@ -178,6 +186,7 @@ export function Navigator({
         <footer className="modal-foot">
           <span className="muted">{selectedCount} öğe seçildi</span>
           <span className="spacer" />
+          {connection.kind !== "rest" && <button onClick={() => onOpenSql(queryDatabase)}>SQL sorgusu yaz</button>}
           <button
             className="primary"
             disabled={!selectedCount || !onLoad}

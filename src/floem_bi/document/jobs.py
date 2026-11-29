@@ -48,8 +48,9 @@ class Job:
 
     def cancel(self) -> None:
         self._cancel.set()
-        if self.on_cancel:
-            self.on_cancel()
+        on_cancel = self.on_cancel
+        if on_cancel:
+            on_cancel()
 
     def cancelled(self) -> bool:
         return self._cancel.is_set()
@@ -88,7 +89,7 @@ class JobRunner:
     def active(self) -> Job | None:
         return next((j for j in self._jobs.values() if j.status == "running"), None)
 
-    def start(self, job: Job, fn: Callable[[Job], None]) -> Job:
+    def start(self, job: Job, fn: Callable[[Job], None], *, background: bool = True) -> Job:
         with self._lock:
             if self.active():
                 raise JobConflict("Başka bir içe aktarım ya da yenileme sürüyor")
@@ -106,6 +107,8 @@ class JobRunner:
                 for t in job.tables:
                     if t.status in ("pending", "running"):
                         t.status = "cancelled"
+                if not background:
+                    raise
             except BaseException as e:  # noqa: BLE001 - hatayı kullanıcıya gösteriyoruz
                 if job.cancelled():
                     job.status = "cancelled"
@@ -119,11 +122,16 @@ class JobRunner:
                             t.error = job.error
                     elif t.status == "pending":
                         t.status = "cancelled"
+                if not background:
+                    raise
             finally:
                 job.finished = time.time()
                 job.on_cancel = None
 
-        threading.Thread(target=run, name=f"floem-job-{job.id}", daemon=True).start()
+        if background:
+            threading.Thread(target=run, name=f"floem-job-{job.id}", daemon=True).start()
+        else:
+            run()
         return job
 
     def wait(self, job: Job, timeout: float = 60) -> Job:

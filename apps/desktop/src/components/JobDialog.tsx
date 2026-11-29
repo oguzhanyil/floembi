@@ -8,7 +8,7 @@ const nf = new Intl.NumberFormat("tr-TR");
 
 const STATUS: Record<string, { icon: string; text: string }> = {
   pending: { icon: "○", text: "Bekliyor" },
-  running: { icon: "◌", text: "Yükleniyor" },
+  running: { icon: "", text: "Yükleniyor" },
   done: { icon: "✓", text: "Tamam" },
   failed: { icon: "✕", text: "Hata" },
   cancelled: { icon: "–", text: "İptal edildi" },
@@ -70,13 +70,14 @@ export function JobDialog({ onShowModel }: { onShowModel: () => void }) {
               {current.tables.map((t) => (
                 <tr key={t.name} className={`job-${t.status}`}>
                   <td className="job-icon" aria-hidden>
-                    {STATUS[t.status].icon}
+                    {t.status === "running" ? <span className="loading-spinner" /> : STATUS[t.status].icon}
                   </td>
                   <td>
                     <strong>{t.name}</strong>
                     <div className="muted small">{t.label}</div>
                   </td>
                   <td className="job-rows">
+                    {t.status === "running" && `${STATUS.running.text} · `}
                     {t.status === "pending" ? STATUS.pending.text : `${nf.format(t.rows)} satır`}
                     {t.status !== "pending" && t.status !== "running" && t.status !== "done" && (
                       <div className="small">{STATUS[t.status].text}</div>

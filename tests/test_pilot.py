@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -121,6 +120,6 @@ def test_pilot_upload_limit_is_checked_before_network(tmp_path, monkeypatch):
     client.server_url = pilot_config.PILOT_URL
     client.token = "session"
     monkeypatch.setattr(client, "gateways", lambda _workspace: [])
-    monkeypatch.setattr(os.path, "getsize", lambda _path: 100_000_001)
-    with pytest.raises(DocumentError, match="100 MB"):
+    monkeypatch.setattr("floem_bi.desktop_service.publish.MAX_UPLOAD", 4)
+    with pytest.raises(DocumentError, match="2 GB"):
         client.publish(1, str(file))

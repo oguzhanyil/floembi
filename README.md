@@ -1,7 +1,11 @@
-# Floem BI (MVP: semantik çekirdek)
+# Floem BI
 
-Floem BI, Floemdata Analytics üzerinde çalışan Power BI benzeri bir BI modülüdür.
-Bu depodaki ilk dilim semantik çekirdektir:
+Floem BI ile Windows Desktop'ta veri modeli, görsel rapor ve sayfalı belge tasarlanır.
+Raporlar çalışma alanlarında web üzerinden yayımlanır. Floemway müşteri ağındaki
+veri kaynağına bağlanarak yayımlanan modelleri yeniler.
+[Ürün denetimi, test sonuçları ve müşteri pilotu için açık maddeler](docs/denetim/urun-denetimi.md)
+
+Desktop ve web aşağıdaki semantik çekirdeği kullanır.
 
 - **Semantik model:** YAML ile tanımlanır. Nesne modeli Tabular/TOM'dan alınmıştır:
   tablolar, sütunlar, ilişkiler, ölçüler, hiyerarşiler ve roller (RLS).
@@ -11,7 +15,7 @@ Bu depodaki ilk dilim semantik çekirdektir:
 
 Mimari kararlar ve gerekçeleri `research/notes/99-floem-bi-sentez.md` dosyasındadır.
 
-**Belge Tasarımcısı** Desktop üst şeridindedir. `data/Belge-Demo.floem` hazır örneğinde
+Desktop'ta sol menüden **Belge Tasarımcısı** açılır. `data/Belge-Demo.floem` hazır örneğinde
 fatura veya teklifi seçip anteti ve gruplamayı düzenleyebilirsiniz. Milimetre cetveliyle
 çizgi yerleştirebilir, alanlara bağlı özel tablolar kurabilir ve kalemleri tutara göre
 renklendirebilirsiniz. **Detay satırını düzenle** ile bir kalemin içindeki veri, ek metin
@@ -489,6 +493,17 @@ Desktop'ta yeniden yayımlayın; kayıtlı SQL bağlantıları o sırada otomati
 kaynak tabloları Floemway üzerinden Arrow parçalarıyla alır, Floem Query adımlarını
 uygular ve başarılı olursa yeni DuckDB sürümüne geçirir. **Yenileme geçmişi** tablo, adım, süre ve
 ham hata ayrıntısını gösterir. Başarısız yenilemede rapor eski veriyle çalışmayı sürdürür.
+
+Desktop'ta **Paylaş → Floemway** ile rapor açmadan ayarlara ulaşabilirsiniz. Çalışma alanını seçince
+bağlayıcıların çevrimiçi durumu, son bağlantı zamanı ve yayımlanmış modellerin kaynak eşlemeleri görünür.
+Çalışma alanı yöneticileri ve üyeleri Floemway kaydı açabilir, adını değiştirebilir ve SQL bağlantılarını
+düzenleyebilir. Floemway, SQL sunucusu veya SQL kullanıcısı değişirse parolayı yeniden girin.
+Modelin beklediği sunucu veya veritabanı değiştiğinde model kaynağını da güncelleyip yeniden yayımlayın.
+
+Ekranı yerelde denemek için proje sanal ortamında `dev` ve `server` bağımlılıklarıyla
+`.\.venv\Scripts\python.exe tests/ui/gateway_settings_server.py` çalıştırın. Desktop girişinde
+`http://127.0.0.1:8821` adresini ve geliştirme yöneticisini seçin. Bu oturum örnek bir SQL bağlantısı
+ve çalışan bir deneme Floemway'i içerir. Oturumu sonlandırdığınızda geçici ayarlar silinir.
 
 **Yönetim (sistem yöneticisi):** web'de sol menüdeki *Yönetim* bölümü yalnızca sistem
 yöneticilerine görünür (sahte kullanıcılardan `yonetici@floembi.test`). Mevcut bir metadata

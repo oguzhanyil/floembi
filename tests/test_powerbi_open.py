@@ -1,6 +1,7 @@
 """Power BI Aç akışı: model/yerleşim, kaynak koruma, gerçek gömülü veri ve sınırlar."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -139,7 +140,7 @@ def test_read_failure_keeps_open_document_and_startup_supports_powerbi(project, 
 
 
 def test_native_reader_real_rows_and_portable_roundtrip(tmp_path):
-    source = Path(__file__).resolve().parents[1] / "research/repos/pbixray/data/abc.pbix"
+    source = Path(os.environ.get("FLOEM_TEST_PBIXRAY_ABC", Path(__file__).resolve().parents[1] / "research/repos/pbixray/data/abc.pbix"))
     if not source.is_file(): pytest.skip("Yerel PBIXRay açık test korpusu yok; sentetik format testleri yine çalışır")
     doc = import_isolated(tmp_path, str(source))
     try:

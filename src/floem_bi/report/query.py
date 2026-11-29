@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 from ..compiler import CompileError, QueryRequest, SqlGenerator
-from ..compiler import ir
+from ..compiler.filters import field_filter
 from ..connectors import json_value
 from ..dax.rename import bracket_token, table_token
 from ..engine.duckdb_engine import DuckDBEngine
@@ -100,26 +100,6 @@ def value_dax(v: ValueRef) -> str:
     return f"{fn}({table_token(v.table)}{bracket_token(v.column)})"
 
 
-def _filter_expr(col, f: FilterRef) -> ir.Expr:
-    c = ir.Col(col)
-    vals = tuple(ir.Lit(v) for v in f.values)
-    if f.op in ("in", "not_in"):
-        if not vals:
-            raise QueryError(f"{col}: '{f.op}' filtresi en az bir değer ister")
-        e = ir.InList(c, vals)
-        return ir.Not(e) if f.op == "not_in" else e
-    if f.op == "between":
-        if len(vals) != 2:
-            raise QueryError(f"{col}: 'between' filtresi iki değer ister")
-        return ir.Bin("AND", ir.Bin(">=", c, vals[0]), ir.Bin("<=", c, vals[1]))
-    if len(vals) != 1:
-        raise QueryError(f"{col}: '{f.op}' filtresi tek değer ister")
-    op = {"eq": "=", "ne": "<>", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}[f.op]
-    if f.values[0] is None and f.op in ("eq", "ne"):
-        return ir.IsBlank(c) if f.op == "eq" else ir.Not(ir.IsBlank(c))
-    return ir.Bin(op, c, vals[0])
-
-
 def _value_meta(model: SemanticModel, v: ValueRef) -> dict:
     if v.measure:
         found = model.measure(v.measure)
@@ -163,7 +143,7 @@ def run_visual_query(
             labels.append(name)
             meta.append(_value_meta(model, v))
             exprs.append((name, bracket_token(v.measure) if v.measure else value_dax(v)))
-        filters = [(model.column(f.table, f.column)[0], _filter_expr(model.column(f.table, f.column)[0], f)) for f in q.filters]
+        filters = [(model.column(f.table, f.column)[0], field_filter(model.column(f.table, f.column)[0], f.op, f.values)) for f in q.filters]
         gen = SqlGenerator(model, "duckdb", user=user, roles=roles or [])
 
         def compile_for(grp, limit, order):
@@ -178,10 +158,22 @@ def run_visual_query(
             order.append((([str(g) for g in group] + labels)[o.index], o.desc))
         if not group and not labels:
             return {"columns": [], "rows": [], "truncated": False, "total": None}
+        # Resolve the ordering separately so the measure's grouping/filter context stays intact.
+        from .paging import ordered_rows, paged_result
+        sort_maps = {}
+        explicit = {o.index for o in q.order_by}
+        for i, field in enumerate(group):
+            name = model.sutun(field).siralama_sutunu
+            if name and i not in explicit:
+                sort_key = model.column(field.table, name)[0]
+                if sort_key != field and sort_key not in gen.compiler.denied_columns:
+                    sort_maps[i] = gen.compile(QueryRequest([field, sort_key], []))
         if q.page:
-            from .paging import paged_result
-            return paged_result(model, engine, q, compile_for, group, labels, meta, revision, user, roles)
-        compiled = compile_for(group, q.limit + 1, order)
+            return paged_result(model, engine, q, compile_for, group, labels, meta, revision, user, roles, sort_maps)
+        if sort_maps:
+            compiled = ordered_rows(compile_for(group, None, []), group, q.order_by, sort_maps, "", [], q.limit + 1)
+        else:
+            compiled = compile_for(group, q.limit + 1, order)
         result = engine.execute(compiled)
         total = None
         if q.totals and group and labels:

@@ -16,11 +16,21 @@ export async function testProcess({ call, evaluate, waitFor }) {
   const queryHas = (column, value) => `window.processQueries.some(q=>q.filters?.some(f=>f.column===${JSON.stringify(column)}&&f.values.includes(${JSON.stringify(value)})))`;
   await waitFor(`${el('company')}?.querySelector('.v-slicer-dd-btn') && ${el('customers')}?.querySelector('.ag-cell')`);
   const original = await evaluate('JSON.stringify(window.processReport)');
+  const checkPageNavigation = async () => {
+    await click('to-document');
+    await waitFor(el('document-summary'));
+    await waitFor('document.querySelector(".canvas-zoom .canvas-back")');
+    assert.equal(await evaluate('document.querySelectorAll(".drill-banner").length'), 0);
+    await evaluate('document.querySelector(".canvas-back").click()');
+    await waitFor(el('customers'));
+  };
+  await checkPageNavigation();
   await choose('company', 'F2');
   await waitFor(`${el('customers')}?.textContent.includes('F2:C001')`);
   await evaluate('window.processQueries=[]');
   await click('customers', '.v-ag-action');
   await waitFor(`${el('customer-summary')}?.textContent.includes('1.800')`);
+  assert(await evaluate('document.querySelector(".drill-banner").getBoundingClientRect().bottom <= document.querySelector(".report-scroll").getBoundingClientRect().top + 1'));
   assert(await evaluate(queryHas('Kod', 'F2'))); assert(await evaluate(queryHas('Donem', '2026-02'))); assert(await evaluate(queryHas('Key', 'F2:C001')));
   await click('events', '.v-ag-action');
   await waitFor(`${el('document-summary')}?.querySelector('.v-card-value')`);
@@ -61,6 +71,7 @@ export async function testProcess({ call, evaluate, waitFor }) {
   // Desktop etkileşim önizlemesi aynı iki adımlı yol ve geri geçmişini kullanır.
   await evaluate('window.processViewer(false)'); await waitFor('document.querySelector(".canvas-mode-toggle")');
   await evaluate('document.querySelector(".canvas-mode-toggle").click()');
+  await checkPageNavigation();
   await waitFor(`${el('customers')}?.querySelector('.v-ag-action')`);
   await click('customers', '.v-ag-action'); await waitFor(el('events'));
   await click('events', '.v-ag-action'); await waitFor(el('document-summary'));

@@ -128,13 +128,24 @@ export function MultiCard({ result, format, selected, onSelect }: { result: Visu
   const groupCount = result.columns.filter((c) => c.kind === "group").length;
   const values = result.columns.slice(groupCount);
   const hasSel = selected !== undefined;
+  const selectable = groupCount > 0 && !!onSelect;
   return (
     <div className="v-multicard">
       {result.rows.map((r, ri) => (
         <div
           key={ri}
           className={`v-mc-row ${hasSel ? (r[0] === selected ? "sel" : "dim") : ""}`}
-          onClick={groupCount && onSelect ? () => onSelect(r[0]) : undefined}
+          role={selectable ? "button" : undefined}
+          tabIndex={selectable ? 0 : undefined}
+          aria-pressed={selectable ? hasSel && r[0] === selected : undefined}
+          onClick={selectable ? () => onSelect(r[0]) : undefined}
+          onKeyDown={selectable ? (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.click();
+            }
+          } : undefined}
         >
           {groupCount > 0 && <div className="v-mc-title">{fmt(r[0], result.columns[0])}</div>}
           <div className="v-mc-values" style={format.cardColumns ? { display: "grid", gridTemplateColumns: `repeat(${Math.min(12, Math.max(1,format.cardColumns))}, minmax(0, 1fr))` } : undefined}>
@@ -161,10 +172,16 @@ export function KpiVisual({ result, format, trend }: { result: VisualResult; for
   const higherIsBetter = format.higherIsBetter !== false;
   let status: "good" | "bad" | null = null;
   let diffText = "";
-  if (typeof value === "number" && typeof target === "number" && target !== 0) {
-    const diff = (value - target) / Math.abs(target);
-    status = (diff >= 0) === higherIsBetter ? "good" : "bad";
-    diffText = `${diff >= 0 ? "+" : "-"}%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(Math.abs(diff) * 100)}`;
+  let relation = "";
+  let marker = "";
+  if (typeof value === "number" && typeof target === "number") {
+    status = (higherIsBetter ? value >= target : value <= target) ? "good" : "bad";
+    relation = value === target ? "Hedefe eşit" : value > target ? "Hedefin üstünde" : "Hedefin altında";
+    marker = value === target ? "=" : value > target ? "▲" : "▼";
+    if (target !== 0) {
+      const diff = (value - target) / Math.abs(target);
+      diffText = `${diff >= 0 ? "+" : "-"}%${pct.format(Math.abs(diff) * 100)}`;
+    }
   }
   const text = bigNumber(value, vc);
   const avail = size.h - (trend ? 26 : 0) - (tc ? 38 : 18);
@@ -174,8 +191,8 @@ export function KpiVisual({ result, format, trend }: { result: VisualResult; for
       <div className="v-kpi-main">
         <span className="v-card-value" style={{ fontSize: font }}>{text}</span>
         {status && (
-          <span className={`v-kpi-status ${status}`} title={status === "good" ? "Hedefin üstünde" : "Hedefin altında"}>
-            {status === "good" ? "▲" : "▼"} {status === "good" ? "İyi" : "Kötü"}
+          <span className={`v-kpi-status ${status}`} title={relation}>
+            {marker} {status === "good" ? "İyi" : "Kötü"}
           </span>
         )}
       </div>
@@ -347,7 +364,7 @@ function ListSlicer({
 
   const list = (
     <div className="v-slicer-list">
-      {items.length > 8 && <input className="v-slicer-search" placeholder="Ara" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {items.length > 8 && <input className="v-slicer-search" type="search" aria-label="Dilimleyici değerlerinde ara" placeholder="Ara" value={q} onChange={(e) => setQ(e.target.value)} />}
       <label className="v-slicer-item all">
         <input type="checkbox" checked={selected.size === 0} onChange={() => onState({ ...state, selected: [] })} />
         Tümünü seç
@@ -358,6 +375,7 @@ function ListSlicer({
           {fmt(it, col) || "(Boş)"}
         </label>
       ))}
+      {needle && !shown.length && <span role="status">Eşleşen değer yok.</span>}
     </div>
   );
 
@@ -388,7 +406,8 @@ function RangeSlicer({
   const range = state.range ?? [null, null];
   const norm = (v: Raw) => (v === null ? "" : isDateField ? String(v).slice(0, 10) : String(v));
   const set = (i: 0 | 1, raw: string) => {
-    const val = raw === "" ? null : isDateField ? raw : Number(raw);
+    const val = raw === "" ? null : isNumericType(type) ? Number(raw) : raw;
+    if (typeof val === "number" && !Number.isFinite(val)) return;
     const next: [string | number | null, string | number | null] = [range[0], range[1]];
     next[i] = val;
     onState({ ...state, range: next });
@@ -398,11 +417,11 @@ function RangeSlicer({
     <div className="v-slicer-range">
       <label>
         Başlangıç
-        <input type={inputType} value={norm(range[0])} min={norm(lo)} max={norm(hi)} placeholder={norm(lo)} onChange={(e) => set(0, e.target.value)} />
+        <input type={inputType} value={norm(range[0] ?? lo)} min={norm(lo)} max={norm(range[1] ?? hi)} placeholder={norm(lo)} onChange={(e) => set(0, e.target.value)} />
       </label>
       <label>
         Bitiş
-        <input type={inputType} value={norm(range[1])} min={norm(lo)} max={norm(hi)} placeholder={norm(hi)} onChange={(e) => set(1, e.target.value)} />
+        <input type={inputType} value={norm(range[1] ?? hi)} min={norm(range[0] ?? lo)} max={norm(hi)} placeholder={norm(hi)} onChange={(e) => set(1, e.target.value)} />
       </label>
       <div className="v-slicer-hint">
         Veri aralığı: {fmt(lo, { ...minCol, type })} – {fmt(hi, { ...minCol, type })}

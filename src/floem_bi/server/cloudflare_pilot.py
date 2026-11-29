@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from sqlalchemy import and_, select
+from sqlalchemy import select
 
 from . import db, pilot_config
 from .app import load_settings
@@ -69,9 +69,9 @@ def _pilot_ready() -> None:
     engine = db.make_engine(f"sqlite:///{(settings.data_dir / 'floem.db').as_posix()}")
     try:
         with engine.connect() as c:
-            admin = c.execute(select(db.users.c.id).join(db.members, db.members.c.user_id == db.users.c.id)
-                              .where(and_(db.users.c.is_admin.is_(True), db.members.c.role == "admin"))
-                              .limit(1)).first()
+            admin = c.execute(select(db.users.c.id).where(
+                db.users.c.is_admin.is_(True), db.users.c.deleted_at.is_(None),
+            ).limit(1)).first()
             if admin is None:
                 raise RuntimeError("Pilot yöneticisi yok; önce 'python -m floem_bi.server.pilot init' çalıştırın.")
     finally:

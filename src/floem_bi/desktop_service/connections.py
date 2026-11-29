@@ -75,15 +75,20 @@ class ConnectionStore:
                 raise ConnectorError("Bu bağlantının şifresi kayıtlı değil; tekrar giriş yapın", code="credentials_required")
         return spec
 
-    def find(self, server: str, database: str | None, auth: str, user: str | None) -> str | None:
-        """Başka makinede kaydedilmiş bir .floem açıldığında aynı sunucuya ait kayıtlı bağlantıyı bulur."""
+    def find(self, server: str, database: str | None, auth: str, user: str | None,
+             *, kind: str | None = None, preferred_id: str | None = None) -> str | None:
+        """Kaydedilen kaynağı yerel kimlik bilgisiyle eşler; SQL Server sorgusu veritabanını ayrıca belirtir."""
         norm = lambda v: (v or "").strip().lower()
-        for cid, s in self._specs.items():
-            if (norm(s.server), s.auth, norm(s.user)) == (norm(server), auth, norm(user)) and (
-                norm(s.database) in ("", norm(database))
-            ):
-                return cid
-        return None
+        matches = []
+        for cid, spec in self._specs.items():
+            if kind and spec.kind != kind:
+                continue
+            if (norm(spec.server), spec.auth, norm(spec.user)) != (norm(server), auth, norm(user)):
+                continue
+            same_database = norm(spec.database) in ("", norm(database))
+            if same_database or kind == "sqlserver":
+                matches.append((not same_database, cid != preferred_id, cid))
+        return min(matches)[2] if matches else None
 
     def list(self) -> list[dict]:
         return [{"id": cid, **s.public()} for cid, s in self._specs.items()]

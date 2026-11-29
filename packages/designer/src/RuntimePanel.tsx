@@ -1,3 +1,4 @@
+import { GridOptionButton } from "@floem/report";
 import type { BindingSource, BindingTarget, ComponentDefinition, DataBinding, DataScalar, DesignState, ModelTable, ReportPage, StateAppearance, ValueRef, Visual } from "@floem/client";
 import { useEffect, useState } from "react";
 import { DATA_ICONS } from "../../report/src/dataBindings";
@@ -111,6 +112,7 @@ function RepeaterSettings({ visual, tables, components, pages, page, onChange }:
       {draft && <><button type="button" disabled={!complete} onClick={() => { onChange({ ...visual, repeater: draft }); setDraft(undefined); }}>Şablon eşlemesini uygula</button><button type="button" onClick={() => setDraft(undefined)}>Vazgeç</button></>}
     </>}
     <label>Sayfa boyutu<select aria-label="Tekrarlayıcı sayfa boyutu" value={visual.format.gridPageSize ?? 100} onChange={(e) => onChange({ ...visual, format: { ...visual.format, gridPageSize: Number(e.target.value) } })}>{[25,50,100,250,500].map((n) => <option key={n}>{n}</option>)}</select></label>
-    <label><input type="checkbox" checked={visual.format.gridSearch !== false} onChange={(e) => onChange({ ...visual, format: { ...visual.format, gridSearch: e.target.checked } })} />Satırlarda ara</label>
+    <GridOptionButton option="gridSearch" label="Satırlarda ara" active={visual.format.gridSearch === true}
+      onToggle={() => onChange({ ...visual, format: { ...visual.format, gridSearch: !visual.format.gridSearch } })} />
   </details>;
 }

@@ -11,12 +11,20 @@ export async function testPrintForms({ call, evaluate, waitFor, open, dir, sourc
   await call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   await evaluate(`window.fixture.printForm=${JSON.stringify(path)}`);
   await open("printForm");
-  const button = text => `[...document.querySelectorAll('.print-studio button')].find(b=>b.textContent.trim()===${JSON.stringify(text)})`;
-  const click = async text => { await waitFor(button(text)); await evaluate(`${button(text)}.click()`); };
+  const button = text => `[...document.querySelectorAll('.print-studio button')].find(b=>(b.getAttribute('aria-label') || b.textContent.trim())===${JSON.stringify(text)})`;
+  const click = async text => {
+    if (text === "Teklif" || text === "Fatura") {
+      await evaluate("document.querySelector('.design-picker input').click()");
+      await evaluate(`document.querySelector('[data-design="form:${text === "Teklif" ? "quote" : "invoice"}"]').click()`);
+      return;
+    }
+    await waitFor(button(text));
+    await evaluate(`${button(text)}.click()`);
+  };
   const info = ".print-stage-tools span";
   async function preview(number, count) {
     await waitFor(`document.querySelector('${info}')?.textContent === '${number} · ${count} kalem'`);
-    await click("A4 önizleme");
+    await click("Baskı önizleme");
     await waitFor(`document.querySelector('.print-download')?.download === '${number}.pdf'`);
     assert(await evaluate(`document.querySelector('.print-frame').src === document.querySelector('.print-download').href`));
     const file = join(downloads, number + ".pdf");

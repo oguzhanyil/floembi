@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import datetime
 import decimal
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 import pyarrow as pa
 
-from ..connectors import ExtractColumn
+from ..connectors import ExtractColumn, Extraction
+
+
+BATCH_ROWS = 50_000
+_FETCH_CELLS = 256_000
+_FETCH_BYTES = 4 * 1024 * 1024
 
 
 def arrow_type(c: ExtractColumn) -> pa.DataType:
@@ -101,9 +108,9 @@ def unique_names(names: list[str]) -> list[str]:
     return out
 
 
-def to_arrow(rows: list[tuple], schema: pa.Schema) -> pa.Table:
+def to_arrow(rows: Sequence[Sequence[Any]], schema: pa.Schema) -> pa.Table:
     n = len(schema)
-    cols = list(zip(*rows)) if rows else [()] * n
+    cols = zip(*rows) if rows else [()] * n
     arrays = []
     for values, field in zip(cols, schema):
         try:
@@ -113,3 +120,23 @@ def to_arrow(rows: list[tuple], schema: pa.Schema) -> pa.Table:
                 raise
             arrays.append(pa.array([None if v is None else str(v) for v in values], type=pa.string()))
     return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def arrow_batches(extraction: Extraction, schema: pa.Schema, max_rows: int = BATCH_ROWS) -> Iterator[pa.Table]:
+    """Geniş tablolarda bir seferde açılan Python hücrelerini ve Arrow veri boyutunu sınırlar."""
+    row_cap = max(1, min(max_rows, _FETCH_CELLS // max(1, len(schema))))
+    fetch_rows = min(row_cap, 1024)
+    first = True
+    while True:
+        rows = extraction.fetch(fetch_rows)
+        if not rows:
+            if first:
+                yield to_arrow([], schema)
+            return
+        batch = to_arrow(rows, schema)
+        del rows
+        # Açıklama ve belge metinleri gibi değişken genişlikteki alanları da hesaba kat.
+        fetch_rows = min(row_cap, max(1, _FETCH_BYTES * batch.num_rows // max(1, batch.nbytes)))
+        first = False
+        yield batch
+        del batch

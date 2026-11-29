@@ -29,7 +29,7 @@ const initial: ReportDefinition = { version: 1, theme: createTheme(), components
     node("child", "text", 10, 10, 560, 45, { parentId: "frame", format: { showTitle: false, text: "Koşulla görünen kapsayıcı ve çocuğu" } }),
     node("unique", "text", 850, 390, 370, 60, { bindings: { text: { source: { kind: "field", field: { table: "T", column: "Name" } } } } }),
     node("repeater", "repeater", 36, 280, 760, 650, { group: [{ table: "T", column: "Id" }, { table: "T", column: "Name" }], values: [{ measure: "Net" }],
-      repeater: { definitionId: "row", version: 1, itemHeight: 130, actionSourceIndex: 1, bindings: Object.fromEntries(definition.slots.map((s) => [s.id, s.defaultBinding!])) }, format: { showTitle: false, gridPageSize: 500, padding: 8 } }),
+      repeater: { definitionId: "row", version: 1, itemHeight: 130, actionSourceIndex: 1, bindings: Object.fromEntries(definition.slots.map((s) => [s.id, s.defaultBinding!])) }, format: { showTitle: false, gridSearch: true, gridPageSize: 500, padding: 8 } }),
   ] },
   { id: "detail", name: "Müşteri detayı", width: 1280, height: 720, visuals: [node("detail-name", "text", 40, 40, 900, 80, { bindings: { text: { source: { kind: "field", field: { table: "T", column: "Name" } } } } }), node("detail-total", "card", 40, 150, 600, 180, { values: [{ measure: "Net" }] })] },
 ] };

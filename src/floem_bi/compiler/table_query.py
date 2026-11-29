@@ -144,7 +144,7 @@ class TablePlan:
 
     def key(self, node):
         require(isinstance(node, ast.ColumnRef), "Tablo[Sütun] başvurusu gerekli")
-        return self.model.column(node.table, node.column)[0]
+        return self.gen.compiler.resolve_column(node)
 
     def kind(self, key):
         tip = self.model.sutun(key).tip
@@ -180,7 +180,7 @@ class TablePlan:
         return replace(scope, row=(), filters=tuple(filters))
 
     def scan(self, table, keys, scope, distinct=False):
-        return self._scanned(table, tuple(keys), scope, distinct)
+        return self._scanned(table, tuple(self.gen.compiler.readable(key) for key in keys), scope, distinct)
 
     def _scan(self, table, keys, scope, distinct):
         # Her yol çoktan bire gider. Yalnız gereken boyutlarla birleşilir.

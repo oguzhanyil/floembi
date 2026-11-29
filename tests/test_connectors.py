@@ -139,6 +139,7 @@ def test_real_sqlserver_roundtrip():
 
     spec = ConnectionSpec(
         "sqlserver", MSSQL, os.environ.get("FLOEM_TEST_MSSQL_DATABASE"),
+        auth=os.environ.get("FLOEM_TEST_MSSQL_AUTH", "sql"),
         user=os.environ.get("FLOEM_TEST_MSSQL_USER"), password=os.environ.get("FLOEM_TEST_MSSQL_PASSWORD"),
     )
     c = SqlServerConnector(spec)

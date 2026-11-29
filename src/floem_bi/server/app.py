@@ -35,7 +35,8 @@ import shutil
 import tempfile
 import threading
 import time
-from contextlib import asynccontextmanager, suppress
+from uuid import UUID, uuid4
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -44,18 +45,23 @@ import yaml
 from fastapi import Depends, FastAPI, File, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
 
 from ..compiler import CompileError, UserInfo
 from ..paginated.schema import Run as PaginatedRun
-from ..paginated.source import SnapshotSource
+from ..paginated.source import SnapshotSource, document_tables
+from ..paginated.latest_key import PROBE_LIMIT, key_probe_sql, probe_equal
 from ..paginated.service import run as run_paginated
 from ..document import floemfile
+from ..publication import CHUNK_SIZE, MAX_UPLOAD
 from ..document.floemfile import FloemFileError
 from ..engine.duckdb_engine import DuckDBEngine
+from ..gateway.settings import GatewayCreateIn, GatewayNameIn, GatewaySourceEditIn, GatewaySourceIn
 from ..model import ModelError, SemanticModel
 from ..model.schema import ModelTanimi
 from ..report import QueryError, Report, VisualQuery, run_visual_query
@@ -68,10 +74,10 @@ from .mail import (
 from . import pilot_config
 from .events import EventHub
 from .refresh import RefreshError, SnapshotBuilder
+from .document_refresh import DocumentConnectionUnavailable, DocumentTransfer, ProbeRows, document_path
 from .schedule import RefreshSchedule
 from .auth import CAN_PUBLISH, ROLE_LABEL, ROLES, hash_password, issue_token, read_token, verify_password
 
-MAX_UPLOAD = 2 * 1024 ** 3          # 2 GB
 KEEP_VERSIONS = 2
 WAITING_GATEWAY = "Floemway bekleniyor"
 
@@ -196,6 +202,10 @@ class LoginThrottle:
 
 
 # ------------------------------------------------------------------ istek gövdeleri
+class PublishUploadIn(BaseModel):
+    size: int = Field(gt=0)
+
+
 class ShareIn(BaseModel):
     emails: list[str] = Field(min_length=1, max_length=50)
     message: str | None = Field(default=None, max_length=2000)
@@ -262,27 +272,22 @@ class AcceptIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class UserCreateIn(AcceptIn):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class WorkspaceCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=200)
 
 
-class GatewayCreateIn(BaseModel):
-    workspace_id: int
-    name: str = Field(min_length=1, max_length=120)
-
-
 class GatewayRegisterIn(BaseModel):
     token: str
     public_key: str
-
-
-class GatewaySourceIn(BaseModel):
-    gateway_id: int
-    server: str = Field(min_length=1, max_length=255)
-    database: str = Field(min_length=1, max_length=255)
-    username: str = Field(min_length=1, max_length=254)
-    password: str = Field(min_length=1, max_length=500)
 
 
 class GatewaySyncSourceIn(BaseModel):
@@ -311,41 +316,82 @@ class ActiveRefresh:
     snapshot: Path
     model_yaml: str
     stage: Path
+    socket: WebSocket
     builder: SnapshotBuilder | None = None
     timeout: asyncio.Task | None = None
+    io: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 # ------------------------------------------------------------------ sorgu motorları
+@dataclass
+class CachedEngine:
+    version: int
+    model: SemanticModel
+    engine: DuckDBEngine
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    closed: bool = False
+
+    @contextmanager
+    def query(self):
+        with self.lock:
+            if self.closed:
+                raise ApiError(409, "snapshot_changed", "Anlam modeli değişti. Sorguyu yeniden çalıştırın.")
+            yield self.engine
+
+    def close(self) -> None:
+        with self.lock:
+            self.engine.close()
+            self.closed = True
+
+
 class EngineCache:
     """Anlam modeli sürümü başına bir DuckDB bağlantısı."""
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._items: dict[int, tuple[int, SemanticModel, DuckDBEngine, threading.Lock]] = {}
+        self._items: dict[int, CachedEngine] = {}
 
-    def get(self, ds_id: int, version: int, model_yaml: str, snapshot: str):
+    def get(self, ds_id: int, version: int, model_yaml: str, snapshot: str) -> CachedEngine:
         with self._lock:
             item = self._items.get(ds_id)
-            if item and item[0] == version:
-                return item[1], item[2], item[3]
+            if item and item.version == version:
+                return item
             if item:
-                item[2].close()
+                self._items.pop(ds_id)
+                item.close()
             model = SemanticModel(ModelTanimi.model_validate(yaml.safe_load(model_yaml)))
-            eng = DuckDBEngine(snapshot, model)
-            self._items[ds_id] = (version, model, eng, threading.Lock())
-            return model, eng, self._items[ds_id][3]
+            item = CachedEngine(version, model, DuckDBEngine(snapshot, model))
+            self._items[ds_id] = item
+            return item
 
     def drop(self, ds_id: int) -> None:
         with self._lock:
             item = self._items.pop(ds_id, None)
             if item:
-                item[2].close()
+                item.close()
 
     def close(self) -> None:
         with self._lock:
             for item in self._items.values():
-                item[2].close()
+                item.close()
             self._items.clear()
+
+
+def _published_definition(raw: str) -> dict:
+    definition = json.loads(raw)
+    for template in (definition.get("paginated") or {}).get("reports", []):
+        if (template.get("id"), template.get("table")) not in {
+            ("teklif", "TeklifSatirlari"), ("fatura", "FaturaSatirlari")
+        }:
+            continue
+        params = template.get("params", [])
+        if any("key" in p for p in params):
+            continue
+        for p in params:
+            if p.get("field") == "DocNum" and p.get("op", "eq") == "eq":
+                p["key"] = True
+                break
+    return definition
 
 
 def create_server(settings: ServerSettings | None = None) -> FastAPI:
@@ -360,9 +406,9 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         with engine.connect() as c:
             seeded = c.execute(select(db.users.c.id).where(
                 db.users.c.email.in_([email for email, *_ in SEED_USERS])).limit(1)).first()
-            admin = c.execute(select(db.users.c.id).join(db.members, db.members.c.user_id == db.users.c.id)
-                              .where(and_(db.users.c.is_admin.is_(True), db.members.c.role == "admin"))
-                              .limit(1)).first()
+            admin = c.execute(select(db.users.c.id).where(
+                db.users.c.is_admin.is_(True), db.users.c.deleted_at.is_(None),
+            ).limit(1)).first()
         if seeded is not None:
             engine.dispose()
             raise RuntimeError("Pilot veritabanında geliştirme hesabı bulundu; ayrı boş veri klasörü kullanın.")
@@ -377,14 +423,35 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                              ensure_ascii=False)).returning(db.refresh_runs.c.id)).scalars().all()
     engines = EngineCache()
     publish_lock = threading.Lock()
+    document_read_lock = threading.Lock()
     login_throttle = LoginThrottle()
+    upload_dir = settings.data_dir / "tmp" / "publish-uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+
+    def expire_uploads():
+        cutoff = db.now() - timedelta(days=1)
+        with engine.begin() as c:
+            c.execute(db.publish_uploads.delete().where(db.publish_uploads.c.updated_at < cutoff))
+        # Çalışma alanı silinmiş ya da sunucu dosyayı silmeden kapanmış olabilir.
+        for path in upload_dir.glob("*.part"):
+            with suppress(FileNotFoundError, PermissionError):
+                if path.stat().st_mtime < cutoff.timestamp():
+                    with engine.connect() as c:
+                        active = c.execute(select(db.publish_uploads.c.id).where(db.publish_uploads.c.id == path.stem)).first()
+                    if not active:
+                        path.unlink(missing_ok=True)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         async def schedule_loop():
+            next_upload_cleanup = 0.0
             for run_id in interrupted:
                 await send_refresh_notice(run_id)
             while True:
                 try:
+                    if time.monotonic() >= next_upload_cleanup:
+                        await asyncio.to_thread(expire_uploads)
+                        next_upload_cleanup = time.monotonic() + 3600
                     await run_due()
                 except Exception:
                     logging.getLogger(__name__).exception("Zamanlanmış yenilemeler kontrol edilemedi")
@@ -417,6 +484,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     app.state.events = hub
     gateway_sockets: dict[int, tuple[WebSocket, asyncio.Lock]] = {}
     active_refreshes: dict[int, ActiveRefresh] = {}
+    document_transfers: dict[int, DocumentTransfer] = {}
     gateway_lock = threading.Lock()
 
     @app.exception_handler(ApiError)
@@ -518,7 +586,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise ApiError(401, "unauthorized", "Oturumunuz sona erdi; lütfen yeniden giriş yapın")
         with engine.connect() as c:
             row = c.execute(select(db.users.c.id, db.users.c.email, db.users.c.name, db.users.c.is_admin)
-                            .where(db.users.c.id == uid)).first()
+                            .where(db.users.c.id == uid, db.users.c.deleted_at.is_(None))).first()
         if row is None:
             raise ApiError(401, "unauthorized", "Kullanıcı bulunamadı")
         return {**row._mapping, "is_admin": bool(row.is_admin)}
@@ -539,6 +607,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return source.veritabani or next((t.sorgu.veritabani for t in model.tablolar
                                           if t.sorgu and t.sorgu.kaynak == source_id and t.sorgu.veritabani), "")
 
+    def matches_binding(model, key, row):
+        source = next((s for s in model.veri_kaynaklari if s.id == key), None)
+        return (row is not None and source is not None and source.tur == "sqlserver"
+                and row.server.casefold() == source.sunucu.casefold()
+                and row.database.casefold() == source_database(model, key).casefold())
+
     def source_status(c, ds) -> list[dict]:
         model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
         bindings = {r.source_key: r.gateway_source_id for r in c.execute(select(db.dataset_source_bindings).where(
@@ -553,10 +627,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                       db.gateways.c.id.label("gateway_id"), db.gateways.c.name.label("gateway_name"))
                                .join(db.gateways, db.gateways.c.id == db.gateway_sources.c.gateway_id)
                                .where(db.gateway_sources.c.id == bindings.get(source.id, -1))).first()
-            ready = linked is not None and (
-                linked.server.casefold(), linked.database.casefold()
-            ) == (source.sunucu.casefold(), source_database(model, source.id).casefold()) and (
-                not source.kullanici or linked.username.casefold() == source.kullanici.casefold())
+            ready = matches_binding(model, source.id, linked)
             out.append({"dataset_id": ds.id, "dataset_name": ds.name, "source_key": source.id,
                         "server": source.sunucu, "database": source_database(model, source.id),
                         "username": source.kullanici or "", "ready": ready,
@@ -590,6 +661,17 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             online = set(gateway_sockets)
         return [{"id": r.id, "name": r.name, "registered": bool(r.public_key), "online": r.id in online,
                  "public_key": r.public_key, "last_seen": iso(r.last_seen) if r.last_seen else None} for r in rows]
+
+    @app.put("/api/workspaces/{wid}/gateways/{gid}")
+    def rename_gateway(wid: int, gid: int, body: GatewayNameIn, user: dict = Depends(current_user)):
+        with engine.begin() as c:
+            if role_in(c, user["id"], wid) not in ("admin", "member"):
+                raise FORBIDDEN()
+            result = c.execute(db.gateways.update().where(
+                db.gateways.c.workspace_id == wid, db.gateways.c.id == gid).values(name=body.name))
+            if not result.rowcount:
+                raise NOT_FOUND("Floemway")
+        return {"id": gid, "name": body.name}
 
     @app.post("/api/gateways/register")
     def register_gateway(body: GatewayRegisterIn):
@@ -648,6 +730,32 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                              .join(db.gateways, db.gateways.c.id == db.gateway_sources.c.gateway_id)
                              .where(db.gateway_sources.c.workspace_id == wid).order_by(db.gateway_sources.c.id)).all()
         return [dict(r._mapping) for r in rows]
+
+    @app.put("/api/workspaces/{wid}/gateway-sources/{sid}")
+    def edit_gateway_source(wid: int, sid: int, body: GatewaySourceEditIn, user: dict = Depends(current_user)):
+        from nacl.public import PublicKey, SealedBox
+        with engine.begin() as c:
+            if role_in(c, user["id"], wid) not in ("admin", "member"):
+                raise FORBIDDEN()
+            source = c.execute(select(db.gateway_sources).where(
+                db.gateway_sources.c.workspace_id == wid, db.gateway_sources.c.id == sid).with_for_update()).first()
+            if source is None:
+                raise NOT_FOUND("Floemway bağlantısı")
+            target = c.execute(select(db.gateways).where(
+                db.gateways.c.workspace_id == wid, db.gateways.c.id == body.gateway_id)).first()
+            if target is None or not target.public_key:
+                raise ApiError(409, "gateway_unavailable", "Kayıtlı bir Floemway seçin")
+            values = body.model_dump(exclude={"password"})
+            if body.password:
+                box = SealedBox(PublicKey(base64.b64decode(target.public_key)))
+                values["password_enc"] = box.encrypt(body.password.encode()).hex()
+            elif (source.gateway_id, source.server, source.username) != (target.id, body.server, body.username):
+                raise ApiError(400, "password_required", "Floemway, sunucu veya SQL kullanıcısı değiştiğinde parolayı girin")
+            try:
+                c.execute(db.gateway_sources.update().where(db.gateway_sources.c.id == sid).values(**values))
+            except IntegrityError as e:
+                raise ApiError(409, "source_exists", "Bu sunucu, veritabanı ve kullanıcı için bir bağlantı zaten var") from e
+        return {"id": sid}
 
     @app.get("/api/workspaces/{wid}/source-status")
     def workspace_source_status(wid: int, user: dict = Depends(current_user)):
@@ -749,10 +857,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             for key, sid in body.sources.items():
                 source = next(s for s in model.veri_kaynaklari if s.id == key)
                 row = c.execute(select(db.gateway_sources).where(db.gateway_sources.c.id == sid)).first()
-                if row is None or row.workspace_id != ds.workspace_id or (
-                    row.server.casefold(), row.database.casefold()) != (
-                        source.sunucu.casefold(), source_database(model, source.id).casefold()
-                ):
+                if row is None or row.workspace_id != ds.workspace_id or not matches_binding(model, key, row):
                     raise ApiError(400, "source_mismatch",
                                    f"{source.sunucu} / {source.veritabani} için uygun Floemway bağlantısı seçin")
             c.execute(db.dataset_source_bindings.delete().where(db.dataset_source_bindings.c.dataset_id == dsid))
@@ -782,7 +887,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 db.refresh_schedules.c.dataset_id == ds.id))
             if run["status"] == "succeeded" and not success:
                 return
-            owner = c.execute(select(db.users.c.email, db.users.c.id).where(db.users.c.id == ds.published_by)).one()
+            owner = c.execute(select(db.users.c.email, db.users.c.id).where(
+                db.users.c.id == ds.published_by, db.users.c.deleted_at.is_(None),
+            )).first()
+            if owner is None:
+                return
             if not role_in(c, owner.id, ds.workspace_id):
                 return
         url = f"{settings.public_url}/datasets/{ds.id}/history"
@@ -803,22 +912,28 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         await send_refresh_notice(run_id)
         return refresh_row(run_id)
 
-    async def fail_refresh(gateway_id: int, message: str, *, stage: str = "Floemway", table: str | None = None,
-                           detail: str = "") -> None:
+    async def fail_refresh(task: ActiveRefresh, message: str, *, stage: str = "Floemway", table: str | None = None,
+                           detail: str = "", reset_stream: bool = False) -> None:
         with gateway_lock:
-            task = active_refreshes.pop(gateway_id, None)
-        if task is None:
-            return
+            if active_refreshes.get(task.gateway_id) is not task:
+                return
+            active_refreshes.pop(task.gateway_id)
+            if reset_stream and gateway_sockets.get(task.gateway_id, (None,))[0] is task.socket:
+                del gateway_sockets[task.gateway_id]
         if task.timeout and task.timeout is not asyncio.current_task():
             task.timeout.cancel()
-        with engine.begin() as c:
-            c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
-                status="failed", stage=stage, table_name=table,
-                error=json.dumps({"message": message, "detail": detail}, ensure_ascii=False), finished_at=db.now()))
         try:
-            if task.builder:
-                await asyncio.to_thread(task.builder.close)
+            async with task.io:
+                with engine.begin() as c:
+                    c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
+                        status="failed", stage=stage, table_name=table,
+                        error=json.dumps({"message": message, "detail": detail}, ensure_ascii=False), finished_at=db.now()))
+                if task.builder:
+                    await asyncio.to_thread(task.builder.close)
         finally:
+            if reset_stream:
+                with suppress(Exception):
+                    await task.socket.close(code=4001)
             await asyncio.to_thread(shutil.rmtree, task.stage, True)
             await send_refresh_notice(task.id)
 
@@ -826,27 +941,29 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if task.builder is None:
             raise RefreshError("Aktarım başlamadı", stage="Aktarım")
         await asyncio.to_thread(task.builder.finish)
-        with publish_lock, engine.begin() as c:
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == task.dataset_id)).one()
-            if ds.version != task.version:
-                raise RefreshError("Yenileme sürerken anlam modeli yeniden yayımlandı", stage="Sürüm kontrolü")
-            version = ds.version + 1
-            target = settings.data_dir / "datasets" / str(ds.id) / f"v{version}"
-            if target.exists():
-                raise RefreshError("Yeni sürüm klasörü zaten var", stage="Anlık görüntü")
-            target.mkdir(parents=True)
-            try:
-                os.replace(task.builder.path, target / "data.duckdb")
-                (target / "model.yaml").write_text(task.model_yaml, encoding="utf-8")
-                c.execute(db.datasets.update().where(db.datasets.c.id == ds.id).values(
-                    version=version, snapshot=str(target / "data.duckdb"),
-                    size_bytes=(target / "data.duckdb").stat().st_size))
-                c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
-                    status="succeeded", stage="Tamamlandı", table_name=None, finished_at=db.now()))
-            except BaseException:
-                shutil.rmtree(target, ignore_errors=True)
-                raise
-        with gateway_lock:
+        with publish_lock, gateway_lock:
+            if active_refreshes.get(task.gateway_id) is not task:
+                return
+            with engine.begin() as c:
+                ds = c.execute(select(db.datasets).where(db.datasets.c.id == task.dataset_id)).one()
+                if ds.version != task.version:
+                    raise RefreshError("Yenileme sürerken anlam modeli yeniden yayımlandı", stage="Sürüm kontrolü")
+                version = ds.version + 1
+                target = settings.data_dir / "datasets" / str(ds.id) / f"v{version}"
+                if target.exists():
+                    raise RefreshError("Yeni sürüm klasörü zaten var", stage="Anlık görüntü")
+                target.mkdir(parents=True)
+                try:
+                    os.replace(task.builder.path, target / "data.duckdb")
+                    (target / "model.yaml").write_text(task.model_yaml, encoding="utf-8")
+                    c.execute(db.datasets.update().where(db.datasets.c.id == ds.id).values(
+                        version=version, snapshot=str(target / "data.duckdb"),
+                        size_bytes=(target / "data.duckdb").stat().st_size))
+                    c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
+                        status="succeeded", stage="Tamamlandı", table_name=None, finished_at=db.now()))
+                except BaseException:
+                    shutil.rmtree(target, ignore_errors=True)
+                    raise
             active_refreshes.pop(task.gateway_id, None)
         if task.timeout:
             task.timeout.cancel()
@@ -948,7 +1065,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         error = None
         if not tables:
             error = "Yenilenebilir kaynak tablosu yok"
-        elif any(s is None for s in selected):
+        elif any(not matches_binding(model, k, sources.get(bindings.get(k))) for k in source_keys):
             error = "Veri kaynağı Floemway bağlantısıyla eşleştirilmedi"
         elif len({s.gateway_id for s in selected}) != 1:
             error = "Bir anlam modeli için aynı Floemway üzerindeki bağlantıları seçin"
@@ -963,7 +1080,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             return await reject_run(run_id, error, "Eşleme")
         with gateway_lock:
             connected = gateway_sockets.get(gateway_id)
-            busy = gateway_id in active_refreshes
+            busy = gateway_id in active_refreshes or gateway_id in document_transfers
         if busy:
             if scheduled:
                 return refresh_row(run_id)
@@ -973,10 +1090,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         tmp_root = settings.data_dir / "tmp"
         tmp_root.mkdir(exist_ok=True)
         stage = Path(tempfile.mkdtemp(dir=tmp_root))
-        task = ActiveRefresh(run_id, dsid, gateway_id, ds.version, Path(ds.snapshot), ds.model_yaml, stage)
+        task = ActiveRefresh(run_id, dsid, gateway_id, ds.version, Path(ds.snapshot), ds.model_yaml, stage, connected[0])
         with gateway_lock:
             still_connected = gateway_sockets.get(gateway_id) == connected
-            reserved = still_connected and gateway_id not in active_refreshes
+            reserved = still_connected and gateway_id not in active_refreshes and gateway_id not in document_transfers
             if reserved:
                 active_refreshes[gateway_id] = task
         if not reserved:
@@ -996,16 +1113,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                         c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == run_id).values(stage="Kuyruk"))
                 await socket.send_json(payload)
         except Exception:
-            await fail_refresh(gateway_id, "Floemway çevrimdışı", stage="Bağlantı")
+            await fail_refresh(task, "Floemway çevrimdışı", stage="Bağlantı")
             return refresh_row(run_id)
 
         async def watchdog() -> None:
             await asyncio.sleep(300)
-            await fail_refresh(gateway_id, "Zaman aşımı (300 sn)", stage="Aktarım")
-            with gateway_lock:
-                current = gateway_sockets.get(gateway_id)
-            if current:
-                await current[0].close(code=4001)
+            await fail_refresh(task, "Zaman aşımı (300 sn)", stage="Aktarım", reset_stream=True)
 
         task.timeout = asyncio.create_task(watchdog())
         return refresh_row(run_id)
@@ -1043,11 +1156,22 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             await websocket.close(code=4401)
             return
         send_lock = asyncio.Lock()
-        with gateway_lock:
-            prior = gateway_sockets.get(gateway_id)
-            gateway_sockets[gateway_id] = (websocket, send_lock)
+        with gateway_lock, engine.connect() as c:
+            registered_key = c.scalar(select(db.gateways.c.public_key).where(db.gateways.c.id == gateway_id))
+            if registered_key == gw.public_key:
+                prior = gateway_sockets.get(gateway_id)
+                gateway_sockets[gateway_id] = (websocket, send_lock)
+        if registered_key != gw.public_key:
+            await websocket.close(code=4404)
+            return
         if prior:
-            await fail_refresh(gateway_id, "Floemway bağlantısı yeniden kuruldu", stage="Bağlantı")
+            with gateway_lock:
+                old_refresh = active_refreshes.get(gateway_id)
+                previous_document = document_transfers.get(gateway_id)
+                if previous_document and previous_document.socket is prior[0]:
+                    previous_document.disconnect()
+            if old_refresh and old_refresh.socket is prior[0]:
+                await fail_refresh(old_refresh, "Floemway bağlantısı yeniden kuruldu", stage="Bağlantı")
             await prior[0].close(code=4000)
         with engine.begin() as c:
             c.execute(db.gateways.update().where(db.gateways.c.id == gateway_id).values(last_seen=db.now()))
@@ -1063,53 +1187,75 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                         c.execute(db.gateways.update().where(db.gateways.c.id == gateway_id).values(last_seen=db.now()))
                     continue
                 with gateway_lock:
+                    if gateway_sockets.get(gateway_id, (None,))[0] is not websocket:
+                        break
+                    document = document_transfers.get(gateway_id)
                     task = active_refreshes.get(gateway_id)
-                if task is None:
+                if document:
+                    if document.socket is websocket:
+                        await document.receive(message, packet.get("bytes"))
                     continue
+                if task is None or task.socket is not websocket:
+                    continue
+                terminal = bool(message and message.get("run_id") == task.id and message.get("type") in ("done", "error"))
                 try:
-                    if packet.get("bytes") is not None:
-                        data = packet["bytes"]
-                        if len(data) > 32 * 1024 * 1024:
-                            raise RefreshError("Arrow parçası 32 MB sınırını aşıyor", stage="Aktarım")
-                        if task.builder is None:
-                            raise RefreshError("Aktarım başlamadı", stage="Aktarım")
-                        await asyncio.to_thread(task.builder.add_batch, data)
-                    elif message and message.get("run_id") == task.id:
-                        kind = message.get("type")
-                        if kind == "start":
-                            model = ModelTanimi.model_validate(yaml.safe_load(task.model_yaml))
-                            task.builder = await asyncio.to_thread(
-                                SnapshotBuilder, task.snapshot, task.stage / "data.duckdb", model)
-                            with engine.begin() as c:
-                                c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
-                                    status="running", stage="SQL Server bağlantısı"))
-                        elif kind == "table_start":
-                            task.builder.start_table(message["name"])
-                            with engine.begin() as c:
-                                c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
-                                    stage="Tablo aktarımı", table_name=message["name"]))
-                        elif kind == "table_end":
-                            task.builder.end_table(message["name"])
-                        elif kind == "error":
-                            await fail_refresh(gateway_id, message.get("message", "Floemway hatası"),
-                                               stage=message.get("stage") or "Floemway",
-                                               table=message.get("table_name"), detail=message.get("detail") or "")
-                        elif kind == "done":
-                            await complete_refresh(task)
+                    async with task.io:
+                        with gateway_lock:
+                            if active_refreshes.get(gateway_id) is not task:
+                                continue
+                        if packet.get("bytes") is not None:
+                            data = packet["bytes"]
+                            if len(data) > 32 * 1024 * 1024:
+                                raise RefreshError("Arrow parçası 32 MB sınırını aşıyor", stage="Aktarım")
+                            if task.builder is None:
+                                raise RefreshError("Aktarım başlamadı", stage="Aktarım")
+                            await asyncio.to_thread(task.builder.add_batch, data)
+                        elif message and message.get("run_id") == task.id:
+                            kind = message.get("type")
+                            if kind == "start":
+                                if task.builder is not None:
+                                    raise RefreshError("Aktarım zaten başladı", stage="Aktarım")
+                                model = ModelTanimi.model_validate(yaml.safe_load(task.model_yaml))
+                                task.builder = await asyncio.to_thread(
+                                    SnapshotBuilder, task.snapshot, task.stage / "data.duckdb", model)
+                                with engine.begin() as c:
+                                    c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
+                                        status="running", stage="SQL Server bağlantısı"))
+                            elif kind == "table_start":
+                                task.builder.start_table(message["name"])
+                                with engine.begin() as c:
+                                    c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
+                                        stage="Tablo aktarımı", table_name=message["name"]))
+                            elif kind == "table_end":
+                                task.builder.end_table(message["name"])
+                            elif kind == "error":
+                                raise RefreshError(message.get("message", "Floemway hatası"),
+                                                   stage=message.get("stage") or "Floemway",
+                                                   table=message.get("table_name"), detail=message.get("detail") or "")
+                            elif kind == "done":
+                                await complete_refresh(task)
                 except RefreshError as e:
-                    await fail_refresh(gateway_id, e.message, stage=e.stage, table=e.table, detail=e.detail)
+                    await fail_refresh(task, e.message, stage=e.stage, table=e.table, detail=e.detail, reset_stream=not terminal)
+                    if not terminal:
+                        break
                 except Exception as e:
-                    await fail_refresh(gateway_id, "Yenileme tamamlanamadı", stage="Sunucu", detail=str(e))
+                    await fail_refresh(task, "Yenileme tamamlanamadı", stage="Sunucu", detail=str(e), reset_stream=not terminal)
+                    if not terminal:
+                        break
         except (WebSocketDisconnect, asyncio.TimeoutError):
             pass
         finally:
             with gateway_lock:
+                document = document_transfers.get(gateway_id)
+                if document and document.socket is websocket:
+                    document.disconnect()
                 current = gateway_sockets.get(gateway_id)
                 was_current = current is not None and current[0] is websocket
+                closing_task = active_refreshes.get(gateway_id)
                 if was_current:
                     del gateway_sockets[gateway_id]
-            if was_current:
-                await fail_refresh(gateway_id, "Floemway çevrimdışı", stage="Bağlantı")
+            if was_current and closing_task and closing_task.socket is websocket:
+                await fail_refresh(closing_task, "Floemway çevrimdışı", stage="Bağlantı")
 
     def report_access(c, user_id: int, report_row) -> str | None:
         role = role_in(c, user_id, report_row.workspace_id)
@@ -1153,7 +1299,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if settings.pilot and not login_throttle.allow(email):
             raise ApiError(429, "login_limited", "Çok fazla hatalı giriş denemesi. 15 dakika sonra tekrar deneyin.")
         with engine.connect() as c:
-            row = c.execute(select(db.users).where(db.users.c.email == email)).first()
+            row = c.execute(select(db.users).where(db.users.c.email == email, db.users.c.deleted_at.is_(None))).first()
         if row is None or not verify_password(row.password_hash, body.password):
             if settings.pilot:
                 login_throttle.failure(email)
@@ -1182,6 +1328,56 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     @app.get("/api/workspaces")
     def list_workspaces(user: dict = Depends(current_user)):
         return me(user)["workspaces"]
+
+    @app.post("/api/workspaces", status_code=201)
+    def create_workspace(body: WorkspaceCreateIn, user: dict = Depends(admin_user)):
+        name = body.name.strip()
+        if not name:
+            raise ApiError(400, "invalid", "Çalışma alanı adı boş olamaz")
+        try:
+            with engine.begin() as c:
+                wid = c.execute(db.workspaces.insert().values(name=name)).inserted_primary_key[0]
+                c.execute(db.members.insert().values(workspace_id=wid, user_id=user["id"], role="admin"))
+        except IntegrityError:
+            with engine.connect() as c:
+                if c.execute(select(db.workspaces.c.id).where(db.workspaces.c.name == name)).first():
+                    raise ApiError(409, "exists", "Bu adla bir çalışma alanı zaten var") from None
+            raise
+        return {"id": wid, "name": name, "role": "admin", "role_label": ROLE_LABEL["admin"]}
+
+    def remove_workspace(wid: int):
+        with publish_lock:
+            with gateway_lock:
+                with engine.begin() as c:
+                    work = c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()).first()
+                    if work is None:
+                        raise NOT_FOUND("Çalışma alanı")
+                    gateways = c.scalars(select(db.gateways.c.id).where(db.gateways.c.workspace_id == wid)).all()
+                    if any(gid in active_refreshes or gid in document_transfers for gid in gateways):
+                        raise ApiError(409, "refresh_running", "Çalışma alanında yenileme sürüyor. Bitince tekrar deneyin.")
+                    datasets = c.scalars(select(db.datasets.c.id).where(db.datasets.c.workspace_id == wid)).all()
+                    pending = db.pending_grants.c
+                    emails = c.scalars(select(pending.email).where(
+                        (pending.workspace_id == wid)
+                        | pending.report_id.in_(select(db.reports.c.id).where(db.reports.c.workspace_id == wid))
+                        | pending.app_id.in_(select(db.apps.c.id).where(db.apps.c.workspace_id == wid))
+                    ).distinct()).all()
+                    c.execute(db.workspaces.delete().where(db.workspaces.c.id == wid))
+                    for email in emails:
+                        drop_orphan_invitation(c, email)
+                connections = [gateway_sockets.pop(gid) for gid in gateways if gid in gateway_sockets]
+            for dsid in datasets:
+                engines.drop(dsid)
+                shutil.rmtree(settings.data_dir / "datasets" / str(dsid), ignore_errors=True)
+        return connections
+
+    @app.delete("/api/workspaces/{wid}")
+    async def delete_workspace(wid: int, user: dict = Depends(admin_user)):
+        for socket, send_lock in await asyncio.to_thread(remove_workspace, wid):
+            async with send_lock:
+                with suppress(RuntimeError, WebSocketDisconnect):
+                    await socket.close(code=4404)
+        return {"ok": True}
 
     @app.get("/api/workspaces/{wid}/content")
     def workspace_content(wid: int, user: dict = Depends(current_user)):
@@ -1230,14 +1426,17 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             } for r in rows]
 
     # -------------------------------------------------------------- yayımlama
-    @app.post("/api/workspaces/{wid}/publish")
-    def publish(wid: int, file: UploadFile = File(...), user: dict = Depends(current_user)):
+    def require_publish(wid, user):
         with engine.connect() as c:
             if c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid)).first() is None:
                 raise NOT_FOUND("Çalışma alanı")
             role = role_in(c, user["id"], wid)
         if role not in CAN_PUBLISH:
             raise FORBIDDEN("Bu çalışma alanında yayımlama yetkiniz yok (Yönetici, Üye ya da Katkıda bulunan olmalısınız)")
+
+    @app.post("/api/workspaces/{wid}/publish")
+    def publish(wid: int, file: UploadFile = File(...), user: dict = Depends(current_user)):
+        require_publish(wid, user)
         tmp_root = settings.data_dir / "tmp"
         tmp_root.mkdir(exist_ok=True)
         stage = Path(tempfile.mkdtemp(dir=tmp_root))
@@ -1250,69 +1449,167 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     if size > MAX_UPLOAD:
                         raise ApiError(413, "too_large", "Dosya 2 GB sınırını aşıyor")
                     out.write(chunk)
-            try:
-                content = floemfile.read(upload, stage / "data.duckdb")
-                SemanticModel(content.tanim)
-                report_def = Report.model_validate(content.report or {"version": 1, "pages": []})
-                report_def.paginated = content.paginated if content.paginated.reports else None
-            except FloemFileError as e:
-                raise ApiError(400, "file_error", e.message, e.detail) from e
-            except (ModelError, ValueError) as e:
-                raise ApiError(400, "file_error", "Dosyadaki model ya da rapor geçersiz", str(e)) from e
-            if not (stage / "data.duckdb").exists():
-                raise ApiError(400, "file_error", "Dosyada veri yok (data.duckdb)")
-            name = content.tanim.model.ad
-            model_yaml = floemfile.dump_model(content.tanim)
-            definition = json.dumps(report_def.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
-            data_size = (stage / "data.duckdb").stat().st_size
+            return publish_staged(wid, user, stage)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
 
-            with publish_lock, engine.begin() as c:
-                ds = c.execute(select(db.datasets).where(
-                    and_(db.datasets.c.workspace_id == wid, db.datasets.c.name == name))).first()
-                version = (ds.version + 1) if ds else 1
-                if ds:
-                    ds_id = ds.id
-                else:
-                    ds_id = c.execute(db.datasets.insert().values(
-                        workspace_id=wid, name=name, version=1, model_yaml="", snapshot="",
-                        published_by=user["id"])).inserted_primary_key[0]
-                target = settings.data_dir / "datasets" / str(ds_id) / f"v{version}"
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if target.exists():
-                    shutil.rmtree(target)
-                target.mkdir()
-                os.replace(stage / "data.duckdb", target / "data.duckdb")
-                (target / "model.yaml").write_text(model_yaml, encoding="utf-8")
-                c.execute(db.datasets.update().where(db.datasets.c.id == ds_id).values(
-                    version=version, model_yaml=model_yaml, snapshot=str(target / "data.duckdb"),
-                    size_bytes=data_size, published_by=user["id"], published_at=db.now()))
-                rp = c.execute(select(db.reports).where(
-                    and_(db.reports.c.workspace_id == wid, db.reports.c.name == name))).first()
-                if rp:
-                    rid, rversion = rp.id, rp.version + 1
-                    c.execute(db.reports.update().where(db.reports.c.id == rid).values(
-                        dataset_id=ds_id, version=rversion, definition=definition,
-                        published_by=user["id"], published_at=db.now()))
-                else:
-                    rversion = 1
-                    rid = c.execute(db.reports.insert().values(
-                        workspace_id=wid, dataset_id=ds_id, name=name, version=1, definition=definition,
-                        published_by=user["id"])).inserted_primary_key[0]
-            # Eski sürümler: son KEEP_VERSIONS tutulur (açık bağlantı önce kapatılır)
-            engines.drop(ds_id)
-            for old in (settings.data_dir / "datasets" / str(ds_id)).glob("v*"):
-                try:
-                    if int(old.name[1:]) <= version - KEEP_VERSIONS:
-                        shutil.rmtree(old, ignore_errors=True)
-                except ValueError:
-                    pass
-            notify_report(rid, rversion, ds_id, version)
-            return {
+    def publish_staged(wid, user, stage, upload_id=None):
+        upload = stage / "upload.floem"
+        try:
+            content = floemfile.read(upload, stage / "data.duckdb")
+            SemanticModel(content.tanim)
+            report_def = Report.model_validate(content.report or {"version": 1, "pages": []})
+            report_def.paginated = content.paginated if content.paginated.reports else None
+        except FloemFileError as e:
+            raise ApiError(400, "file_error", e.message, e.detail) from e
+        except (ModelError, ValueError) as e:
+            raise ApiError(400, "file_error", "Dosyadaki model ya da rapor geçersiz", str(e)) from e
+        if not (stage / "data.duckdb").exists():
+            raise ApiError(400, "file_error", "Dosyada veri yok (data.duckdb)")
+        name = content.tanim.model.ad
+        model_yaml = floemfile.dump_model(content.tanim)
+        definition = json.dumps(report_def.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
+        data_size = (stage / "data.duckdb").stat().st_size
+
+        with publish_lock, engine.begin() as c:
+            if c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()).first() is None:
+                raise NOT_FOUND("Çalışma alanı")
+            if role_in(c, user["id"], wid) not in CAN_PUBLISH:
+                raise FORBIDDEN("Bu çalışma alanında yayımlama yetkiniz yok")
+            if upload_id:
+                session = lock_upload(c, wid, user, upload_id)
+                if session.result:
+                    return json.loads(session.result)
+            ds = c.execute(select(db.datasets).where(
+                and_(db.datasets.c.workspace_id == wid, db.datasets.c.name == name))).first()
+            version = (ds.version + 1) if ds else 1
+            if ds:
+                ds_id = ds.id
+            else:
+                ds_id = c.execute(db.datasets.insert().values(
+                    workspace_id=wid, name=name, version=1, model_yaml="", snapshot="",
+                    published_by=user["id"])).inserted_primary_key[0]
+            target = settings.data_dir / "datasets" / str(ds_id) / f"v{version}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                shutil.rmtree(target)
+            target.mkdir()
+            os.replace(stage / "data.duckdb", target / "data.duckdb")
+            (target / "model.yaml").write_text(model_yaml, encoding="utf-8")
+            c.execute(db.datasets.update().where(db.datasets.c.id == ds_id).values(
+                version=version, model_yaml=model_yaml, snapshot=str(target / "data.duckdb"),
+                size_bytes=data_size, published_by=user["id"], published_at=db.now()))
+            rp = c.execute(select(db.reports).where(
+                and_(db.reports.c.workspace_id == wid, db.reports.c.name == name))).first()
+            if rp:
+                rid, rversion = rp.id, rp.version + 1
+                c.execute(db.reports.update().where(db.reports.c.id == rid).values(
+                    dataset_id=ds_id, version=rversion, definition=definition,
+                    published_by=user["id"], published_at=db.now()))
+            else:
+                rversion = 1
+                rid = c.execute(db.reports.insert().values(
+                    workspace_id=wid, dataset_id=ds_id, name=name, version=1, definition=definition,
+                    published_by=user["id"])).inserted_primary_key[0]
+            result = {
                 "dataset_id": ds_id, "report_id": rid, "name": name, "version": version, "report_version": rversion,
                 "replaced": ds is not None, "url": f"{settings.public_url}/reports/{rid}",
             }
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
+            if upload_id:
+                c.execute(db.publish_uploads.update().where(db.publish_uploads.c.id == upload_id).values(
+                    result=json.dumps(result, ensure_ascii=False)))
+        # Eski sürümler: son KEEP_VERSIONS tutulur (açık bağlantı önce kapatılır)
+        engines.drop(ds_id)
+        for old in (settings.data_dir / "datasets" / str(ds_id)).glob("v*"):
+            try:
+                if int(old.name[1:]) <= version - KEEP_VERSIONS:
+                    shutil.rmtree(old, ignore_errors=True)
+            except ValueError:
+                pass
+        notify_report(rid, rversion, ds_id, version)
+        return result
+
+    uploads = db.publish_uploads
+
+    def lock_upload(c, wid, user, key):
+        scope = (uploads.c.id == key, uploads.c.workspace_id == wid, uploads.c.user_id == user["id"])
+        # UPDATE seri hale getirir (SQLite dahil). Konum ancak dosya yazıldıktan sonra ilerler.
+        if not c.execute(uploads.update().where(*scope).values(updated_at=db.now())).rowcount:
+            raise NOT_FOUND("Yükleme")
+        return c.execute(select(uploads).where(*scope)).one()
+
+    @app.post("/api/workspaces/{wid}/publish/uploads", status_code=201)
+    def begin_upload(wid: int, body: PublishUploadIn, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        if body.size > MAX_UPLOAD:
+            raise ApiError(413, "too_large", "Dosya 2 GB sınırını aşıyor")
+        key = uuid4().hex
+        with engine.begin() as c:
+            c.execute(uploads.insert().values(id=key, workspace_id=wid, user_id=user["id"], size=body.size))
+        return {"id": key, "chunk_size": CHUNK_SIZE}
+
+    def write_part(wid, user, key, offset, data):
+        with engine.begin() as c:
+            session = lock_upload(c, wid, user, key)
+            if offset < 0 or offset >= session.size or offset % CHUNK_SIZE or offset > session.received or session.result:
+                raise ApiError(409, "upload_offset", "Parça sırası yüklemeyle uyuşmuyor")
+            if len(data) != min(CHUNK_SIZE, session.size - offset):
+                raise ApiError(400, "chunk_size", "Parça uzunluğu dosya boyutuyla uyuşmuyor")
+            path = upload_dir / f"{key}.part"
+            with path.open("r+b" if path.exists() else "x+b") as out:
+                out.seek(offset)
+                if offset < session.received:
+                    if out.read(len(data)) != data:
+                        raise ApiError(409, "upload_conflict", "Bu konumdaki parça farklı içerikle gönderilmiş")
+                else:
+                    out.write(data)
+                    out.truncate()
+                    out.flush()
+                    os.fsync(out.fileno())
+                    c.execute(uploads.update().where(uploads.c.id == key).values(received=offset + len(data)))
+        return {"received": max(session.received, offset + len(data))}
+
+    @app.put("/api/workspaces/{wid}/publish/uploads/{uid}/parts/{offset}")
+    async def upload_part(wid: int, uid: UUID, offset: int, request: Request, user: dict = Depends(current_user)):
+        await run_in_threadpool(require_publish, wid, user)
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > CHUNK_SIZE:
+                raise ApiError(413, "chunk_size", "Yükleme parçası çok büyük")
+            data.extend(chunk)
+        return await run_in_threadpool(write_part, wid, user, uid.hex, offset, data)
+
+    @app.post("/api/workspaces/{wid}/publish/uploads/{uid}/complete")
+    def finish_upload(wid: int, uid: UUID, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        path = upload_dir / f"{uid.hex}.part"
+        with tempfile.TemporaryDirectory(dir=upload_dir.parent) as directory:
+            stage = Path(directory)
+            with engine.begin() as c:
+                session = lock_upload(c, wid, user, uid.hex)
+                if session.result:
+                    return json.loads(session.result)
+                if session.received != session.size:
+                    raise ApiError(409, "upload_incomplete", "Dosyanın tüm parçaları henüz yüklenmedi")
+                try:
+                    os.link(path, stage / "upload.floem")
+                except OSError:
+                    shutil.copyfile(path, stage / "upload.floem")
+            result = publish_staged(wid, user, stage, uid.hex)
+        with suppress(PermissionError):
+            path.unlink(missing_ok=True)
+        return result
+
+    @app.delete("/api/workspaces/{wid}/publish/uploads/{uid}")
+    def abort_upload(wid: int, uid: UUID, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        with engine.begin() as c:
+            session = lock_upload(c, wid, user, uid.hex)
+            if session.result:
+                return {"cancelled": False}
+            c.execute(uploads.delete().where(uploads.c.id == uid.hex))
+        (upload_dir / f"{uid.hex}.part").unlink(missing_ok=True)
+        return {"cancelled": True}
 
     # -------------------------------------------------------------- raporlar
     def load_report(c, rid: int, user: dict):
@@ -1338,7 +1635,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             "rls_roles": rls,
             "workspace": {"id": ws.id, "name": ws.name},
             "dataset": {"id": ds.id, "name": ds.name, "version": ds.version},
-            "definition": json.loads(rp.definition),
+            "definition": _published_definition(rp.definition),
         }
 
     @app.post("/api/reports/{rid}/query")
@@ -1348,34 +1645,170 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return dataset_query(user, rp.dataset_id, role, q, rp.definition)
 
     @app.post("/api/reports/{rid}/paginated/run")
-    def published_paginated(rid: int, body: PaginatedRun, user: dict = Depends(current_user)):
-        with engine.connect() as c:
+    async def published_paginated(rid: int, body: PaginatedRun, user: dict = Depends(current_user)):
+        def resolve(c):
             rp, role = load_report(c, rid, user)
-        return dataset_paginated(rp.dataset_id, rp.definition, role, user, body)
+            return rp.dataset_id, rp.definition, role
+        return await dataset_paginated(resolve, user, body)
 
-    def dataset_paginated(dataset_id, definition, role, user, body):
-        with engine.connect() as c:
-            library = Report.model_validate_json(definition).paginated
-            if not library:
-                raise NOT_FOUND("Sayfalı rapor")
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
-            model, eng, lock = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
-            roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
+    async def dataset_paginated(resolve, user, body):
+        principal = UserInfo(upn=user["email"])
+
+        def context():
+            with publish_lock, engine.connect() as c:
+                dataset_id, definition, role = resolve(c)
+                library = Report.model_validate(_published_definition(definition)).paginated
+                template = library.latest().get(body.report) if library else None
+                if not template:
+                    raise NOT_FOUND("Sayfalı rapor")
+                ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
+                if ds is None:
+                    raise NOT_FOUND("Anlam modeli")
+                cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
+                model = cached.model
+                roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
+                keyed = any(p.key for p in template.params)
+                if body.latest and not keyed:
+                    raise ApiError(400, "paginated", "Son belge için bir anahtar parametre seçin.")
+                tables = document_tables(model, library, template, principal, roles) if keyed else []
+                target = document_path(ds.snapshot, tables) if any(t.sorgu for t in tables) else None
+                return ds, library, cached, roles, tables, target
+
+        def render(expected_path=None):
+            ds, library, cached, roles, _, target = context()
+            if expected_path and target != expected_path:
+                raise ApiError(409, "snapshot_changed", "Belge yenilenirken model değişti. Son belgeyi yeniden açın.")
+            if target:
+                with document_read_lock:
+                    if target.is_file():
+                        local = DuckDBEngine(target, cached.model)
+                        try:
+                            return run_paginated(library, body, SnapshotSource(cached.model, local, principal, roles))
+                        finally:
+                            local.close()
+            with cached.query() as eng:
+                return run_paginated(library, body, SnapshotSource(cached.model, eng, principal, roles))
+
         try:
-            with lock:
-                source = SnapshotSource(model, eng, UserInfo(upn=user["email"]), roles)
-                return run_paginated(library, body, source)
+            target = None
+            latest_from_snapshot = False
+            if body.latest:
+                ds, library, cached, roles, tables, target = await asyncio.to_thread(context)
+                latest_from_snapshot = True
+                if target:
+                    template = library.latest()[body.report]
+                    probe = None if roles else key_probe_sql(template, tables, "tsql", values=body.values)
+                    local_probe = key_probe_sql(template, tables, "duckdb", snapshot=True, values=body.values) if probe else None
+                    latest_from_snapshot = not await fetch_document(ds, cached.model.tanim, tables, target, probe, local_probe)
+            result = await asyncio.to_thread(render, target)
+            if latest_from_snapshot:
+                result["latestFromSnapshot"] = True
+            return result
         except (ValueError, ModelError, CompileError, ArithmeticError) as e:
             raise ApiError(400, "paginated", str(e)) from e
 
+    async def fetch_document(ds, model, tables, target, probe, local_probe):
+        """Return True after confirming live data, or False when there is no connection."""
+        keys = {t.sorgu.kaynak for t in tables if t.sorgu}
+        with engine.connect() as c:
+            rows = c.execute(select(db.dataset_source_bindings.c.source_key, db.gateway_sources)
+                             .join(db.gateway_sources, db.gateway_sources.c.id == db.dataset_source_bindings.c.gateway_source_id)
+                             .where(db.dataset_source_bindings.c.dataset_id == ds.id,
+                                    db.gateway_sources.c.workspace_id == ds.workspace_id,
+                                    db.dataset_source_bindings.c.source_key.in_(keys))).all()
+        sources = {r.source_key: r for r in rows}
+        if any(not matches_binding(model, key, sources.get(key)) for key in keys):
+            return False
+        gateways = {s.gateway_id for s in sources.values()}
+        if len(gateways) != 1:
+            raise ApiError(409, "gateway_unmapped", "Belge kaynaklarını aynı Floemway üzerinde eşleyin.")
+        gid = gateways.pop()
+        with gateway_lock:
+            connected = gateway_sockets.get(gid)
+            if not connected:
+                return False
+            if gid in active_refreshes or gid in document_transfers:
+                raise ApiError(409, "gateway_busy", "Floemway başka bir istek üzerinde çalışıyor. Son belgeyi yeniden deneyin.")
+            socket, send_lock = connected
+            job = DocumentTransfer(socket)
+            document_transfers[gid] = job
+        try:
+            items = []
+            for t in tables:
+                if t.sorgu:
+                    s = sources[t.sorgu.kaynak]
+                    items.append({"name": t.ad, "query": t.sorgu.model_dump(),
+                                  "source": {"server": s.server, "database": s.database,
+                                             "username": s.username, "password_enc": s.password_enc}})
+            if probe and local_probe:
+                import duckdb
+                def expected_rows():
+                    with publish_lock, document_read_lock:
+                        path = target if target.is_file() else Path(ds.snapshot)
+                        with duckdb.connect(str(path)) as con:
+                            return con.execute(local_probe).fetchmany(PROBE_LIMIT + 1)
+                try:
+                    expected = await asyncio.to_thread(expected_rows)
+                except duckdb.Error:
+                    expected = []
+                if 0 < len(expected) <= PROBE_LIMIT:
+                    check = ProbeRows(PROBE_LIMIT)
+                    query = {"veritabani": items[0]["query"].get("veritabani"), "sql": probe}
+                    error = await job.request(check, [{"name": "key_probe", "query": query,
+                                                       "source": items[0]["source"]}], send_lock)
+                    if job.reset_connection:
+                        raise ApiError(502, "gateway_read", error or "Floemway belge kontrolünü tamamlayamadı.")
+                    if not error and probe_equal(check.rows, expected):
+                        return True
+            with tempfile.TemporaryDirectory(dir=settings.data_dir) as temporary:
+                stage = Path(temporary) / "data.duckdb"
+                builder = None
+                def prepare():
+                    with publish_lock:
+                        return SnapshotBuilder(Path(ds.snapshot), stage, model, document_tables=tables)
+                try:
+                    builder = await asyncio.to_thread(prepare)
+                    error = await job.request(builder, items, send_lock)
+                    if error:
+                        raise ApiError(502, "gateway_read", error)
+
+                    def commit():
+                        with publish_lock, document_read_lock, engine.connect() as c:
+                            if c.scalar(select(db.datasets.c.version).where(db.datasets.c.id == ds.id)) != ds.version:
+                                raise ApiError(409, "snapshot_changed", "Belge yenilenirken model sürümü değişti.")
+                            target.parent.mkdir(exist_ok=True)
+                            os.replace(stage, target)
+                    await asyncio.to_thread(commit)
+                    return True
+                finally:
+                    async with job.lock:
+                        job.builder = None
+                        if builder:
+                            await asyncio.to_thread(builder.close)
+        except asyncio.TimeoutError as e:
+            raise ApiError(504, "gateway_timeout", "Son belge okunurken Floemway zaman aşımına uğradı.") from e
+        except DocumentConnectionUnavailable:
+            return False
+        finally:
+            if job.reset_connection:
+                # Eski protokol ikili Arrow parçalarına iş kimliği eklemez.
+                # Yarıda kesilen aktarımın sonraki işe karışmasını engelle.
+                with suppress(Exception):
+                    await socket.close(code=4001)
+            with gateway_lock:
+                document_transfers.pop(gid, None)
+
     def dataset_query(user: dict, dataset_id: int, role: str, q: VisualQuery, definition: str | None = None) -> dict:
         """Görsel sorgusu; İzleyiciye RLS rolleri uygulanır (rapor ve App ortak)."""
-        with engine.connect() as c:
+        with publish_lock, engine.connect() as c:
             ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
-            model, eng, lock = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
+            if ds is None:
+                raise NOT_FOUND("Anlam modeli")
+            cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
+            model = cached.model
             roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
         try:
-            with lock:
+            with cached.query() as eng:
                 config = Report.model_validate(json.loads(definition)) if (q.analytics or q.scenario) and definition else None
                 analytics = config.analytics if config else None
                 scenarios = config.scenarios if config else None
@@ -1629,8 +2062,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
     def admins_left(c, wid: int, without_uid: int) -> int:
-        return len(c.execute(select(db.members.c.user_id).where(and_(
-            db.members.c.workspace_id == wid, db.members.c.role == "admin", db.members.c.user_id != without_uid))).all())
+        admins = c.execute(select(db.members.c.user_id).where(
+            db.members.c.workspace_id == wid, db.members.c.role == "admin",
+        ).order_by(db.members.c.user_id).with_for_update()).scalars().all()
+        return sum(uid != without_uid for uid in admins)
 
     def check_role(role: str) -> None:
         if role not in ROLES:
@@ -1645,7 +2080,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 mem.setdefault(m.user_id, []).append({
                     "workspace_id": m.workspace_id, "workspace": wss.get(m.workspace_id, ""),
                     "role": m.role, "role_label": ROLE_LABEL[m.role]})
-            users = c.execute(select(db.users).order_by(db.users.c.name)).all()
+            users = c.execute(select(db.users).where(db.users.c.deleted_at.is_(None)).order_by(db.users.c.name)).all()
             invs = c.execute(select(db.invitations).order_by(db.invitations.c.created_at.desc())).all()
             now = db.now()
             return {
@@ -1659,6 +2094,53 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 "roles": [{"value": r, "label": ROLE_LABEL[r]} for r in reversed(ROLES)],
                 "mail_mode": mail_mode(),
             }
+
+    @app.post("/api/admin/users", status_code=201)
+    def admin_create_user(body: UserCreateIn, user: dict = Depends(admin_user)):
+        email, name = body.email.strip().lower(), body.name.strip()
+        if not valid_email(email) or email.count("@") != 1 or not name:
+            raise ApiError(400, "invalid", "Geçerli bir e-posta adresi ve ad yazın")
+        password_hash = hash_password(body.password)
+        try:
+            with engine.begin() as c:
+                uid = c.execute(db.users.insert().values(
+                    email=email, name=name, password_hash=password_hash, is_admin=False,
+                )).inserted_primary_key[0]
+                apply_pending_access(c, uid, email)
+        except IntegrityError:
+            with engine.connect() as c:
+                if c.execute(select(db.users.c.id).where(db.users.c.email == email)).first():
+                    raise ApiError(409, "exists", "Bu e-posta adresiyle bir hesap zaten var") from None
+            raise
+        return {"id": uid, "email": email, "name": name, "is_admin": False}
+
+    @app.delete("/api/admin/users/{uid}")
+    def admin_delete_user(uid: int, user: dict = Depends(admin_user)):
+        if uid == user["id"]:
+            raise ApiError(400, "invalid", "Kendi hesabınızı silemezsiniz")
+        with engine.begin() as c:
+            target = c.execute(select(db.users.c.email).where(
+                db.users.c.id == uid, db.users.c.deleted_at.is_(None),
+            ).with_for_update()).first()
+            if target is None:
+                raise NOT_FOUND("Kullanıcı")
+            workspaces = c.execute(select(db.workspaces.c.id, db.workspaces.c.name).join(
+                db.members, db.members.c.workspace_id == db.workspaces.c.id,
+            ).where(db.members.c.user_id == uid, db.members.c.role == "admin")).all()
+            for ws in workspaces:
+                if admins_left(c, ws.id, uid) == 0:
+                    raise ApiError(409, "last_admin", f"{ws.name} çalışma alanının son yöneticisi silinemiyor",
+                                   "Önce bu çalışma alanına başka bir yönetici atayın")
+            for table in (db.members, db.shares, db.app_access, db.role_members):
+                c.execute(table.delete().where(table.c.user_id == uid))
+            c.execute(db.pending_grants.delete().where(db.pending_grants.c.email == target.email))
+            c.execute(db.invitations.delete().where(db.invitations.c.email == target.email))
+            # Kimlik numarası, yayımlama ve işlem geçmişi için korunur.
+            c.execute(db.users.update().where(db.users.c.id == uid).values(
+                deleted_at=db.now(), email=f"deleted-{uid}-{secrets.token_hex(16)}",
+                name="Silinmiş kullanıcı", password_hash="!", is_admin=False,
+            ))
+        return {"ok": True}
 
     @app.post("/api/admin/users/grant")
     def admin_grant(body: GrantIn, user: dict = Depends(admin_user)):
@@ -1743,7 +2225,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if uid == user["id"] and not body.is_admin:
             raise ApiError(400, "invalid", "Kendi sistem yöneticisi yetkinizi kaldıramazsınız")
         with engine.begin() as c:
-            if c.execute(db.users.update().where(db.users.c.id == uid).values(is_admin=body.is_admin)).rowcount == 0:
+            if c.execute(db.users.update().where(db.users.c.id == uid, db.users.c.deleted_at.is_(None)).values(is_admin=body.is_admin)).rowcount == 0:
                 raise NOT_FOUND("Kullanıcı")
         return {"ok": True}
 
@@ -1786,6 +2268,25 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 "grants": grant_texts(c, inv.email), "expires_at": iso(inv.expires_at),
             }
 
+    def apply_pending_access(c, uid: int, email: str) -> None:
+        for g in c.execute(select(db.pending_grants).where(db.pending_grants.c.email == email)).all():
+            if g.workspace_id:
+                if role_in(c, uid, g.workspace_id) is None:
+                    c.execute(db.members.insert().values(workspace_id=g.workspace_id, user_id=uid,
+                                                         role=g.role or "viewer"))
+            elif g.report_id:
+                rp = c.execute(select(db.reports).where(db.reports.c.id == g.report_id)).first()
+                if rp and report_access(c, uid, rp) is None:
+                    c.execute(db.shares.insert().values(report_id=rp.id, user_id=uid,
+                                                        shared_by=g.granted_by or uid))
+            elif g.app_id:
+                a = c.execute(select(db.apps).where(db.apps.c.id == g.app_id)).first()
+                if a and app_role(c, uid, a) is None:
+                    c.execute(db.app_access.insert().values(app_id=a.id, user_id=uid,
+                                                            granted_by=g.granted_by or uid))
+        c.execute(db.pending_grants.delete().where(db.pending_grants.c.email == email))
+        c.execute(db.invitations.delete().where(db.invitations.c.email == email))
+
     @app.post("/api/invitations/{token}/accept")
     def accept_invitation(token: str, body: AcceptIn):
         with engine.begin() as c:
@@ -1795,23 +2296,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             uid = c.execute(db.users.insert().values(
                 email=inv.email, name=body.name.strip(), password_hash=hash_password(body.password), is_admin=False,
             )).inserted_primary_key[0]
-            for g in c.execute(select(db.pending_grants).where(db.pending_grants.c.email == inv.email)).all():
-                if g.workspace_id:
-                    if role_in(c, uid, g.workspace_id) is None:
-                        c.execute(db.members.insert().values(workspace_id=g.workspace_id, user_id=uid,
-                                                             role=g.role or "viewer"))
-                elif g.report_id:
-                    rp = c.execute(select(db.reports).where(db.reports.c.id == g.report_id)).first()
-                    if rp and report_access(c, uid, rp) is None:
-                        c.execute(db.shares.insert().values(report_id=rp.id, user_id=uid,
-                                                            shared_by=g.granted_by or uid))
-                elif g.app_id:
-                    a = c.execute(select(db.apps).where(db.apps.c.id == g.app_id)).first()
-                    if a and app_role(c, uid, a) is None:
-                        c.execute(db.app_access.insert().values(app_id=a.id, user_id=uid,
-                                                                granted_by=g.granted_by or uid))
-            c.execute(db.pending_grants.delete().where(db.pending_grants.c.email == inv.email))
-            c.execute(db.invitations.delete().where(db.invitations.c.id == inv.id))
+            apply_pending_access(c, uid, inv.email)
         return {
             "token": issue_token(uid, settings.secret),
             "user": {"id": uid, "email": inv.email, "name": body.name.strip(), "is_admin": False},
@@ -1884,6 +2369,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         uid = hub.redeem(ticket)
         if uid is None:
             raise ApiError(401, "unauthorized", "Bildirim bileti geçersiz ya da süresi dolmuş")
+        with engine.connect() as c:
+            active = c.execute(select(db.users.c.id).where(
+                db.users.c.id == uid, db.users.c.deleted_at.is_(None),
+            )).first()
+        if active is None:
+            raise ApiError(401, "unauthorized", "Kullanıcı bulunamadı")
         sub = hub.subscribe(uid)
 
         async def stream():
@@ -2003,7 +2494,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         name = " ".join(body.name.split())
         if not name:
             raise ApiError(400, "invalid", "Uygulama adı boş olamaz")
-        with engine.begin() as c:
+        with publish_lock, engine.begin() as c:
             manage_workspace(c, wid, user)
             ids = [it.report_id for it in body.items]
             if len(set(ids)) != len(ids):
@@ -2016,26 +2507,33 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             a = c.execute(select(db.apps).where(db.apps.c.workspace_id == wid)).first()
             values = dict(name=name, description=(body.description or "").strip() or None, color=body.color,
                           published_by=user["id"], published_at=db.now())
+            existing = {}
             if a is None:
                 aid = c.execute(db.apps.insert().values(workspace_id=wid, version=1, **values)).inserted_primary_key[0]
             else:
                 aid = a.id
                 c.execute(db.apps.update().where(db.apps.c.id == aid).values(version=a.version + 1, **values))
-                c.execute(db.app_items.delete().where(db.app_items.c.app_id == aid))
+                existing = dict(c.execute(select(db.app_items.c.report_id, db.app_items.c.id)
+                                          .where(db.app_items.c.app_id == aid)).all())
             for pos, it in enumerate(body.items):
                 rp = reports[it.report_id]
-                c.execute(db.app_items.insert().values(
-                    app_id=aid, position=pos, section=(it.section or "").strip() or None,
-                    title=(it.title or "").strip() or rp.name, report_id=rp.id, report_version=rp.version,
-                    definition=rp.definition,
-                ))
+                snapshot = dict(position=pos, section=(it.section or "").strip() or None,
+                                title=(it.title or "").strip() or rp.name, report_version=rp.version,
+                                definition=rp.definition)
+                iid = existing.pop(rp.id, None)
+                if iid is None:
+                    c.execute(db.app_items.insert().values(app_id=aid, report_id=rp.id, **snapshot))
+                else:
+                    c.execute(db.app_items.update().where(db.app_items.c.id == iid).values(**snapshot))
+            if existing:
+                c.execute(db.app_items.delete().where(db.app_items.c.id.in_(existing.values())))
             view = app_admin_view(c, wid)
         notify_app(aid, view["app"]["version"])
         return view
 
     @app.delete("/api/workspaces/{wid}/app")
     def unpublish_app(wid: int, user: dict = Depends(current_user)):
-        with engine.begin() as c:
+        with publish_lock, engine.begin() as c:
             manage_workspace(c, wid, user)
             a = c.execute(select(db.apps).where(db.apps.c.workspace_id == wid)).first()
             audience: set[int] = set()
@@ -2101,8 +2599,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def revoke_app_access(aid: int, uid: int, user: dict = Depends(current_user)):
         with engine.begin() as c:
             a = managed_app(c, aid, user)
-            c.execute(db.app_access.delete().where(and_(db.app_access.c.app_id == aid, db.app_access.c.user_id == uid)))
-            return app_admin_view(c, a.workspace_id)
+            removed = c.execute(db.app_access.delete().where(and_(
+                db.app_access.c.app_id == aid, db.app_access.c.user_id == uid))).rowcount
+            lost_access = removed and not app_role(c, uid, a)
+            view = app_admin_view(c, a.workspace_id)
+        if lost_access:
+            hub.emit({"type": "app", "app_id": aid, "removed": True}, lambda subscriber: subscriber == uid)
+        return view
 
     @app.delete("/api/apps/{aid}/pending/{gid}")
     def cancel_app_pending(aid: int, gid: int, user: dict = Depends(current_user)):
@@ -2153,7 +2656,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return {
             "id": it.id, "title": it.title, "report_version": it.report_version, "rls_roles": rls,
             "dataset": {"id": ds.id, "name": ds.name, "version": ds.version},
-            "definition": json.loads(it.definition),
+            "definition": _published_definition(it.definition),
         }
 
     @app.post("/api/apps/{aid}/items/{iid}/query")
@@ -2163,10 +2666,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return dataset_query(user, dsid, role, q, item.definition)
 
     @app.post("/api/apps/{aid}/items/{iid}/paginated/run")
-    def app_item_paginated(aid: int, iid: int, body: PaginatedRun, user: dict = Depends(current_user)):
-        with engine.connect() as c:
+    async def app_item_paginated(aid: int, iid: int, body: PaginatedRun, user: dict = Depends(current_user)):
+        def resolve(c):
             _, role, item, dsid = load_item(c, aid, iid, user)
-        return dataset_paginated(dsid, item.definition, role, user, body)
+            return dsid, item.definition, role
+        return await dataset_paginated(resolve, user, body)
 
     # -------------------------------------------------------------- satır düzeyi güvenlik (RLS)
     def security_dataset(c, dsid: int, user: dict):

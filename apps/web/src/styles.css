@@ -38,13 +38,14 @@ h2 { font-size: 16px; font-weight: 600; margin: 28px 0 10px; }
 .login { min-height: 100%; display: grid; place-items: center; padding: 16px; background: linear-gradient(160deg, #e8f0fe, var(--bg)); }
 .login-card { width: min(380px, 100%); background: var(--surface); border-radius: 10px; box-shadow: 0 10px 40px #0002; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
 .login-card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-.brand-lg { font-weight: 700; color: var(--accent); }
-.dev-users { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 13px; }
+.brand-lg { background: #0c1728; border-radius: 6px; padding: 8px 12px; }
+.brand-lg img { display: block; width: 100%; height: auto; }
 
 /* kabuk */
 .shell { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 44px 1fr; height: 100%; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: #252423; color: #fff; }
-.topbar .brand { color: #fff; font-weight: 700; }
+.topbar .brand { display: flex; align-items: center; }
+.topbar .brand img { display: block; width: auto; height: 34px; }
 .topbar .who { font-size: 12px; opacity: 0.8; }
 .sidenav { background: var(--surface); border-right: 1px solid var(--border); padding: 8px 0; display: flex; flex-direction: column; overflow: auto; }
 .sidenav a { padding: 8px 16px; color: var(--text); border-left: 3px solid transparent; }

@@ -57,7 +57,7 @@ export async function testRuntime({ call, evaluate, waitFor, input }) {
   await evaluate('window.runtimeAmount(200)');
   await waitFor(`${el('counter')}?.querySelector('.v-ticker-value')?.textContent==='200'`);
   assert.equal(await evaluate(`getComputedStyle(${el('pulse')}).animationName`), 'none');
-  await call('Emulation.setEmulatedMedia', { features: [] });
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await evaluate('window.runtimeAmount(120)');
   await waitFor(`${el('counter')}?.querySelector('.v-ticker')?.getAttribute('aria-label')?.includes('120')`);
   assert.notEqual(await evaluate(`${el('counter')}?.querySelector('.v-ticker-value')?.textContent`), '120', 'Sayaç yeni değere ara değerlerle ilerlemeli');
@@ -72,6 +72,7 @@ export async function testRuntime({ call, evaluate, waitFor, input }) {
   await waitFor(`${el('counter')}?.querySelector('.v-ticker-value')?.textContent==='250'`);
   assert.equal(await evaluate(`getComputedStyle(${el('pulse')}).animationName`), 'none');
 
+  await call('Emulation.setEmulatedMedia', { features: [] });
   await input('.v-repeater input[type=search]', '12049');
   await waitFor(`${page}?.includes('1–1 / 1 grup')`);
   await waitFor(`document.querySelector('[data-template-id=name]')?.textContent.includes('12049')`);

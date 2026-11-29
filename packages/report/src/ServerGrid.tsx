@@ -1,3 +1,4 @@
+import { GridIcon } from "./GridIcon";
 import type { GridColumnFilter, Visual, VisualQuery, VisualResult, VisualState } from "@floem/client";
 import { FloemApiError } from "@floem/client";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -84,7 +85,7 @@ export function ServerTable({ v, query, revision, run, state, onState, onSelect,
   v: Visual; query: VisualQuery; revision: string; run: QueryFn; state: VisualState; onState?: (s: VisualState) => void;
   onSelect: (value: TableValue) => void; onSelectRow?: (row: TableValue[]) => void; onRowAction?: (value: TableValue) => void; selected?: unknown; selectedKey?: string;
 }) {
-  const data = useServerPage(query, revision, run, v.format.gridSearch !== false, v.format.gridFilters !== false, gridPageSize(v.format.gridPageSize));
+  const data = useServerPage(query, revision, run, v.format.gridSearch === true, v.format.gridFilters === true, gridPageSize(v.format.gridPageSize));
   const feedback = useRuntimeFeedback(data.error ? "error" : data.loading ? "loading" : !data.result?.rows.length ? "empty" : "ready", data.error, data.reset);
   const download = useGridExport(run, { ...data.query, page: { ...data.query.page!, snapshot: data.result?.page?.snapshot } }, data.scope, v.title ?? "Tablo");
   return <div className="v-server-grid" aria-busy={data.loading}>
@@ -96,7 +97,7 @@ export function ServerTable({ v, query, revision, run, state, onState, onSelect,
         sort={state.sort} onSort={onState ? (sort) => onState({ ...state, sort }) : undefined}
         remote={{ onSearch: data.setSearch, onFilters: data.setFilters, exportAll: download.load }} />
       {data.result.page && <PageNavigation page={data.result.page} next={data.next} loading={data.loading || !!data.error} />}
-      {v.format.showTotals !== false && data.result.total && <div className="v-note">{totalPolicy}</div>}
+      {v.format.showTotals === true && data.result.total && <div className="v-note">{totalPolicy}</div>}
     </>}
     {download.feedback}
   </div>;
@@ -117,7 +118,7 @@ export function ServerTree({ v, extra, revision, run, state, onState, onSelectRo
   };
   return <div className="v-server-tree">
     <p className="v-note">Dallar açıldıkça yüklenir. Her dalın araması, sayfası ve indirmesi o düzeyin gruplarını kapsar; alt düzeyleri kapsamaz.</p>
-    <button type="button" disabled={!expanded.length} onClick={() => { setNotice(""); if (onState) onState({ ...state, expanded: [] }); else setLocalExpanded([]); }}>Dalları kapat</button>
+    <button type="button" disabled={!expanded.length} aria-label="Dalları kapat" title="Dalları kapat" onClick={() => { setNotice(""); if (onState) onState({ ...state, expanded: [] }); else setLocalExpanded([]); }}><GridIcon name="collapseAll" /></button>
     {notice && <p role="status">{notice}</p>}
     <TreeBranch key={JSON.stringify([v.group, v.values, v.filters, extra, revision])} {...{ v, extra, revision, run, expanded, toggle, onSelectRow, onSelect, onRowAction }} path={[]} />
   </div>;
@@ -130,8 +131,8 @@ function TreeBranch({ v, extra, revision, run, expanded, toggle, path, onSelectR
 }) {
   const level = path.length + 1, leaf = level === v.group.length;
   const query: VisualQuery = { group: v.group.slice(0, level), values: v.values, filters: [...v.filters, ...extra,
-    ...path.map((value, i) => ({ ...v.group[i], op: "eq" as const, values: [value] }))], totals: v.format.showTotals !== false };
-  const data = useServerPage(query, revision, run, v.format.gridSearch !== false, false, gridPageSize(v.format.gridPageSize), snapshot);
+    ...path.map((value, i) => ({ ...v.group[i], op: "eq" as const, values: [value] }))], totals: v.format.showTotals === true };
+  const data = useServerPage(query, revision, run, v.format.gridSearch === true, false, gridPageSize(v.format.gridPageSize), snapshot);
   const feedback = useRuntimeFeedback(data.error ? "error" : data.loading ? "loading" : !data.result?.rows.length ? "empty" : "ready", data.error, data.reset, !path.length);
   const download = useGridExport(run, { ...data.query, page: { ...data.query.page!, snapshot: data.result?.page?.snapshot } }, data.scope, `${v.title ?? "Ağaç tablo"} · Düzey ${level}`);
   const [error, setError] = useState("");
@@ -152,9 +153,9 @@ function TreeBranch({ v, extra, revision, run, expanded, toggle, path, onSelectR
     {feedback}
     <div className="v-server-pages" onPointerDown={(e) => e.stopPropagation()}>
       <strong>{v.group[level - 1]?.column}</strong>
-      <button type="button" disabled={data.loading} onClick={data.reset}>Düzeyi yenile</button>
-      {v.format.gridSearch !== false && <input type="search" aria-label={`Düzey ${level} gruplarında ara`} placeholder="Bu dalın gruplarında ara" value={data.search} onChange={(e) => data.setSearch(e.target.value)} />}
-      {kinds.length > 0 && <details><summary>İndir</summary>{kinds.map((kind) => <Fragment key={kind}>
+      <button type="button" disabled={data.loading} onClick={data.reset} aria-label="Düzeyi yenile" title="Düzeyi yenile"><GridIcon name="refresh" /></button>
+      {v.format.gridSearch === true && <input type="search" aria-label={`Düzey ${level} gruplarında ara`} placeholder="Bu dalın gruplarında ara" value={data.search} onChange={(e) => data.setSearch(e.target.value)} />}
+      {kinds.length > 0 && <details><summary aria-label="İndir" title="İndir"><GridIcon name="download" /></summary>{kinds.map((kind) => <Fragment key={kind}>
         <button type="button" disabled={busy || data.loading || !!data.error || !result} onClick={() => void exportRows(kind, false)}>Bu sayfa · {kind.toUpperCase()}</button>
         <button type="button" disabled={busy || data.loading || !!data.error || !result} onClick={() => void exportRows(kind, true)}>Bu düzeyin tüm grupları · {kind.toUpperCase()}</button>
       </Fragment>)}</details>}
@@ -179,7 +180,7 @@ function TreeBranch({ v, extra, revision, run, expanded, toggle, path, onSelectR
     </table>
       {!result.rows.length && !data.loading && <div role="status">Bu dalda eşleşen grup yok.</div>}
       {result.page && <PageNavigation page={result.page} next={data.next} loading={data.loading || !!data.error} />}
-      {result.total && v.format.showTotals !== false && <div className="v-note">{totalPolicy}<br />{result.total.map((value, i) => `${cols[level + i]?.name}: ${formatValue(value, cols[level + i]?.type, cols[level + i]?.format)}`).join(" · ")}</div>}
+      {result.total && v.format.showTotals === true && <div className="v-note">{totalPolicy}<br />{result.total.map((value, i) => `${cols[level + i]?.name}: ${formatValue(value, cols[level + i]?.type, cols[level + i]?.format)}`).join(" · ")}</div>}
     </>}{download.feedback}
   </section>;
 }

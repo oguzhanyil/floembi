@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 from nacl.public import PublicKey, SealedBox
 
 from ..document import DocumentError
+from ..publication import CHUNK_SIZE, MAX_UPLOAD, SINGLE_REQUEST_LIMIT
 
 TIMEOUT = 30
 UPLOAD_TIMEOUT = 600
@@ -109,18 +110,81 @@ class PublishClient:
         self._require()
         return self._call("GET", "/api/me")["workspaces"]
 
+    def create_workspace(self, name: str) -> dict:
+        self._require()
+        return self._call("POST", "/api/workspaces", {"name": name})
+
     def gateways(self, workspace_id: int) -> list[dict]:
         self._require()
         return self._call("GET", f"/api/workspaces/{int(workspace_id)}/gateways")
+
+    def gateway_settings_request(self, method: str, path: str, body: dict | None = None):
+        self._require()
+        try:
+            return self._call(method, path, body)
+        except DocumentError as e:
+            if method == "PUT" and e.code in ("http_404", "http_405"):
+                raise DocumentError("Bu ayarı düzenlemek için yayın sunucusunu güncelleyin",
+                                    code="server_update_required") from e
+            raise
 
     def _require(self) -> None:
         if not self.token:
             raise DocumentError("Yayımlamak için floembi.app'te oturum açın", code="publish_unauthorized")
 
     # ------------------------------------------------------------------ yükleme
+    def _upload_parts(self, endpoint: str, path: Path, size: int) -> dict:
+        try:
+            session = self._call("POST", endpoint + "/uploads", {"size": size})
+        except DocumentError as e:
+            if e.code in ("http_404", "http_405", "not_found"):
+                raise DocumentError("Büyük raporlar için yayın sunucusunu güncelleyin",
+                                    code="chunk_upload_unsupported") from e
+            raise
+        key = uuid.UUID(session["id"]).hex
+        chunk_size = session["chunk_size"]
+        if not isinstance(chunk_size, int) or not 0 < chunk_size <= CHUNK_SIZE:
+            raise DocumentError("Sunucunun bildirdiği parça boyutu geçersiz", code="publish_invalid")
+        url = f"{endpoint}/uploads/{key}"
+
+        def retry(method: str, suffix: str, **kwargs):
+            for attempt in range(3):
+                try:
+                    return self._call(method, url + suffix, timeout=UPLOAD_TIMEOUT, **kwargs)
+                except DocumentError as e:
+                    if attempt == 2 or e.code not in ("publish_unreachable", "http_502", "http_503", "http_504", "http_524"):
+                        raise
+                    time.sleep(2 ** attempt)
+
+        try:
+            offset = 0
+            with path.open("rb") as source:
+                while offset < size:
+                    length = min(chunk_size, size - offset)
+                    data = source.read(length)
+                    if len(data) != length:
+                        raise DocumentError("Dosya yükleme sırasında değişti", code="file_changed")
+                    reply = retry("PUT", f"/parts/{offset}", data=data, headers={"Content-Type": "application/octet-stream"})
+                    offset += length
+                    if reply.get("received") != offset:
+                        raise DocumentError("Sunucu yüklenen parçayı doğrulamadı", code="upload_offset")
+                if source.read(1):
+                    raise DocumentError("Dosya yükleme sırasında değişti", code="file_changed")
+        except (DocumentError, OSError):
+            try:
+                self._call("DELETE", url)
+            except DocumentError:
+                pass  # Sunucu süresi dolan aktarımları temizler.
+            raise
+        return retry("POST", "/complete")
+
     def publish(self, workspace_id: int, file_path: str, gateway_id: int | None = None,
                 sources: list[dict] | None = None) -> dict:
         self._require()
+        path = Path(file_path)
+        file_size = path.stat().st_size
+        if file_size > MAX_UPLOAD:
+            raise DocumentError("Dosya 2 GB sınırını aşıyor", code="publish_too_large")
         sources = sources or []
         try:
             registered = [g for g in self.gateways(workspace_id) if g["registered"] and g.get("public_key")]
@@ -144,7 +208,6 @@ class PublishClient:
                     continue
                 encrypted.append({k: source[k] for k in ("source_key", "server", "database", "username")} |
                                  {"password_enc": box.encrypt(source["password"].encode("utf-8")).hex()})
-        path = Path(file_path)
         boundary = "floem" + uuid.uuid4().hex
         head = (
             f"--{boundary}\r\n"
@@ -152,13 +215,7 @@ class PublishClient:
             "Content-Type: application/octet-stream\r\n\r\n"
         ).encode("utf-8")
         tail = f"\r\n--{boundary}--\r\n".encode("ascii")
-        size = len(head) + os.path.getsize(path) + len(tail)
-        if urlparse(self.server_url).hostname == "bi.floemdata.com" and size > 100_000_000:
-            raise DocumentError(
-                "Rapor dosyası bu pilotun 100 MB yükleme sınırını aşıyor",
-                "Daha büyük raporlar için parçalı yükleme desteği gerekir.",
-                code="publish_too_large",
-            )
+        size = len(head) + file_size + len(tail)
 
         def body() -> Iterator[bytes]:
             yield head
@@ -167,11 +224,19 @@ class PublishClient:
                     yield chunk
             yield tail
 
-        res = self._call(
-            "POST", f"/api/workspaces/{int(workspace_id)}/publish", data=body(),
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Content-Length": str(size)},
-            timeout=UPLOAD_TIMEOUT,
-        )
+        endpoint = f"/api/workspaces/{int(workspace_id)}/publish"
+        res = None
+        if size > SINGLE_REQUEST_LIMIT:
+            try:
+                res = self._upload_parts(endpoint, path, file_size)
+            except DocumentError as e:
+                if e.code != "chunk_upload_unsupported" or urlparse(self.server_url).hostname == "bi.floemdata.com":
+                    raise
+                # Tek istekte büyük dosya kabul eden önceki özel sunucularla uyumluluk.
+        if res is None:
+            res = self._call("POST", endpoint, data=body(),
+                             headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Content-Length": str(size)},
+                             timeout=UPLOAD_TIMEOUT)
         # Bağlantı, Desktop'un konuştuğu sunucu adresiyle kurulur (sunucunun kendi adres ayarından bağımsız)
         res["url"] = f"{self.server_url}/reports/{res['report_id']}"
         total = len(sources)

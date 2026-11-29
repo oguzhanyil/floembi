@@ -7,6 +7,7 @@ bütün tablolar ve Floem Query adımları bitmeden değiştirilmez.
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
@@ -28,22 +29,33 @@ def _physical(t: Tablo, raw: bool = False) -> str:
 
 
 class SnapshotBuilder:
-    def __init__(self, source: Path, destination: Path, model: ModelTanimi):
+    def __init__(self, source: Path, destination: Path, model: ModelTanimi, *, document_tables=None):
         destination.parent.mkdir(parents=True, exist_ok=True)
         # Windows'ta açık DuckDB dosyası fiziksel olarak kopyalanamaz. Mantıksal kopya,
         # rapor sorguları eski veritabanını açık tutarken de çalışır.
         original = duckdb.connect(str(source))
         try:
             catalog = original.execute("SELECT current_database()").fetchone()[0]
-            original.execute("ATTACH ? AS __refresh_stage", [str(destination)])
-            original.execute(f"COPY FROM DATABASE {qident(catalog)} TO __refresh_stage")
-            original.execute("DETACH __refresh_stage")
+            stage = "__refresh_" + uuid4().hex
+            original.execute(f"ATTACH ? AS {stage}", [str(destination)])
+            try:
+                if document_tables is None:
+                    original.execute(f"COPY FROM DATABASE {qident(catalog)} TO {stage}")
+                else:
+                    for table in document_tables:
+                        original.execute(f"CREATE SCHEMA IF NOT EXISTS {stage}.{qident(table.kaynak.katman)}")
+                        if not table.sorgu:
+                            physical = _physical(table)
+                            original.execute(f"CREATE TABLE {stage}.{physical} AS "
+                                             f"SELECT * FROM {qident(catalog)}.{physical}")
+            finally:
+                original.execute(f"DETACH {stage}")
         finally:
             original.close()
         self.path = destination
         self.model = model
         self.con = duckdb.connect(str(destination))
-        self.tables = {t.ad: t for t in model.tablolar if t.sorgu}
+        self.tables = {t.ad: t for t in (model.tablolar if document_tables is None else document_tables) if t.sorgu}
         self.current: Tablo | None = None
         self.received: set[str] = set()
         self.batches = 0

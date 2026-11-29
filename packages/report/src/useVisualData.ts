@@ -45,7 +45,8 @@ export function buildQuery(v: Visual, extra: FilterRef[]): VisualQuery | null {
   const axis = currentAxis(v);
   if (v.type === "combo") {
     const values = [...v.values, ...(v.target ?? [])];
-    return axis && values.length ? { group:[axis], values, filters, limit:CHART_CATEGORY_LIMIT } : null;
+    return axis && values.length ? { group:[axis], values, filters, limit:CHART_CATEGORY_LIMIT,
+      ...(v.format.categoryOrder === "value" ? { order_by: [{ index: 1, desc: true }] } : {}) } : null;
   }
   if (def.category) {
     if (!axis || !v.values.length) return null;
@@ -54,11 +55,12 @@ export function buildQuery(v: Visual, extra: FilterRef[]): VisualQuery | null {
       // Eksen × gösterge: tek değer, istemcide seriye çevrilir
       return { group: [axis, legend[0]], values: v.values.slice(0, 1), filters, limit: 5000 };
     }
-    const byValue = !def.category.line;          // çubuklar değere göre, çizgiler eksen sırasıyla
+    const byValue = !def.category.line && v.format.categoryOrder !== "axis";
+    const top = Number.isInteger(v.format.categoryLimit) ? Math.max(1, Math.min(CHART_CATEGORY_LIMIT, v.format.categoryLimit!)) : CHART_CATEGORY_LIMIT;
     return {
       group: [axis], values: v.values, filters,
       order_by: byValue ? [{ index: 1, desc: true }] : [],
-      limit: byValue ? CHART_CATEGORY_LIMIT : 2000,
+      limit: byValue ? top : 2000,
     };
   }
   switch (v.type) {
@@ -67,8 +69,8 @@ export function buildQuery(v: Visual, extra: FilterRef[]): VisualQuery | null {
       return { group: v.group, values: v.values.slice(0, 4), filters, limit: 100 };
     case "table": {
       if (!v.group.length && !v.values.length) return null;
-      const sort = v.state?.sort;
-      return { group: v.group, values: v.values, filters, totals: v.format.showTotals !== false, limit: 10000, order_by: sort ? [sort] : [] };
+      const sort = v.format.gridSorting === false ? undefined : v.state?.sort;
+      return { group: v.group, values: v.values, filters, totals: v.format.showTotals === true, limit: 10000, order_by: sort ? [sort] : [] };
     }
     case "funnel":
     case "pie":

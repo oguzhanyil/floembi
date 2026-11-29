@@ -22,6 +22,7 @@ from ..dax.rename import rename_measure as dax_rename_measure
 from ..dax.rename import rename_table as dax_rename_table
 from ..importer.loader import qident
 from ..importer.types import DUCKDB_TYPE, tip_family
+from ..paginated.schema import Library
 from ..model.schema import (
     Hiyerarsi, Iliski, ModelTanimi, Olcu, Rol, Sutun, Tablo, TabloIzni, TabloKaynak, TarihTablosu, parse_column_ref,
 )
@@ -67,6 +68,7 @@ class OpContext:
     report: dict = field(default_factory=dict)             # rapordaki alan referansları da güncellenir
     measure_checks: list[str] = field(default_factory=list)  # derlenebilirliği denetlenecek ölçüler
     role_checks: list[str] = field(default_factory=list)     # filtreleri derlenecek roller
+    paginated: Library | None = None
 
     def table(self, name: str) -> Tablo:
         for t in self.tanim.tablolar:
@@ -151,6 +153,14 @@ class RenameTable(_Op):
         if old in tables:
             tables[new] = tables.pop(old)
         rename_table_refs(ctx.report, old, new)
+        if ctx.paginated:
+            ctx.paginated.rename_table(old, new)
+        for table in ctx.tanim.tablolar:
+            for step in table.sorgu.adimlar if table.sorgu else ():
+                if step.get("tur") == "sorgu_birlestir" and step["tablo"].lower() == old.lower():
+                    step["tablo"] = new
+                elif step.get("tur") == "sorgu_ekle":
+                    step["tablolar"] = [new if n.lower() == old.lower() else n for n in step["tablolar"]]
 
 
 class UpdateTable(_Op):
@@ -235,6 +245,8 @@ class RenameColumn(_Op):
         for obj, attr, home in ctx.all_dax():
             setattr(obj, attr, dax_rename_column(getattr(obj, attr), t.ad, old, new, home))
         rename_column_refs(ctx.report, t.ad, old, new)
+        if ctx.paginated:
+            ctx.paginated.rename_column(t.ad, old, new)
 
 
 class UpdateColumn(_Op):

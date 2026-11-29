@@ -99,6 +99,9 @@ def shapes(items):
                 min(h, o["border"]) if w >= h else h,
                 color,
             )
+        elif kind == "image":
+            if o["imageData"]:
+                yield ("image", x, y, w, h, o["imageData"])
         elif kind == "barcode":
             if not o["text"]:
                 continue
@@ -137,7 +140,10 @@ def svg(w, h, drawing):
         "svg", xmlns="http://www.w3.org/2000/svg", width=str(w), height=str(h), viewBox=f"0 0 {w} {h}"
     )
     for kind, x, y, a, b, color, *style in drawing:
-        if kind == "rect":
+        if kind == "image":
+            ET.SubElement(root, "image", {"xmlns:xlink": "http://www.w3.org/1999/xlink", "xlink:href": color,
+                "x": str(x), "y": str(y), "width": str(a), "height": str(b), "preserveAspectRatio": "xMidYMid meet"})
+        elif kind == "rect":
             ET.SubElement(
                 root, "rect", x=f"{x:.4f}", y=f"{y:.4f}", width=f"{a:.4f}", height=f"{b:.4f}", fill=color
             )

@@ -11,6 +11,8 @@ import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
 import { testMatrix } from "./matrix-smoke.mjs";
+import { testPagedLatest } from "./paged-latest-smoke.mjs";
+import { testVisualConsistency } from "./visual-consistency-smoke.mjs";
 import { testThemes } from "./theme-smoke.mjs";
 import { testImportAudit } from "./import-audit-smoke.mjs";
 import { testLayouts } from "./layout-smoke.mjs";
@@ -80,7 +82,11 @@ try {
   };
   await call('Runtime.enable');
   await call("Page.navigate", { url: `http://127.0.0.1:${server.address().port}` });
-  if (process.env.FLOEM_UI_SCENARIO_ONLY) {
+  if (process.env.FLOEM_UI_VISUAL_CONSISTENCY_ONLY) {
+    await testVisualConsistency({ call, evaluate, waitFor });
+  } else if (process.env.FLOEM_UI_PAGED_LATEST_ONLY) {
+    await testPagedLatest({ evaluate, waitFor });
+  } else if (process.env.FLOEM_UI_SCENARIO_ONLY) {
     await waitFor('window.setTestMode');
     await testScenario({ call, evaluate, waitFor });
   } else if (process.env.FLOEM_UI_ANALYTICS_ONLY) {
@@ -114,6 +120,7 @@ try {
   await waitFor('document.querySelector("[data-fixture=broken] .v-error") && document.querySelector("[data-fixture=zero] .v-card-value")');
   assert.equal(await evaluate('document.querySelector("[data-fixture=zero] .v-card-value").textContent'), "0");
   assert.match(await evaluate('document.querySelector("[data-fixture=null]").textContent'), /veri yok/);
+  for (const type of ["gauge", "progress"]) await waitFor(`document.querySelector('[data-fixture="null-${type}"] .v-no-data')`);
   assert.equal(await evaluate('getComputedStyle(document.querySelector("[data-fixture=heading] .v-text")).overflowY'), "hidden");
   assert(await evaluate('(()=>{const e=document.querySelector("[data-fixture=heading] .v-text");return e.scrollHeight<=e.clientHeight})()'));
   assert(await evaluate('document.querySelector("[data-fixture=grow] .visual").getBoundingClientRect().height > 50'));
@@ -123,6 +130,9 @@ try {
   await evaluate('document.querySelector("dialog[open]").close(); window.repairVisual(); document.querySelector("[data-fixture=broken] .v-error button").click(); document.querySelector("[data-fixture=rejected] .v-error button").click()');
   await waitFor('document.querySelector("[data-fixture=broken] .v-card-value")?.textContent === "42" && document.querySelector("[data-fixture=rejected] .v-card-value")?.textContent === "42"');
   await evaluate('window.setTestMode("grid")');
+  await waitFor('document.querySelector(".grid-fixture .ag-cell")');
+  assert.equal(await evaluate('document.querySelector(".ag-header-cell-sortable, .ag-floating-filter input, .v-ag-tools input, .v-ag-count, .v-ag-column-menu, .v-ag-total")'), null);
+  await evaluate('window.setGridOptions({gridSorting:true,gridSearch:true,gridFilters:true,gridColumnChooser:true,gridRowCount:true,showTotals:true})');
   await waitFor('document.querySelector(".v-ag-count")?.textContent === "3 satır" && document.querySelector(".ag-floating-filter input")');
   const input = (selector, value) => evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event("input",{bubbles:true}))})()`);
   await input('.v-ag-tools input[type=search]', 'Alpha');
@@ -379,6 +389,8 @@ try {
   await dismissMenu();
   console.log(`PASS: ${types.length} nesnede tasarım/web sağ tık menüsü; çoğaltma, kilit, katman, silme, biçim, klavye, metin kopyalama; grafik/ağaç veri aktarımı; tablo PDF-XLSX-CSV; 6 viewport/DPR ve nesne taşıma.`);
   await testMatrix({ call, evaluate, waitFor, openMenu, choose, input, dir });
+  await testPagedLatest({ evaluate, waitFor });
+  await testVisualConsistency({ call, evaluate, waitFor });
   await testThemes({ call, evaluate, waitFor, openMenu, choose, dir });
   await testImportAudit({ call, evaluate, waitFor, input, dir });
   await testLayouts({ call, evaluate, waitFor, input });

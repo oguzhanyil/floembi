@@ -5,7 +5,7 @@
  * katlanır), ince işaretler (sütun <= 24 px, 4 px yuvarlak uç), >= 2 seride gösterge,
  * her grafikte araç ipucu, soluk ızgara.
  */
-import type { VisualFormat, VisualResult, VisualResultColumn } from "@floem/client";
+import type { ValueRef, VisualFormat, VisualResult, VisualResultColumn } from "@floem/client";
 import { BarChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import * as echarts from "echarts/core";
@@ -23,12 +23,22 @@ type Raw = string | number | boolean | null;
 export type CrossSelect = (value: Raw) => void;
 
 const MAX_SERIES = 8;
+export function limitChartGroups<T>(groups: T[], measure?: ValueRef) {
+  const canSum = measure && "agg" in measure && (measure.agg === "sum" || measure.agg === "count");
+  const limited = groups.length > MAX_SERIES;
+  const take = limited && canSum ? MAX_SERIES - 1 : MAX_SERIES;
+  return {
+    shown: limited ? groups.slice(0, take) : groups,
+    other: limited && canSum ? groups.slice(take) : [],
+    note: limited && !canSum ? `Sorgudaki ${groups.length} gruptan ilk ${MAX_SERIES} grup gösteriliyor. Kalan gruplar bu ölçü için toplanmaz.` : undefined,
+  };
+}
 const INK = "#605e5c";
 const GRIDLINE = "#edebe9";
 const AXISLINE = "#c8c6c4";
 
 /** ECharts örneğini React yaşam döngüsüne bağlar; boyut değişince yeniden çizer. */
-export function EChart({ option, onClick }: { option: echarts.EChartsCoreOption; onClick?: (p: { dataIndex: number; seriesIndex?: number; name: string }) => void }) {
+export function EChart({ option, onClick, note }: { option: echarts.EChartsCoreOption; note?: string; onClick?: (p: { dataIndex: number; seriesIndex?: number; name: string }) => void }) {
   const theme = useReportTheme();
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
@@ -67,7 +77,7 @@ export function EChart({ option, onClick }: { option: echarts.EChartsCoreOption;
     chart.current?.setOption(resolved, { notMerge: true });
   }, [option, theme]);
 
-  return <div ref={ref} className="v-echart" />;
+  return <div className="v-chart-frame"><div ref={ref} className="v-echart" />{note && <div className="v-chart-scope">{note}</div>}</div>;
 }
 
 export function palette(format: VisualFormat): string[] {
@@ -82,7 +92,11 @@ export function tooltipBox(title: string, rows: { color?: string; name: string; 
   return (
     `<div class="v-tip"><strong>${esc(title)}</strong>` +
     rows
-      .map((r) => `<div>${r.color ? `<i style="background:${r.color}"></i>` : ""}${esc(r.name)}: <b>${esc(r.value)}</b></div>`)
+      .map((r) => {
+        const marker = typeof r.color === "string" && CSS.supports("color", r.color)
+          ? `<i style="background-color:${esc(r.color)}"></i>` : "";
+        return `<div>${marker}${esc(r.name)}: <b>${esc(r.value)}</b></div>`;
+      })
       .join("") +
     "</div>"
   );
@@ -95,7 +109,7 @@ interface Series {
 }
 
 /** Sorgu sonucunu kategori + seri biçimine çevirir (gösterge alanı varsa pivot). */
-function shape(result: VisualResult, hasLegend: boolean, sortByTotal: boolean) {
+function shape(result: VisualResult, hasLegend: boolean, sortByTotal: boolean, measure?: ValueRef) {
   const cols = result.columns;
   const catCol = cols[0];
   if (!hasLegend) {
@@ -103,58 +117,62 @@ function shape(result: VisualResult, hasLegend: boolean, sortByTotal: boolean) {
     const series: Series[] = cols.slice(1).map((c, i) => ({
       name: c.name, col: c, values: result.rows.map((r) => (typeof r[i + 1] === "number" ? (r[i + 1] as number) : null)),
     }));
-    return { catCol, cats, series };
+    return { catCol, cats, series, note: undefined };
   }
   const valCol = cols[2];
   const catIndex = new Map<Raw, number>();
   const cats: Raw[] = [];
   const totals = new Map<Raw, number>();
-  const bySeries = new Map<string, Map<Raw, number>>();
-  const seriesTotals = new Map<string, number>();
+  const bySeries = new Map<Raw, Map<Raw, number>>();
+  const seriesTotals = new Map<Raw, number>();
   for (const r of result.rows) {
     const cat = r[0];
-    const s = label(r[1], cols[1]);
-    const v = typeof r[2] === "number" ? (r[2] as number) : 0;
+    const s = r[1];
+    const v = r[2];
     if (!catIndex.has(cat)) {
       catIndex.set(cat, cats.length);
       cats.push(cat);
     }
-    totals.set(cat, (totals.get(cat) ?? 0) + v);
     if (!bySeries.has(s)) bySeries.set(s, new Map());
-    bySeries.get(s)!.set(cat, (bySeries.get(s)!.get(cat) ?? 0) + v);
+    if (typeof v !== "number") continue;
+    totals.set(cat, (totals.get(cat) ?? 0) + v);
+    bySeries.get(s)!.set(cat, v);
     seriesTotals.set(s, (seriesTotals.get(s) ?? 0) + Math.abs(v));
   }
   if (sortByTotal) cats.sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0));
-  // En büyük 7 seri ayrı, kalanı "Diğer" (renk döngüsü yok)
   const names = [...bySeries.keys()].sort((a, b) => (seriesTotals.get(b) ?? 0) - (seriesTotals.get(a) ?? 0));
-  const keep = names.length > MAX_SERIES ? names.slice(0, MAX_SERIES - 1) : names;
-  const other = names.length > MAX_SERIES ? names.slice(MAX_SERIES - 1) : [];
-  const series: Series[] = keep.map((n) => ({ name: n, col: valCol, values: cats.map((c) => bySeries.get(n)!.get(c) ?? null) }));
+  const { shown, other, note } = limitChartGroups(names, measure);
+  const series: Series[] = shown.map((n) => ({ name: label(n, cols[1]), col: valCol, values: cats.map((c) => bySeries.get(n)!.get(c) ?? null) }));
   if (other.length) {
     series.push({
       name: "Diğer", col: valCol,
-      values: cats.map((c) => other.reduce((s, n) => s + (bySeries.get(n)!.get(c) ?? 0), 0)),
+      values: cats.map((c) => {
+        const values = other.map((n) => bySeries.get(n)!.get(c)).filter((v) => v !== undefined);
+        return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+      }),
     });
   }
-  return { catCol, cats, series };
+  return { catCol, cats, series, note };
 }
 
 /** Sütun, çubuk, yığılmış, çizgi ve alan grafikleri. */
 export function CategoryChart({
-  result, def, format, hasLegend, selected, onSelect, lineStart,
+  result, def, format, hasLegend, selected, onSelect, lineStart, measure,
 }: {
   result: VisualResult;
   def: VisualDef;
   lineStart?: number;
+  measure?: ValueRef;
   format: VisualFormat;
   hasLegend: boolean;
   selected?: unknown;
   onSelect?: CrossSelect;
 }) {
   const kind = def.category!;
-  const shaped = useMemo(() => shape(result, hasLegend, !kind.line && lineStart == null), [result, hasLegend, kind.line, lineStart]);
+  const sortByTotal = !kind.line && lineStart == null && format.categoryOrder !== "axis";
+  const shaped = useMemo(() => shape(result, hasLegend, sortByTotal, measure), [result, hasLegend, sortByTotal, measure]);
   const option = useMemo(() => categoryOption(shaped, kind, format, selected, lineStart), [shaped, kind, format, selected, lineStart]);
-  return <EChart option={option} onClick={(p) => onSelect?.(shaped.cats[p.dataIndex] ?? null)} />;
+  return <EChart option={option} note={shaped.note} onClick={(p) => onSelect?.(shaped.cats[p.dataIndex] ?? null)} />;
 }
 
 function categoryOption(
@@ -172,6 +190,7 @@ function categoryOption(
   const horizontal = !!kind.horizontal;
   const catLabels = cats.map((c) => label(c, catCol));
   const valueName = series.length === 1 ? series[0].name : "";
+  const secondary = lineStart != null && format.comboSecondaryAxis ? series[lineStart]?.col : undefined;
 
   const catAxis = {
     type: "category",
@@ -199,7 +218,7 @@ function categoryOption(
     animationDuration: 250,
     color: colors,
     grid: {
-      left: horizontal ? 130 : 48, right: 16, top: showLegend && legendPos === "top" ? 30 : 12,
+      left: horizontal ? 130 : 48, right: secondary ? 60 : 16, top: showLegend && legendPos === "top" ? 30 : 12,
       bottom: showLegend && legendPos === "bottom" ? 54 : 34, containLabel: false,
     },
     legend: showLegend
@@ -222,10 +241,14 @@ function categoryOption(
       },
     },
     xAxis: horizontal ? valAxis : catAxis,
-    yAxis: horizontal ? catAxis : valAxis,
+    yAxis: horizontal ? catAxis : secondary ? [valAxis, {
+      ...valAxis, position: "right", splitLine: { show: false },
+      axisLabel: { ...valAxis.axisLabel, formatter: (v: number) => formatValue(v, secondary.type, secondary.format) },
+    }] : valAxis,
     series: series.map((s,i) => ({
       name: s.name,
       type: kind.line || (lineStart != null && i >= lineStart) ? "line" : "bar",
+      yAxisIndex: secondary && lineStart != null && i >= lineStart ? 1 : 0,
       stack: kind.stacked || (format.comboStacked && lineStart != null && i < lineStart) ? "toplam" : undefined,
       barMaxWidth: 24,
       barGap: "10%",
@@ -255,24 +278,23 @@ function categoryOption(
 export function FunnelVisual({ result, format, onSelect }: { result: VisualResult; format: VisualFormat; onSelect?: CrossSelect }) {
   const data = result.rows.map(row => ({name:formatValue(row[0],result.columns[0].type),value:row[1]}));
   return <EChart option={{color:palette(format),tooltip:{trigger:"item",renderMode:"richText"},
-    series:[{type:"funnel",left:"4%",right:"4%",top:8,bottom:8,sort:"none",label:{position:"inside"},data}]}}
+    series:[{type:"funnel",left:"4%",right:"4%",top:8,bottom:8,sort:"none",label:{position:"inside",show:format.dataLabels !== false},data}]}}
     onClick={p => onSelect?.(result.rows[p.dataIndex][0])}/>;
 }
 
 export function PieChartVisual({
-  result, donut, format, selected, onSelect,
+  result, donut, format, selected, onSelect, measure,
 }: {
   result: VisualResult;
   donut: boolean;
+  measure?: ValueRef;
   format: VisualFormat;
   selected?: unknown;
   onSelect?: CrossSelect;
 }) {
   const [catCol, valCol] = result.columns;
   const rows = result.rows.filter((r) => typeof r[1] === "number" && (r[1] as number) > 0);
-  // 8'den fazla dilim "Diğer"e katlanır
-  const main = rows.length > MAX_SERIES ? rows.slice(0, MAX_SERIES - 1) : rows;
-  const rest = rows.length > MAX_SERIES ? rows.slice(MAX_SERIES - 1) : [];
+  const { shown: main, other: rest, note } = limitChartGroups(rows, measure);
   const data = main.map((r) => ({ raw: r[0], name: label(r[0], catCol), value: r[1] as number }));
   if (rest.length) data.push({ raw: null, name: "Diğer", value: rest.reduce((s, r) => s + (r[1] as number), 0) });
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
@@ -297,7 +319,7 @@ export function PieChartVisual({
         const d = data[p.dataIndex];
         return tooltipBox(d.name, [
           { color: p.color, name: valCol.name, value: formatValue(d.value, valCol.type, valCol.format) },
-          { name: "Pay", value: `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((d.value / total) * 100)}` },
+          { name: "Gösterilen değerler içindeki pay", value: `%${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format((d.value / total) * 100)}` },
         ]);
       },
     },
@@ -319,5 +341,5 @@ export function PieChartVisual({
       })),
     }],
   };
-  return <EChart option={option} onClick={(p) => data[p.dataIndex]?.raw !== null && onSelect?.(data[p.dataIndex].raw)} />;
+  return <EChart option={option} note={note} onClick={(p) => data[p.dataIndex]?.raw !== null && onSelect?.(data[p.dataIndex].raw)} />;
 }

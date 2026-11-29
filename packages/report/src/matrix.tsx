@@ -1,3 +1,4 @@
+import { GridIcon } from "./GridIcon";
 import type { Visual, VisualResult, VisualState } from "@floem/client";
 import { useMemo, useState } from "react";
 import type { CrossSelect } from "./charts";
@@ -86,7 +87,12 @@ export function MatrixVisual({
     return { cells, root, index, colPaths, valueCols, rowCols, colCols };
   }, [parts, R, C]);
 
-  const expanded = new Set(state.expanded ?? []);
+  const initialDepth = Math.min(R, Math.max(1, Math.trunc(v.format.matrixInitialDepth ?? 1)));
+  const initialExpanded = useMemo(() => initialDepth <= 1 ? [] : [...model.index]
+    .filter(([, node]) => node.path.length > 0 && node.path.length < initialDepth &&
+      node.children.some(child => child.path.at(-1) != null))
+    .map(([key]) => key), [model.index, initialDepth]);
+  const expanded = new Set(state.expanded ?? initialExpanded);
   const clearBranch = (node: RowNode, next: Set<string>) => {
     next.delete(k(node.path));
     node.children.forEach((child) => clearBranch(child, next));
@@ -125,11 +131,11 @@ export function MatrixVisual({
   const fmtVal = (val: Raw | undefined, i: number) => formatValue(val ?? null, valueCols[i]?.type, valueCols[i]?.format);
 
   // Ağaç tablo: kardeş düğümleri sırala, aramada üst yolları koru.
-  const needle = treeMode ? search.trim().toLocaleLowerCase("tr") : "";
+  const needle = treeMode && v.format.gridSearch === true ? search.trim().toLocaleLowerCase("tr") : "";
   const nodeLabel = (n: RowNode) => formatValue(n.path.at(-1), rowCols[n.path.length - 1]?.type, rowCols[n.path.length - 1]?.format) || "(Boş)";
   const matches = (n: RowNode): boolean => !needle || nodeLabel(n).toLocaleLowerCase("tr").includes(needle) || n.children.some(matches);
   const sortedChildren = (n: RowNode) => {
-    if (treeSort === "source") return n.children;
+    if (!v.format.gridSorting || treeSort === "source") return n.children;
     return [...n.children].sort((a, b) => {
       if (treeSort === "az" || treeSort === "za") {
         const order = nodeLabel(a).localeCompare(nodeLabel(b), "tr", { numeric: true });
@@ -201,7 +207,7 @@ export function MatrixVisual({
       { label: "Tümünü genişlet", action: () => expandAll(true), disabled: !!needle },
       { label: "Tümünü daralt", action: () => expandAll(false), disabled: !!needle },
     ] : []),
-    ...(treeMode ? [{ label: "Ağaç aramasını ve sıralamasını temizle", action: () => { setSearch(""); setTreeSort("source"); } }] : []),
+    ...(treeMode && (v.format.gridSearch || v.format.gridSorting) ? [{ label: "Ağaç aramasını ve sıralamasını temizle", action: () => { setSearch(""); setTreeSort("source"); } }] : []),
   ]);
   useVisualExports("matrix-export", v.format, () => loading ? null : ({
     title: v.title || (treeMode ? "Ağaç tablo" : "Matris"),
@@ -213,102 +219,104 @@ export function MatrixVisual({
   }));
 
   return (
-    <div className="v-matrix-wrap">
-      {treeMode && <div className="v-tree-tools">
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Ağaçta ara" aria-label="Ağaçta ara" />
-        <select value={treeSort} onChange={(e) => setTreeSort(e.target.value)} aria-label="Ağaç sıralaması">
+    <div className="v-matrix-layout">
+      {treeMode && (v.format.gridSearch || v.format.gridSorting || allowedExportKinds(v.format).includes("csv")) && <div className="v-tree-tools">
+        {v.format.gridSearch && <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder="Ağaçta ara" aria-label="Ağaçta ara" />}
+        {v.format.gridSorting && <select value={treeSort} onChange={(e) => setTreeSort(e.target.value)} aria-label="Ağaç sıralaması">
           <option value="source">Kaynak sırası</option><option value="az">Ad A–Z</option>
           <option value="za">Ad Z–A</option><option value="valueDesc">Değer büyükten</option>
           <option value="valueAsc">Değer küçükten</option>
-        </select>
-        {allowedExportKinds(v.format).includes("csv") && <button type="button" disabled={loading} onClick={exportCsv}>CSV ↓</button>}
+        </select>}
+        {allowedExportKinds(v.format).includes("csv") && <button type="button" disabled={loading} onClick={exportCsv} aria-label="CSV indir" title="CSV indir"><GridIcon name="download" /></button>}
       </div>}
       {R > 1 && onState && (
         <div className="v-matrix-tools">
           <button onClick={() => changeLevel(true)} aria-label="Bir düzey genişlet" disabled={!!needle || !closedParents.length}
-            title={needle ? "Düzey değiştirmek için aramayı temizleyin" : "Bir sonraki satır düzeyini aç"}>+ Düzey</button>
+            title={needle ? "Düzey değiştirmek için aramayı temizleyin" : "Bir sonraki satır düzeyini aç"}><GridIcon name="expand" /></button>
           <button onClick={() => changeLevel(false)} aria-label="Bir düzey daralt" disabled={!!needle || !openParents.length}
-            title="En alttaki açık düzeyi kapat">− Düzey</button>
+            title="En alttaki açık düzeyi kapat"><GridIcon name="collapse" /></button>
           <span className="v-matrix-depth">Düzey {Math.max(1, ...visible.map((n) => n.path.length))}/{R}</span>
-          <button onClick={() => expandAll(true)} disabled={!!needle} title="Tüm düzeyleri aç">⊞ Tümünü genişlet</button>
-          <button onClick={() => expandAll(false)} disabled={!!needle} title="İlk düzeye dön">⊟ Daralt</button>
+          <button onClick={() => expandAll(true)} disabled={!!needle} title="Tüm düzeyleri aç" aria-label="Tümünü genişlet"><GridIcon name="expandAll" /></button>
+          <button onClick={() => expandAll(false)} disabled={!!needle} title="İlk düzeye dön" aria-label="Tümünü daralt"><GridIcon name="collapseAll" /></button>
         </div>
       )}
-      <table className="v-matrix">
-        <thead>
-          {headers.map((row, ri) => <tr key={ri}>
-            {row.map((cell, ci) => cell && <th key={ci} rowSpan={cell.rowSpan} colSpan={cell.columnSpan}
-              style={{ top: ri * 24 }} scope={ci < rowHeaderCount ? "col" : cell.columnSpan && cell.columnSpan > 1 ? "colgroup" : "col"}
-              className={ci < rowHeaderCount ? "rowhead" : `colgroup ${C > 0 && ci >= rowHeaderCount + colPaths.length * V ? "total" : ""}`}>
-              {cell.value}
-            </th>)}
-            {ri === 0 && v.format.rowAction && <th className="v-row-action-head" rowSpan={headers.length} title={v.format.rowAction.label}>⋯</th>}
-          </tr>)}
-        </thead>
-        <tbody>
-          {treeMode && needle && visible.length === 0 && <tr><td colSpan={rowHeaderCount + colGroups.length * V + (v.format.rowAction ? 1 : 0)} className="v-tree-empty">Eşleşen satır yok</td></tr>}
-          {visible.map((n, rowIndex) => {
-            const level = n.path.length;
-            const leaf = level === R;
-            const open = !!needle || expanded.has(k(n.path));
-            const rc = rowCols[level - 1];
-            const isSel = hasSel && level === 1 && n.path[0] === selected;
-            return (
-              <tr
-                key={k(n.path)}
-                className={`lvl${Math.min(level, 4)} ${leaf ? "" : "subtotal"} ${v.format.banded !== false && rowIndex % 2 ? "band" : ""} ${hasSel && level === 1 ? (isSel ? "sel" : "dim") : ""}`}
-              >
-                {Array.from({ length: rowHeaderCount }, (_, i) => separateRows && i !== level - 1 ? <td key={i} className="rowlabel" /> : (
-                <td key={i} className="rowlabel" style={{ paddingLeft: 6 + (separateRows ? 0 : (level - 1) * 16) }}>
-                  {n.children.length > 0 ? (
-                    <button className="v-matrix-toggle" onClick={() => toggle(n.path)} disabled={!onState || !!needle} aria-label={open ? "Daralt" : "Genişlet"} aria-expanded={open}>
-                      {open ? "−" : "+"}
-                    </button>
-                  ) : (
-                    R > 1 && <span className="v-matrix-spacer" />
-                  )}
-                  <span className="v-matrix-label" onClick={level === 1 && onSelect ? () => onSelect(n.path[0]) : undefined}>
-                    {formatValue(n.path[level - 1], rc?.type, rc?.format) || "(Boş)"}
-                  </span>
-                </td>))}
-                {colGroups.flatMap((g, gi) => {
-                  const vals = cellValues(n.path, g.path);
-                  return valueNames.map((_, vi) => (
-                    <td key={`${gi}-${vi}`} className={`num ${g.path === null && C > 0 ? "total" : ""}`}>
-                      {fmtVal(vals[vi], vi)}
-                    </td>
-                  ));
-                })}
-                {v.format.rowAction && <td className="v-row-action-cell">
-                  {leaf && <button type="button" title={v.format.rowAction.label}
-                    aria-label={`${v.format.rowAction.label}: ${String((treeMode ? [...n.path, ...cellValues(n.path, null)] : n.path)[v.format.rowAction.sourceIndex] ?? "boş")}`}
-                    disabled={v.format.rowAction.sourceIndex < 0 || v.format.rowAction.sourceIndex >= (treeMode ? n.path.length + cellValues(n.path, null).length : n.path.length)}
-                    onClick={(e) => { e.stopPropagation(); onRowAction?.((treeMode ? [...n.path, ...cellValues(n.path, null)] : n.path)[v.format.rowAction!.sourceIndex] ?? null); }}>
-                    {safeActionIcon(v.format.rowAction.iconData)
-                      ? <img className="v-row-action-image" src={safeActionIcon(v.format.rowAction.iconData)} alt="" /> : <ActionGlyph icon={v.format.rowAction.icon} />}
-                  </button>}
-                </td>}
-              </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td className="rowlabel" colSpan={rowHeaderCount}>Toplam</td>
-            {colGroups.flatMap((g, gi) => {
-              const vals = cellValues([], g.path);
-              return valueNames.map((_, vi) => (
-                <td key={`${gi}-${vi}`} className={`num ${g.path === null && C > 0 ? "total" : ""}`}>
-                  {fmtVal(vals[vi], vi)}
-                </td>
-              ));
+      <div className="v-matrix-wrap">
+        <table className="v-matrix">
+          <thead>
+            {headers.map((row, ri) => <tr key={ri}>
+              {row.map((cell, ci) => cell && <th key={ci} rowSpan={cell.rowSpan} colSpan={cell.columnSpan}
+                style={{ top: ri * 24 }} scope={ci < rowHeaderCount ? "col" : cell.columnSpan && cell.columnSpan > 1 ? "colgroup" : "col"}
+                className={ci < rowHeaderCount ? "rowhead" : `colgroup ${C > 0 && ci >= rowHeaderCount + colPaths.length * V ? "total" : ""}`}>
+                {cell.value}
+              </th>)}
+              {ri === 0 && v.format.rowAction && <th className="v-row-action-head" rowSpan={headers.length} title={v.format.rowAction.label}>⋯</th>}
+            </tr>)}
+          </thead>
+          <tbody>
+            {treeMode && needle && visible.length === 0 && <tr><td colSpan={rowHeaderCount + colGroups.length * V + (v.format.rowAction ? 1 : 0)} className="v-tree-empty">Eşleşen satır yok</td></tr>}
+            {visible.map((n, rowIndex) => {
+              const level = n.path.length;
+              const leaf = level === R;
+              const open = !!needle || expanded.has(k(n.path));
+              const rc = rowCols[level - 1];
+              const isSel = hasSel && level === 1 && n.path[0] === selected;
+              return (
+                <tr
+                  key={k(n.path)}
+                  className={`lvl${Math.min(level, 4)} ${leaf ? "" : "subtotal"} ${v.format.banded !== false && rowIndex % 2 ? "band" : ""} ${hasSel && level === 1 ? (isSel ? "sel" : "dim") : ""}`}
+                >
+                  {Array.from({ length: rowHeaderCount }, (_, i) => separateRows && i !== level - 1 ? <td key={i} className="rowlabel" /> : (
+                  <td key={i} className="rowlabel" style={{ paddingLeft: 6 + (separateRows ? 0 : (level - 1) * 16) }}>
+                    {n.children.length > 0 ? (
+                      <button className="v-matrix-toggle" onClick={() => toggle(n.path)} disabled={!onState || !!needle} aria-label={open ? "Daralt" : "Genişlet"} aria-expanded={open}>
+                        {open ? "−" : "+"}
+                      </button>
+                    ) : (
+                      R > 1 && <span className="v-matrix-spacer" />
+                    )}
+                    <span className="v-matrix-label" onClick={level === 1 && onSelect ? () => onSelect(n.path[0]) : undefined}>
+                      {formatValue(n.path[level - 1], rc?.type, rc?.format) || "(Boş)"}
+                    </span>
+                  </td>))}
+                  {colGroups.flatMap((g, gi) => {
+                    const vals = cellValues(n.path, g.path);
+                    return valueNames.map((_, vi) => (
+                      <td key={`${gi}-${vi}`} className={`num ${g.path === null && C > 0 ? "total" : ""}`}>
+                        {fmtVal(vals[vi], vi)}
+                      </td>
+                    ));
+                  })}
+                  {v.format.rowAction && <td className="v-row-action-cell">
+                    {leaf && <button type="button" title={v.format.rowAction.label}
+                      aria-label={`${v.format.rowAction.label}: ${String((treeMode ? [...n.path, ...cellValues(n.path, null)] : n.path)[v.format.rowAction.sourceIndex] ?? "boş")}`}
+                      disabled={v.format.rowAction.sourceIndex < 0 || v.format.rowAction.sourceIndex >= (treeMode ? n.path.length + cellValues(n.path, null).length : n.path.length)}
+                      onClick={(e) => { e.stopPropagation(); onRowAction?.((treeMode ? [...n.path, ...cellValues(n.path, null)] : n.path)[v.format.rowAction!.sourceIndex] ?? null); }}>
+                      {safeActionIcon(v.format.rowAction.iconData)
+                        ? <img className="v-row-action-image" src={safeActionIcon(v.format.rowAction.iconData)} alt="" /> : <ActionGlyph icon={v.format.rowAction.icon} />}
+                    </button>}
+                  </td>}
+                </tr>
+              );
             })}
-            {v.format.rowAction && <td />}
-          </tr>
-        </tfoot>
-      </table>
-      {visible.length >= MAX_RENDER_ROWS && <div className="v-note">İlk {MAX_RENDER_ROWS} satır gösteriliyor</div>}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="rowlabel" colSpan={rowHeaderCount}>Toplam</td>
+              {colGroups.flatMap((g, gi) => {
+                const vals = cellValues([], g.path);
+                return valueNames.map((_, vi) => (
+                  <td key={`${gi}-${vi}`} className={`num ${g.path === null && C > 0 ? "total" : ""}`}>
+                    {fmtVal(vals[vi], vi)}
+                  </td>
+                ));
+              })}
+              {v.format.rowAction && <td />}
+            </tr>
+          </tfoot>
+        </table>
+        {visible.length >= MAX_RENDER_ROWS && <div className="v-note">İlk {MAX_RENDER_ROWS} satır gösteriliyor</div>}
+      </div>
     </div>
   );
 }

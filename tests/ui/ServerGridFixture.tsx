@@ -5,7 +5,7 @@ import { ReportDesigner } from "../../packages/designer/src/ReportDesigner";
 import { ReportViewer } from "../../packages/report/src/index";
 
 const initial: ReportDefinition = { version: 1, pages: [{ id: "p", name: "Büyük tablo", width: 1280, height: 850, visuals: [
-  { id: "large", type: "table", x: 40, y: 60, w: 1200, h: 700, group: [{ table: "F", column: "Id" }], values: [{ measure: "Net" }], filters: [], format: { gridDataMode: "server", gridPageSize: 25, gridFitColumns: true } },
+  { id: "large", type: "table", x: 40, y: 60, w: 1200, h: 700, group: [{ table: "F", column: "Id" }], values: [{ measure: "Net" }], filters: [], format: { gridDataMode: "server", gridPageSize: 25, gridFitColumns: true, gridSearch: true, gridFilters: true, gridSorting: true, showTotals: true } },
 ] }] };
 export function ServerGridFixture() {
   const [report, setReport] = useState(initial), [viewer, setViewer] = useState(false), [version, setVersion] = useState(1);

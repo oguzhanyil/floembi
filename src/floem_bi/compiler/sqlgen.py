@@ -105,7 +105,16 @@ class SqlGenerator:
         self.user = user or UserInfo()
         self.compiler = MeasureCompiler(model, self.user)
         self.rls = self._rls_predicates(roles or [])
+        # Role predicates may filter on a private column. User expressions
+        # are bound after those predicates, under the assigned column permissions.
+        assigned = {name.lower() for name in roles or ()}
+        self.compiler.denied_columns = {
+            model.col_key(permission.sutun)
+            for role in model.tanim.roller if role.ad.lower() in assigned
+            for permission in role.sutun_izinleri if permission.izin == "yok"
+        }
         self._calc_cache: dict[ColKey, ir.Expr] = {}
+        self._binding_columns: set[ColKey] = set()
         self._extrema: set[ColKey] = set()
 
     # ------------------------------------------------------------------ RLS
@@ -161,7 +170,15 @@ class SqlGenerator:
         if not s.ifade:
             return None
         if key not in self._calc_cache:
-            self._calc_cache[key] = self.compiler.calc_column(key)
+            if key in self._binding_columns:
+                raise CompileError(f"Döngüsel hesaplanmış sütun: {key}")
+            self._binding_columns.add(key)
+            try:
+                expression = self.compiler.calc_column(key)
+                self._cols_in(expression)
+                self._calc_cache[key] = expression
+            finally:
+                self._binding_columns.remove(key)
         return self._calc_cache[key]
 
     def _cols_in(self, e: ir.Expr | None, out: set[ColKey] | None = None) -> set[ColKey]:
@@ -359,6 +376,11 @@ class SqlGenerator:
         from ..dax import ast, parse
         from ..dax.lexer import DaxSyntaxError, Span
         from .table_query import TablePlan, advanced
+
+        for key in req.group_by:
+            self.compiler.readable(key)
+        for key, _ in req.filters:
+            self.compiler.readable(key)
 
         if self.dialect == "duckdb":
             nodes = [ast.BracketRef(Span(0, 0), name) for name in req.measures]
@@ -586,6 +608,10 @@ class SqlGenerator:
         # gereken tablolar
         needed: set[str] = {g.table for g in key.row_grain} | {c.table for c in filter_map} | {t for t, _ in rls}
         # FILTER(T, RELATED(...)) gibi koşulların kullandığı diğer tablolar da birleştirilir
+        for g in key.row_grain:
+            needed.update(c.table for c in self._cols_in(ir.Col(g)))
+        for _, predicate in rls:
+            needed.update(c.table for c in self._cols_in(predicate))
         for preds in filter_map.values():
             for pr in preds:
                 needed |= {c.table for c in self._cols_in(pr)}
@@ -605,6 +631,9 @@ class SqlGenerator:
                     raise CompileError(f"{k} zaman zekâsı bağlamında bu konumda kullanılamaz (MVP)")
                 return _col(ds_cols[k], "ds")
             return _col(self._physical(k), aliases[k.table])
+
+        def group_value(g):
+            return col_fn(g) if g in ds_cols else self.render(ir.Col(g), col_fn)
 
         joined = {base}
         for t in sorted(needed, key=lambda x: len(model.path(base, x, key.rels) or [])):
@@ -655,7 +684,7 @@ class SqlGenerator:
                 if g in bound_cols:
                     conditions.append(_null_safe_eq(bound_cols[g].copy(), _col(f"g{group_index[g]}", alias)))
                 elif g in key.row_grain:
-                    conditions.append(_null_safe_eq(col_fn(g), _col(f"g{group_index[g]}", alias)))
+                    conditions.append(_null_safe_eq(group_value(g), _col(f"g{group_index[g]}", alias)))
             sel = sel.join(exp.Subquery(this=sub, alias=exp.TableAlias(this=_ident(alias))),
                            on=_and_all(conditions) or exp.true(), join_type="inner")
             for g in groups:
@@ -663,7 +692,7 @@ class SqlGenerator:
                     bound_cols[g] = _col(f"g{group_index[g]}", alias)
             bound_values[value] = _col("m0", alias)
 
-        group_col = lambda g: bound_cols[g].copy() if g in bound_cols else col_fn(g)  # noqa: E731
+        group_col = lambda g: bound_cols[g].copy() if g in bound_cols else group_value(g)  # noqa: E731
 
         # SELECT
         projections = []
@@ -743,6 +772,8 @@ class SqlGenerator:
             predicates = [p for c, preds in fm.items() if self.model.reachable(table, c.table, ctx.rels) for p in preds]
             predicates += [p for t, p in self.rls if self.model.reachable(table, t, ctx.rels)]
             needed = {c.table for p in predicates for c in self._cols_in(p)} - {table}
+            for g in cols:
+                needed.update(c.table for c in self._cols_in(ir.Col(g)) if c.table != table)
             sel = exp.Select().from_(self._source(table, alias))
             for target in sorted(needed, key=lambda t: len(self.model.path(table, t, ctx.rels) or [])):
                 path = self.model.path(table, target, ctx.rels)

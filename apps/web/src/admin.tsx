@@ -1,3 +1,4 @@
+import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
 import {
   FloemApiError, type AdminUsers, type GrantResult, type InvitationInfo, type MailConfigInput, type MailConfigView,
   type MailSendResult, type WorkspaceRole,
@@ -292,6 +293,8 @@ export function UsersPage() {
   const [notify, setNotify] = useState(true);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<GrantResult[] | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [deletingUser, setDeletingUser] = useState<number | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -316,6 +319,38 @@ export function UsersPage() {
       reload();
     } catch (e) {
       setError(toErr(e));
+    }
+  }
+
+  async function createUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const email = String(fields.get("email") ?? "").trim();
+    const name = String(fields.get("name") ?? "").trim();
+    const password = String(fields.get("password") ?? "");
+    setError(null);
+    setFlash(null);
+    setSavingUser(true);
+    try {
+      await guard(client.createUser(email, name, password));
+      form.reset();
+      setFlash("Kullanıcı oluşturuldu. E-posta ve şifresiyle hemen giriş yapabilir.");
+      load();
+    } catch (err) {
+      setError(toErr(err));
+    } finally {
+      setSavingUser(false);
+    }
+  }
+
+  async function deleteUser(userId: number, email: string) {
+    if (!window.confirm(`${email} hesabı silinsin mi? Kullanıcının erişimi hemen kapanacak.`)) return;
+    setDeletingUser(userId);
+    try {
+      await act(client.deleteUser(userId), "Kullanıcı silindi");
+    } finally {
+      setDeletingUser(null);
     }
   }
 
@@ -357,6 +392,21 @@ export function UsersPage() {
           {" "}<a href="/admin/mail" onClick={(e) => { e.preventDefault(); navigate("/admin/mail"); }}>E-posta sunucusunu ayarla</a>
         </p>
       )}
+
+      {error && <ErrorLine error={error} />}
+      {flash && <p className="ok-text" role="status">✓ {flash}</p>}
+
+      <form className="form-card" onSubmit={createUser}>
+        <h2>Manuel kullanıcı oluştur</h2>
+        <div className="grid2">
+          <label>Ad soyad<input name="name" required maxLength={120} /></label>
+          <label>E-posta<input type="email" name="email" required maxLength={254} autoComplete="off" /></label>
+          <label>Başlangıç şifresi<input type="password" name="password" required minLength={8} maxLength={200} autoComplete="new-password" /></label>
+        </div>
+        <div className="form-actions">
+          <button className="primary" disabled={savingUser}>{savingUser ? "Oluşturuluyor…" : "Kullanıcı oluştur"}</button>
+        </div>
+      </form>
 
       <form className="form-card" onSubmit={submit}>
         <h2>Yetki ver</h2>
@@ -412,13 +462,10 @@ export function UsersPage() {
         )}
       </form>
 
-      {error && <ErrorLine error={error} />}
-      {flash && <p className="ok-text">✓ {flash}</p>}
-
       <h2>Kullanıcılar</h2>
       <table className="items compact">
         <thead>
-          <tr><th>Kullanıcı</th><th>Çalışma alanı rolleri</th><th>Sistem yöneticisi</th></tr>
+          <tr><th>Kullanıcı</th><th>Çalışma alanı rolleri</th><th>Sistem yöneticisi</th><th>İşlem</th></tr>
         </thead>
         <tbody>
           {data.users.map((u) => (
@@ -453,6 +500,13 @@ export function UsersPage() {
                   />
                   {u.is_admin ? "Evet" : "Hayır"}
                 </label>
+              </td>
+              <td>
+                {u.id !== user?.id && (
+                  <button className="link danger" disabled={deletingUser !== null} onClick={() => void deleteUser(u.id, u.email)}>
+                    {deletingUser === u.id ? "Siliniyor…" : "Kullanıcıyı sil"}
+                  </button>
+                )}
               </td>
             </tr>
           ))}
@@ -526,7 +580,7 @@ export function InvitePage({ token }: { token: string }) {
   return (
     <div className="login">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand-lg">floembi.app</div>
+        <div className="brand-lg"><img src={brandLogo} alt="FloemData" /></div>
         {error && (
           <>
             <h1>Davet açılamadı</h1>

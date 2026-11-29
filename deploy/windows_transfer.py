@@ -23,6 +23,10 @@ from floem_bi.server.mail import SecretBox as MailSecretBox
 ACCOUNT_TABLES = (metadata.users, metadata.workspaces, metadata.members, metadata.mail_config)
 
 
+def account_fields(table):
+    return [column.name for column in table.columns if column.name != "deleted_at"]
+
+
 def transfer_box(password: str, salt: bytes) -> secret.SecretBox:
     key = pwhash.argon2id.kdf(secret.SecretBox.KEY_SIZE, password.encode(), salt,
                               opslimit=pwhash.argon2id.OPSLIMIT_MODERATE,
@@ -40,9 +44,15 @@ def export_settings(path: Path, password: str) -> None:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         for table in ACCOUNT_TABLES:
-            fields = ", ".join(table.columns.keys())
-            tables[table.name] = [dict(row) for row in conn.execute(f"SELECT {fields} FROM {table.name}")]
+            fields = ", ".join(account_fields(table))
+            where = ""
+            if table is metadata.users and any(col["name"] == "deleted_at" for col in conn.execute("PRAGMA table_info(users)")):
+                where = " WHERE deleted_at IS NULL"
+            tables[table.name] = [dict(row) for row in conn.execute(f"SELECT {fields} FROM {table.name}{where}")]
+    user_ids = {row["id"] for row in tables["users"]}
     for row in tables["mail_config"]:
+        if row["updated_by"] not in user_ids:
+            row["updated_by"] = None
         if row["password_enc"]:
             source_key = pilot_config.server_secret(source)
             if not source_key:
@@ -84,16 +94,15 @@ def import_settings(path: Path, password: str) -> dict[str, int]:
         with closing(sqlite3.connect(database)) as conn, conn:
             conn.execute("PRAGMA foreign_keys=ON")
             for table in ACCOUNT_TABLES:
-                fields = list(table.columns.keys())
+                fields = account_fields(table)
                 rows = payload["tables"][table.name]
                 placeholders = ",".join("?" for _ in fields)
                 conn.executemany(f"INSERT INTO {table.name} ({','.join(fields)}) VALUES ({placeholders})",
                                  ([row[field] for field in fields] for row in rows))
                 counts[table.name] = len(rows)
-            admin = conn.execute("SELECT 1 FROM users JOIN members ON users.id=members.user_id "
-                                 "WHERE users.is_admin=1 AND members.role='admin' LIMIT 1").fetchone()
+            admin = conn.execute("SELECT 1 FROM users WHERE is_admin=1 LIMIT 1").fetchone()
             if not admin:
-                raise ValueError("Kaynakta çalışma alanını yönetebilen bir yönetici bulunamadı.")
+                raise ValueError("Kaynakta sistem yöneticisi bulunamadı.")
         os.rename(stage, destination)
         if not existing:
             try:

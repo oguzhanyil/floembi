@@ -17,6 +17,7 @@ import { RelationshipDialog, type RelationshipDraft } from "./RelationshipDialog
 import { RelationshipEdge, type RelEdgeT } from "./RelationshipEdge";
 import { TableNode, type TableNodeT } from "./TableNode";
 import { TablePreviewDialog } from "./TablePreviewDialog";
+import { TableSourceDialog } from "./TableSourceDialog";
 
 const nodeTypes = { table: TableNode } as unknown as NodeTypes;
 const edgeTypes = { rel: RelationshipEdge } as unknown as EdgeTypes;
@@ -25,6 +26,7 @@ type Dialog =
   | { kind: "rel"; draft: RelationshipDraft; editing?: { kimden: string; kime: string } }
   | { kind: "manage" }
   | { kind: "preview"; table: string }
+  | { kind: "source"; table: string }
   | null;
 
 /** Power BI'daki model görünümü: tablo kartları, ilişki çizgileri, Özellikler ve Veri bölmeleri. */
@@ -51,7 +53,7 @@ export function ModelView({
     );
   }
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider key={doc.id}>
       <ModelCanvas onRefreshTable={onRefreshTable} onTransformTable={onTransformTable} onEditMeasure={onEditMeasure} onNewMeasure={onNewMeasure} />
     </ReactFlowProvider>
   );
@@ -71,6 +73,27 @@ function ModelCanvas({
   const [selection, setSelection] = useState<Selection>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<TableNodeT>([]);
+  const selectedTables = nodes.filter(n => n.selected).map(n => n.id);
+  const selectionKey = JSON.stringify(selectedTables);
+  const [detecting, setDetecting] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => setFeedback(""), [selectionKey]);
+
+  async function detectSelected() {
+    if (!doc || detecting || selectedTables.length < 2) return;
+    setDetecting(true);
+    setFeedback("");
+    try {
+      const result = await client.detectRelationships(doc.id, selectedTables);
+      if (result.added) await reload();
+      setFeedback([result.added ? `${result.added} ilişki eklendi.` : "Yeni ilişki bulunamadı.", ...result.warnings].join(" "));
+    } catch (e) {
+      setError(toUiError(e));
+    } finally {
+      setDetecting(false);
+    }
+  }
+
   // Düğümler yerleşince diyagram kaydedilecek mi: "auto" (açılışta) belgeyi değişti saymaz
   const persistPending = useRef<null | "auto" | "user">(null);
 
@@ -93,6 +116,7 @@ function ModelCanvas({
   // Model değişince düğümleri yeniden kur; mevcut konumları koru, yeni tabloları yerleştir
   useEffect(() => {
     setNodes((prev) => {
+      const picked = new Set(prev.filter(n => n.selected).map(n => n.id));
       const prevPos = new Map(prev.map((n) => [n.id, n.position]));
       const collapsed = Object.fromEntries(Object.entries(diagram).map(([k, v]) => [k, !!v.collapsed]));
       const missing = tables.filter((t) => !prevPos.has(t.ad) && !diagram[t.ad]);
@@ -113,6 +137,7 @@ function ModelCanvas({
       if (missing.length) persistPending.current = missing.length === tables.length ? "auto" : "user";
       return tables.map((t) => ({
         id: t.ad,
+        selected: picked.has(t.ad),
         type: "table" as const,
         position: prevPos.get(t.ad) ?? (diagram[t.ad] ? { x: diagram[t.ad].x, y: diagram[t.ad].y } : placed[t.ad]),
         data: { table: t, rows: stats[t.ad]?.rows ?? null, collapsed: !!diagram[t.ad]?.collapsed },
@@ -215,6 +240,7 @@ function ModelCanvas({
 
   function selectFromPane(s: Selection) {
     setSelection(s);
+    setNodes(ns => ns.map(n => ({ ...n, selected: !!s && s.kind !== "relationship" && n.id === s.table })));
     if (s && s.kind !== "relationship") void rf.fitView({ nodes: [{ id: s.table }], duration: 300, maxZoom: 1.1 });
   }
 
@@ -238,6 +264,7 @@ function ModelCanvas({
             onEdgeClick={(_, e) => setSelection({ kind: "relationship", kimden: e.data!.rel.kimden, kime: e.data!.rel.kime })}
             onEdgeDoubleClick={(_, e) => editRelationship(e.data!.rel.kimden, e.data!.rel.kime)}
             onPaneClick={() => setSelection(null)}
+            multiSelectionKeyCode={["Control", "Meta"]}
             nodesConnectable={false}
             deleteKeyCode={null}
             zoomOnDoubleClick={false}
@@ -251,6 +278,9 @@ function ModelCanvas({
             <Controls showInteractive={false} position="bottom-left" />
             <Panel position="top-left" className="model-toolbar">
               <button onClick={() => setDialog({ kind: "rel", draft: {} })}>Yeni ilişki</button>
+              <button disabled={detecting || selectedTables.length < 2} onClick={detectSelected}
+                title="En az iki tablo kartı seçin">{detecting ? "İlişkiler aranıyor…" : "Otomatik ilişki"}</button>
+              <span role="status">{selectedTables.length >= 2 ? `${selectedTables.length} tablo seçili. ` : ""}{feedback}</span>
               <button onClick={() => setDialog({ kind: "manage" })}>İlişkileri yönet</button>
               <button onClick={arrange} title="Tabloları ilişkilere göre yeniden yerleştir">
                 Otomatik yerleştir
@@ -262,6 +292,7 @@ function ModelCanvas({
           selection={selection}
           onSelect={setSelection}
           onPreview={(t) => setDialog({ kind: "preview", table: t })}
+          onEditSource={(table) => setDialog({ kind: "source", table })}
           onEditRelationship={editRelationship}
           onRefresh={onRefreshTable}
           onTransform={onTransformTable}
@@ -282,6 +313,7 @@ function ModelCanvas({
       {dialog?.kind === "preview" && (
         <TablePreviewDialog table={dialog.table} rows={stats[dialog.table]?.rows ?? null} onClose={() => setDialog(null)} />
       )}
+      {dialog?.kind === "source" && <TableSourceDialog table={dialog.table} onClose={() => setDialog(null)} />}
     </ModelViewContext.Provider>
   );
 }

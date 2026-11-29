@@ -1,6 +1,6 @@
 import type { ActionIcon, Agg, FieldRef, ModelTable, ReportPage, ValueRef, Visual, VisualAction, VisualFormat, VisualType } from "@floem/client";
 import {
-  AGG_LABEL, SERIES, VISUAL_DEFS, VISUAL_GROUPS, safeActionIcon, valueLabel, type WellDef, type WellKey,
+  GridOptionButton, type GridOption, AGG_LABEL, SERIES, VISUAL_DEFS, VISUAL_GROUPS, safeActionIcon, valueLabel, type WellDef, type WellKey,
 } from "@floem/report";
 import { useEffect, useState, type ReactNode } from "react";
 import { FIELD_MIME, isMeasure, readPayload, usesField, type FieldPayload } from "./fields";
@@ -328,10 +328,17 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
   const measures = tables.flatMap((table) => table.olculer.map((measure) => measure.ad));
   const def = VISUAL_DEFS[visual.type];
   const set = (patch: Partial<VisualFormat>) => onChange({ ...visual, format: { ...f, ...patch } });
+  const gridOption = (option: GridOption, label: string) => {
+    const active = f[option] ?? (option === "gridSorting" && visual.type === "table" && !!visual.state?.sort);
+    return <GridOptionButton option={option} label={label} active={active} onToggle={() => set({ [option]: !active })} />;
+  };
   const isPie = visual.type === "pie" || visual.type === "donut";
-  const isChart = !!def.category || isPie || ["scatter", "treemap", "waterfall"].includes(visual.type);
+  const isChart = !!def.category || isPie || ["scatter", "treemap", "waterfall", "funnel"].includes(visual.type);
+  const canPositionLegend = !!def.category || isPie || visual.type === "scatter";
+  const labelsOnByDefault = isPie || visual.type === "treemap" || visual.type === "funnel";
   const colors = Array.isArray(f.colors) ? (f.colors as string[]) : [];
-  const swatches = isPie || visual.legend?.length ? 8 : Math.max(1, Math.min(8, visual.values.length));
+  const swatches = labelsOnByDefault || visual.legend?.length ? 8 : visual.type === "waterfall" ? 2 :
+    Math.max(1, Math.min(8, visual.values.length + (visual.type === "combo" ? visual.target?.length ?? 0 : 0)));
 
   if (visual.type === "container") return <><AppearancePanel visual={visual} onChange={onChange} /><ActionPanel visual={visual} pages={pages} page={page} measures={measures} onChange={onChange} /></>;
 
@@ -476,15 +483,30 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
       </Section>
       {isChart && (
         <Section title="Grafik">
+          {visual.type === "combo" && <label className="inline">
+            <input type="checkbox" checked={!!f.comboSecondaryAxis} onChange={e => set({ comboSecondaryAxis: e.target.checked })} />
+            Çizgiyi sağ eksende göster
+          </label>}
+          {["bar", "column", "stackedbar", "stackedcolumn", "combo"].includes(visual.type) && <label>
+            Kategori sırası
+            <select value={f.categoryOrder ?? (visual.type === "combo" ? "axis" : "value")} onChange={e => set({ categoryOrder: e.target.value === "axis" ? "axis" : "value" })}>
+              <option value="value">Değere göre azalan</option><option value="axis">Eksen sırası</option>
+            </select>
+          </label>}
+          {["bar", "column", "stackedbar", "stackedcolumn"].includes(visual.type) && !visual.legend?.length && f.categoryOrder !== "axis" && <label>
+            En yüksek kaç kategori
+            <input type="number" min={1} max={50} value={f.categoryLimit ?? 50}
+              onChange={e => set({ categoryLimit: Math.max(1, Math.min(50, Math.trunc(Number(e.target.value) || 50))) })} />
+          </label>}
           <label className="inline">
             <input
               type="checkbox"
-              checked={isPie ? f.dataLabels !== false : !!f.dataLabels}
+              checked={labelsOnByDefault ? f.dataLabels !== false : !!f.dataLabels}
               onChange={(e) => set({ dataLabels: e.target.checked })}
             />
             Veri etiketleri
           </label>
-          <label>
+          {canPositionLegend && <label>
             Gösterge
             <select value={f.legend ?? (isPie ? "right" : "top")} onChange={(e) => set({ legend: e.target.value as VisualFormat["legend"] })}>
               <option value="top">Üstte</option>
@@ -492,7 +514,7 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
               <option value="right">Sağda</option>
               <option value="none">Gizli</option>
             </select>
-          </label>
+          </label>}
           {def.category && (
             <>
               <label className="inline">
@@ -539,6 +561,10 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
             Satırları dönüşümlü renklendir
           </label>
           {visual.type !== "table" && !(visual.type === "treegrid" && f.gridDataMode === "server") && <>
+            <label>Başlangıç hiyerarşi düzeyi
+              <input type="number" min={1} max={Math.max(1, visual.group.length)} value={f.matrixInitialDepth ?? 1}
+                onChange={e => set({ matrixInitialDepth: Math.max(1, Math.min(visual.group.length, Math.trunc(Number(e.target.value) || 1))) })} />
+            </label>
             <label>Satır hiyerarşisi
               <select value={f.matrixRowLayout ?? (visual.type === "matrix" ? "columns" : "compact")}
                 onChange={(e) => set({ matrixRowLayout: e.target.value as "columns" | "compact" })}>
@@ -546,14 +572,12 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
                 <option value="compact">Girintili tek sütun</option>
               </select>
             </label>
-            <p className="hint">+ / − Düzey düğmeleri bir basamak açar veya kapatır. Excel çıktısında düzeyler ayrı sütunlarda, kapalı detaylar açılabilir satır gruplarındadır.</p>
+            <p className="hint">Tek oklu düğmeler hiyerarşiyi bir basamak açar veya kapatır. Excel çıktısında düzeyler ayrı sütunlarda, kapalı detaylar açılabilir satır gruplarındadır.</p>
           </>}
-          {visual.type === "treegrid" && f.gridDataMode === "server" && <>
-            <label className="inline"><input type="checkbox" checked={f.gridSearch !== false}
-              onChange={(e) => set({ gridSearch: e.target.checked })} />Dal gruplarında ara</label>
-            <label className="inline"><input type="checkbox" checked={f.showTotals !== false}
-              onChange={(e) => set({ showTotals: e.target.checked })} />Dal toplamını göster</label>
-          </>}
+          {visual.type === "treegrid" && <div className="grid-option-group" role="group" aria-label="Ağaç tablo araçları">
+            {gridOption("gridSearch", f.gridDataMode === "server" ? "Dal gruplarında ara" : "Ağaçta ara")}
+            {f.gridDataMode === "server" ? gridOption("showTotals", "Dal toplamını göster") : gridOption("gridSorting", "Ağaç sıralaması")}
+          </div>}
           {(visual.type === "table" || visual.type === "treegrid") && <>
             <label>Veri kapsamı<select aria-label="Tablo veri kapsamı" value={f.gridDataMode ?? "loaded"} onChange={(e) => set({ gridDataMode: e.target.value as "loaded" | "server" })}>
               <option value="loaded">Getirilen sonuçlar · mevcut davranış</option><option value="server">Sunucuda arama ve sayfalama</option>
@@ -566,28 +590,21 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
             </>}
           </>}
           {visual.type === "table" && <>
-            <p className="hint">Sıralamak için sütun başlığına tıklayın.</p>
-            <label className="inline"><input type="checkbox" checked={f.showTotals !== false}
-              onChange={(e) => set({ showTotals: e.target.checked })} />Genel toplamı göster</label>
-            <label className="inline"><input type="checkbox" checked={f.gridFilters !== false}
-              onChange={(e) => set({ gridFilters: e.target.checked })} />Sütun filtreleri</label>
-            <label className="inline"><input type="checkbox" checked={f.gridSearch !== false}
-              onChange={(e) => set({ gridSearch: e.target.checked })} />Tabloda ara</label>
-            <label className="inline"><input type="checkbox" checked={f.gridColumnChooser !== false}
-              onChange={(e) => set({ gridColumnChooser: e.target.checked })} />Sütun seçici</label>
-            <label className="inline"><input type="checkbox" checked={f.gridFitColumns === true}
-              onChange={(e) => set({ gridFitColumns: e.target.checked })} />Sütunları nesneye sığdır</label>
-            <label className="inline"><input type="checkbox" checked={f.gridRowCount !== false}
-              onChange={(e) => set({ gridRowCount: e.target.checked })} />Satır sayısını göster</label>
-            <p className="hint">Arama veya sütun filtreleri kapatılınca etkin filtreleri temizlenir.</p>
-            <label className="inline"><input type="checkbox" checked={f.gridPinFirstColumn === true}
-              onChange={(e) => set({ gridPinFirstColumn: e.target.checked })} />İlk sütunu sabitle</label>
-            {f.gridDataMode !== "server" && <><label className="inline"><input type="checkbox" checked={f.gridPagination === true}
-              onChange={(e) => set({ gridPagination: e.target.checked })} />Sayfalama</label>
-            {f.gridPagination === true && <label>Sayfa başına satır
+            <div className="grid-option-group" role="group" aria-label="Tablo araçları">
+              {gridOption("gridFilters", "Sütun filtreleri")}
+              {gridOption("gridSorting", "Sütun başlığından sıralama")}
+              {gridOption("gridSearch", "Tabloda ara")}
+              {gridOption("gridColumnChooser", "Sütun seçici")}
+              {gridOption("gridFitColumns", "Sütunları nesneye sığdır")}
+              {gridOption("gridPinFirstColumn", "İlk sütunu sabitle")}
+              {gridOption("gridRowCount", "Satır sayısını göster")}
+              {gridOption("showTotals", "Genel toplamı göster")}
+              {f.gridDataMode !== "server" && gridOption("gridPagination", "Sayfalama")}
+            </div>
+            {f.gridDataMode !== "server" && f.gridPagination === true && <label>Sayfa başına satır
               <select value={Number(f.gridPageSize) || 100} onChange={(e) => set({ gridPageSize: Number(e.target.value) })}>
                 {[25, 50, 100, 250].map((n) => <option key={n} value={n}>{n}</option>)}
-              </select></label>}</>}
+              </select></label>}
           </>}
           {visual.type === "table" && (
             <>
@@ -649,7 +666,7 @@ function FormatPanel({ visual, page, pages, tables, onChange }: { visual: Visual
             >
               <option value="list">Liste</option>
               <option value="dropdown">Açılır liste</option>
-              <option value="range">Aralık (tarih / sayı)</option>
+              <option value="range">Aralık (tarih / sayı / metin)</option>
             </select>
           </label>
         </Section>

@@ -88,7 +88,7 @@ export async function testServerGrid({ call, evaluate, waitFor, input }) {
     const shot = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(join(resolve(process.env.FLOEM_UI_ARTIFACT_DIR), 'f09-tree-expanded.png'), Buffer.from(shot.data, 'base64'));
   }
-  await evaluate('[...document.querySelectorAll("button")].find(e=>e.textContent==="Dalları kapat").click()');
+  await evaluate(`${byLabel("Dalları kapat")}.click()`);
   await waitFor(`!document.querySelector(${JSON.stringify(branch)})`);
   if (process.env.FLOEM_UI_ARTIFACT_DIR) {
     const shot = await call('Page.captureScreenshot', { format: 'png' });

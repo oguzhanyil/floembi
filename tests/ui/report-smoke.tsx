@@ -17,6 +17,8 @@ import { InspectorFixture } from "./InspectorFixture";
 import { ProcessFixture } from "./ProcessFixture";
 import { AnalyticsFixture, fixtureMetric } from "./AnalyticsFixture";
 import { ScenarioFixture, fixtureScenario, scenarioDefinition } from "./ScenarioFixture";
+import { App as WebApp } from "../../apps/web/src/App";
+import { VisualConsistencyFixture } from "./VisualConsistencyFixture";
 
 const result = (value: number | null): VisualResult => ({
   columns: [{ name: "Tutar", kind: "value", type: "double" }], rows: [[value]], truncated: false,
@@ -27,7 +29,7 @@ Object.assign(window, { repairVisual: () => { broken = false; rejected = false; 
 const run = (id: string) => async () => {
   if (id === "broken" && broken) return { ...result(1), rows: null } as unknown as VisualResult;
   if (id === "rejected" && rejected) throw new Error("Deneme sorgusu hatası");
-  return result(id === "null" ? null : id === "zero" ? 0 : 42);
+  return result(id.startsWith("null") ? null : id === "zero" ? 0 : 42);
 };
 const noop = () => {};
 const visual = (id: string, overrides: Partial<Visual> = {}): Visual => ({
@@ -35,6 +37,7 @@ const visual = (id: string, overrides: Partial<Visual> = {}): Visual => ({
   values: [{ table: "T", column: "N", agg: "sum" }], filters: [], format: { showTitle: false }, ...overrides,
 });
 const fixtures = [
+  visual("null-gauge", { type: "gauge" }), visual("null-progress", { type: "progress" }),
   ...["broken", "rejected", "zero", "null"].map((id) => visual(id)),
   visual("heading", { type: "text", h: 46, format: { showTitle: false, padding: 0, fontSize: 30, text: "Satış Özeti" } }),
   visual("grow", { type: "text", h: 24, format: { showTitle: false, padding: 0, textOverflow: "grow", text: "Uzun açıklama\nİkinci satır\nÜçüncü satır" } }),
@@ -52,7 +55,7 @@ const menuReport: ReportDefinition = { version: 1, scenarios: [scenarioDefinitio
     group: type === "lineage" ? ["Kaynak", "Hedef", "KaynakAd", "HedefAd", "Birim", "İlişki"].map((column) => ({ table: "T", column })) : [ { table: "T", column: "Bölge" }, ...(["matrix", "treegrid"].includes(type) ? [{ table: "T", column: "Şehir" }] : []) ],
     legend: [ { table: "T", column: type === "lineage" ? "Kök" : "Dönem" } ],
     values: [{ table: "T", column: "N", agg: "sum" }, ...(["scatter", "tolerance"].includes(type) ? [{ table: "T", column: "N", agg: "max" as const }] : []), ...(type === "tolerance" ? [{ table: "T", column: "N", agg: "max" as const }] : [])],
-    format: { showTitle: false, scenarioId: type === "scenario" ? "sales.margin" : undefined, metricId: type === "signal" ? "sales.net" : undefined, text: "Nesne metni", action: type === "button" ? { type: "page", pageId: "second" } : undefined },
+    format: { showTitle: false, gridSearch: type === "treegrid", scenarioId: type === "scenario" ? "sales.margin" : undefined, metricId: type === "signal" ? "sales.net" : undefined, text: "Nesne metni", action: type === "button" ? { type: "page", pageId: "second" } : undefined },
   })) }, { id: "second", name: "İkinci sayfa", width: 1280, height: 860, visuals: [] }] };
 let holdMenuQueries = false;
 const heldMenuQueries: (() => void)[] = [];
@@ -97,6 +100,8 @@ function App() {
   const [mode, setMode] = useState("fixtures");
   const [allReport, setAllReport] = useState(menuReport);
   Object.assign(window, { setTestMode: setMode, menuTypes, setAllReport, auditReport });
+  if (mode === "paged-web") return <WebApp />;
+  if (mode === "visual-consistency") return <VisualConsistencyFixture />;
   if (mode === "grid") return <GridFixture />;
   if (mode === "matrix") return <MatrixFixture />;
   if (mode === "layout") return <LayoutFixture />;

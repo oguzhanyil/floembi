@@ -29,7 +29,7 @@ interface Menu {
  */
 export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: string; onClose: () => void }) {
   const client = useClient();
-  const { doc, setDoc } = useDocument();
+  const { doc, setDoc, flushPaged } = useDocument();
   const tables = useMemo(() => (doc?.model.tablolar ?? []).filter((t) => t.sorgu), [doc]);
   const original = useMemo(
     () => Object.fromEntries(tables.map((t) => [t.ad, t.sorgu?.adimlar ?? []])) as Record<string, TransformStep[]>,
@@ -145,22 +145,14 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
   };
 
   async function applyAll() {
+    if (!doc || !changed.length) { onClose(); return; }
     setApplying(true);
     setError(null);
-    const all: string[] = [];
     try {
-      // birleştirme/ekleme ile başka tabloya başvuran tablolar sona
-      const refs = (t: string) =>
-        (steps[t] ?? []).some((s) => s.tur === "sorgu_birlestir" || s.tur === "sorgu_ekle");
-      const order = [...changed].sort((a, b) => Number(refs(a.ad)) - Number(refs(b.ad)));
-      let last = null;
-      for (const t of order) {
-        const r = await client.applySteps(t.ad, steps[t.ad] ?? []);
-        all.push(...r.warnings);
-        last = r.document;
-      }
-      if (last) setDoc(last);
-      if (all.length) setWarnings(all);
+      await flushPaged();
+      const result = await client.applyStepBatch(doc.id, changed.map(t => ({ table: t.ad, adimlar: steps[t.ad] ?? [] })));
+      setDoc(result.document);
+      if (result.warnings.length) setWarnings(result.warnings);
       else onClose();
     } catch (e) {
       setError(toUiError(e));

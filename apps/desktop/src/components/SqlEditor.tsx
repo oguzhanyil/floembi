@@ -18,6 +18,7 @@ export const SqlEditor = forwardRef<SqlEditorHandle, { initial: string; onRun: (
       const ed = monaco.editor.create(host.current!, {
         value: initial,
         language,
+        placeholder: "SELECT … FROM … WHERE …",
         automaticLayout: true,
         minimap: { enabled: false },
         fontSize: 13,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FloemApiError,
   latestReports,
@@ -53,17 +53,21 @@ export function PagedViewer({
   library,
   runner,
   initial,
+  dataRev,
+  showReportSelector = true,
 }: {
   library: PagedLibrary;
   runner: PagedRunner;
   initial?: string;
+  dataRev?: number | string;
+  showReportSelector?: boolean;
 }) {
   const reports = latestReports(library);
   const [id, setId] = useState(initial ?? reports[0]?.id ?? "");
   const report = reports.find((r) => r.id === id) ?? reports[0];
   const defaults = (id: string) =>
     Object.fromEntries(
-      (reports.find((r) => r.id === id)?.params ?? []).map((p) => [p.label, p.default ?? ""]),
+      (reports.find((r) => r.id === id)?.params ?? []).map((p) => [p.label, p.key ? "" : p.default ?? ""]),
     );
   const [values, setValues] = useState<Record<string, Scalar>>(() => defaults(id));
   const [applied, setApplied] = useState<Record<string, Scalar>>(() => defaults(id));
@@ -71,24 +75,71 @@ export function PagedViewer({
   const [result, setResult] = useState<PrintOutput>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkingLatest, setCheckingLatest] = useState(false);
+  const requestNumber = useRef(0);
+  const liveRequest = useRef<{ runner: PagedRunner; report: string; applied: typeof applied } | null>(null);
+  const lastSelection = useRef<{ report: string; applied: typeof applied; key: string | null } | null>(null);
+  const keyParam = report?.params.find(p => p.key);
+  useEffect(() => () => { ++requestNumber.current; }, []);
   useEffect(() => {
-    let current = true;
+    const live = liveRequest.current;
+    // A dataset notification can arrive before its live preview response.
+    if (live && live.report === report?.id && live.runner === runner && live.applied === applied) return;
+    liveRequest.current = null;
+    setCheckingLatest(false);
+    const request = ++requestNumber.current;
     setResult(undefined);
     setError("");
     setPage(0);
-    if (report)
+    if (report) {
+      const last = lastSelection.current;
+      const params = keyParam && last?.report === report.id && last.applied === applied
+        ? { ...applied, [keyParam.label]: last.key } : applied;
       runner
-        .preview(report.id, applied)
+        .preview(report.id, params)
         .then((r) => {
-          if (current) setResult(r);
+          if (requestNumber.current === request) {
+            setResult(r);
+            if (keyParam && r.navigation) {
+              const selected = r.navigation.current ?? "";
+              setValues(v => ({ ...v, [keyParam.label]: selected }));
+            }
+          }
         })
         .catch((e) => {
-          if (current) setError(problem(e));
+          if (requestNumber.current === request) setError(problem(e));
         });
+    }
     return () => {
-      current = false;
+      if (requestNumber.current === request) ++requestNumber.current;
     };
-  }, [runner, report, applied]);
+  }, [runner, report, applied, dataRev]);
+
+  async function goToLatest() {
+    if (!report || !keyParam || liveRequest.current) return;
+    const params = { ...applied };
+    delete params[keyParam.label];
+    const request = ++requestNumber.current;
+    liveRequest.current = { runner, report: report.id, applied };
+    setCheckingLatest(true);
+    setError("");
+    try {
+      const next = await runner.preview(report.id, params, true);
+      if (request !== requestNumber.current) return;
+      const key = next.navigation?.current ?? null;
+      lastSelection.current = { report: report.id, applied, key };
+      setResult(next);
+      setValues({ ...applied, [keyParam.label]: key ?? "" });
+      setPage(0);
+    } catch (e) {
+      if (request === requestNumber.current) setError(problem(e));
+    } finally {
+      if (request === requestNumber.current) {
+        liveRequest.current = null;
+        setCheckingLatest(false);
+      }
+    }
+  }
   async function save(ext: string) {
     if (!result || !report) return;
     setBusy(true);
@@ -100,7 +151,8 @@ export function PagedViewer({
         const { pagedHtml } = await import("./pagedHtml");
         blob = pagedHtml(result);
       } else if (ext === "docx") {
-        const response = await runner.word(report.id, applied);
+        const response = await runner.word(report.id, keyParam && result.navigation
+          ? { ...applied, [keyParam.label]: result.navigation.current } : applied);
         blob = new Blob([Uint8Array.from(atob(response.word), (c) => c.charCodeAt(0))], {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
@@ -152,7 +204,7 @@ export function PagedViewer({
   return (
     <section className="paged-view" aria-label="Sayfalı rapor önizlemesi">
       <div className="paged-controls">
-        <label>
+        {showReportSelector && <label>
           Rapor
           <select
             value={report?.id}
@@ -170,7 +222,7 @@ export function PagedViewer({
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         {report?.params.map((p, i) => (
           <label key={p.label}>
             {p.label}
@@ -179,7 +231,14 @@ export function PagedViewer({
               type={p.kind === "date" ? "date" : p.kind === "number" ? "number" : "text"}
               list={p.kind === "choice" ? "paged-options-" + i : undefined}
               value={String(values[p.label] ?? "")}
+              disabled={checkingLatest}
               onChange={(e) => setValues({ ...values, [p.label]: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setApplied({ ...values });
+                }
+              }}
             />
             {p.kind === "choice" && (
               <datalist id={"paged-options-" + i}>
@@ -190,14 +249,31 @@ export function PagedViewer({
             )}
           </label>
         ))}
-        {Boolean(report?.params.length) && <button onClick={() => setApplied({ ...values })}>Uygula</button>}
+        {Boolean(report?.params.length) && <button disabled={checkingLatest} onClick={() => setApplied({ ...values })}>Uygula</button>}
+        {keyParam && <div className="record-arrows" role="group" aria-label="Belge gezinmesi">
+          {([["first", "İlk belge", "|←"], ["previous", "Önceki belge", "←"],
+             ["next", "Sonraki belge", "→"], ["last", "Son belge", "→|"]] as const).map(([action, label, icon]) => {
+            const target = result?.navigation?.[action];
+            return <button key={action} title={label} aria-label={label}
+              disabled={busy || checkingLatest || (action !== "last" && (target == null || target === result?.navigation?.current))}
+              onClick={() => { if (action === "last") { void goToLatest(); } else if (target != null) {
+                const next = { ...applied, [keyParam.label]: target };
+                setValues(next); setApplied(next);
+              } }}>{icon}</button>;
+          })}
+          {checkingLatest && <span role="status">Son belge kontrol ediliyor…</span>}
+          {result?.navigation?.total != null && <span className="record-position" role="status">
+            Kayıt {result.count && result.navigation.position != null ? result.navigation.position.toLocaleString("tr-TR") : result.navigation.total ? "—" : "0"} / {result.navigation.total.toLocaleString("tr-TR")}
+          </span>}
+          {!checkingLatest && result?.latestFromSnapshot && <small role="status">Kayıtlı veriden</small>}
+        </div>}
         {result && (
           <>
             <button aria-label="Önceki sayfa" disabled={!page} onClick={() => setPage(page - 1)}>
               ‹
             </button>
             <span>
-              {page + 1} / {result.pages.length} · {result.count.toLocaleString("tr-TR")} kayıt
+              Sayfa {page + 1} / {result.pages.length}{!keyParam && ` · ${result.count.toLocaleString("tr-TR")} kayıt`}
             </span>
             <button
               aria-label="Sonraki sayfa"
@@ -206,13 +282,13 @@ export function PagedViewer({
             >
               ›
             </button>
-            <button disabled={busy} onClick={() => void print()}>
+            <button disabled={busy || checkingLatest} onClick={() => void print()}>
               Yazdır
             </button>
             {["pdf", "xlsx", "docx", "csv", "html"].map((ext, i) => (
               <button
                 key={ext}
-                disabled={busy || (!result.sheet.length && (ext === "csv" || ext === "xlsx"))}
+                disabled={busy || checkingLatest || (!result.sheet.length && (ext === "csv" || ext === "xlsx"))}
                 onClick={() => void save(ext)}
               >
                 {["PDF", "Excel", "Word", "CSV", "HTML"][i]}

@@ -100,7 +100,7 @@ function alignRect(r: Rect, mode: Drag["mode"], others: Rect[], page: { width: n
 /** Sabit boyutlu rapor sayfası (Power BI'daki 16:9 tuval); görseller taşınır ve boyutlandırılır. */
 export function PageCanvas({
   page, onSelect, onChange, onDelete, onDropField, onDropOnVisual, dataRev, cross, setCross, columnOf, run,
-  pages, pageFilters, onDrillThrough, banner, previewActions, visibleOverrides, previewStates, onPreviewState, onAction,
+  pages, pageFilters, onDrillThrough, banner, onBack, previewActions, visibleOverrides, previewStates, onPreviewState, onAction,
   onDuplicate, onShiftLayer, onFormat, theme, selection, onSelection, onPageChange, onGestureStart, onGestureEnd, onGroup, onUngroup, layout, viewKey, allowStructure = true, components,
 }: {
   page: ReportPage;
@@ -120,6 +120,7 @@ export function PageCanvas({
   pageFilters: FilterRef[];
   onDrillThrough: (t: DrillTarget) => void;
   banner?: ReactNode;
+  onBack?: () => void;
   selectedId: string | null;
   selection: string[];
   onSelection: (ids: string[]) => void;
@@ -253,7 +254,7 @@ export function PageCanvas({
 
 
   return (
-    <ReportViewport page={page} theme={theme} viewKey={viewKey} width={page.width} height={layout.height} banner={banner}
+    <ReportViewport page={page} theme={theme} viewKey={viewKey} width={page.width} height={layout.height} banner={banner} onBack={onBack}
       onBackground={() => { if (!previewActions) onSelect(null); setCross(null); }}>
       {(scale) => (
       <ReportThemeScope theme={theme}

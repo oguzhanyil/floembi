@@ -19,7 +19,7 @@ from ..model.semantic import find_ambiguity
 from .loader import qident
 from .types import tip_family
 
-DATA_SCHEMA = "veri"
+
 
 
 @dataclass
@@ -38,37 +38,40 @@ def _phys(c: Sutun) -> str:
 
 
 class _Profile:
-    def __init__(self, cur: duckdb.DuckDBPyConnection, tanim: ModelTanimi):
+    def __init__(self, cur: duckdb.DuckDBPyConnection):
         self.cur = cur
-        self.tables = {t.ad.lower(): t for t in tanim.tablolar}
         self._rows: dict[str, int] = {}
         self._unique: dict[tuple[str, str], bool] = {}
 
     def rows(self, t: Tablo) -> int:
         if t.ad not in self._rows:
             self._rows[t.ad] = self.cur.execute(
-                f"SELECT count(*) FROM {qident(DATA_SCHEMA)}.{qident(t.kaynak.tablo)}"
+                f"SELECT count(*) FROM {qident(t.kaynak.katman)}.{qident(t.kaynak.tablo)}"
             ).fetchone()[0]
         return self._rows[t.ad]
 
     def unique_non_null(self, t: Tablo, c: Sutun) -> bool:
         k = (t.ad, c.ad)
         if k not in self._unique:
-            n, d, nn = self.cur.execute(
-                f"SELECT count(*), count(DISTINCT {qident(_phys(c))}), count({qident(_phys(c))}) "
-                f"FROM {qident(DATA_SCHEMA)}.{qident(t.kaynak.tablo)}"
-            ).fetchone()
-            self._unique[k] = n > 1 and d == n and nn == n
+            table = f"{qident(t.kaynak.katman)}.{qident(t.kaynak.tablo)}"
+            column = qident(_phys(c))
+            counts = f"SELECT count(*), count(DISTINCT {column})"
+            # İlk vektörde tekrar veya NULL varsa bu alan kesin olarak birincil taraf olamaz.
+            n, d = self.cur.execute(f"{counts} FROM (SELECT {column} FROM {table} LIMIT 2048) s").fetchone()
+            if n == 2048 and n == d:
+                n, d = self.cur.execute(f"{counts} FROM {table}").fetchone()
+                self._rows[t.ad] = n
+            self._unique[k] = n > 1 and d == n
         return self._unique[k]
 
     def one_side_columns(self, t: Tablo) -> list[Sutun]:
         keys = [c for c in t.sutunlar if c.anahtar]
         if keys:
             return keys if len(keys) == 1 else []      # birleşik anahtar "bir" tarafı olamaz
-        # Anahtar bilgisi yok (görünüm ya da SQL sorgusu): verideki benzersizliğe bak
+        # Görünüm ve SQL sorguları: benzersizlik yalnızca eşleşen sütunlarda sınanır.
         return [
             c for c in t.sutunlar
-            if not c.gizli and tip_family(c.tip) in ("num", "string") and self.unique_non_null(t, c)
+            if c.ifade is None and not c.gizli and tip_family(c.tip) in ("num", "string")
         ]
 
 
@@ -76,23 +79,25 @@ def detect(
     cur: duckdb.DuckDBPyConnection,
     tanim: ModelTanimi,
     new_tables: set[str],
-    foreign_keys: list[tuple[str, ForeignKey]] | None = None,
+    foreign_keys: list[tuple[str, str, ForeignKey]] | None = None,
+    *, selected_only: bool = False,
 ) -> list[Suggestion]:
     """`new_tables` içindeki tablolardan en az birine dokunan yeni ilişkileri önerir.
 
     foreign_keys: (veritabanı, ForeignKey) çiftleri; tablolar `sorgu` alanıyla eşlenir.
     Dönen ilişkiler `tanim.iliskiler`e eklenmeye hazırdır (etkin/pasif ayarlı).
     """
-    prof = _Profile(cur, tanim)
+    prof = _Profile(cur)
     new_l = {n.lower() for n in new_tables}
     existing = list(tanim.iliskiler)
     taken = {(r.kimden.lower(), r.kime.lower()) for r in existing}
     taken |= {(b, a) for a, b in taken}
 
-    by_source: dict[tuple[str, str, str], Tablo] = {}
-    for t in tanim.tablolar:
+    tables = [t for t in tanim.tablolar if not selected_only or t.ad.lower() in new_l]
+    by_source: dict[tuple[str, str, str, str], Tablo] = {}
+    for t in tables:
         if t.sorgu and t.sorgu.tablo:
-            by_source[((t.sorgu.veritabani or "").lower(), (t.sorgu.sema or "dbo").lower(), t.sorgu.tablo.lower())] = t
+            by_source[(t.sorgu.kaynak, (t.sorgu.veritabani or "").lower(), (t.sorgu.sema or "dbo").lower(), t.sorgu.tablo.lower())] = t
 
     def col_by_phys(t: Tablo, name: str) -> Sutun | None:
         for c in t.sutunlar:
@@ -104,14 +109,14 @@ def detect(
 
     # 1) yabancı anahtarlar
     fks = foreign_keys or []
-    per_constraint: dict[tuple[str, str], int] = {}
-    for db, fk in fks:
-        per_constraint[(db, fk.constraint)] = per_constraint.get((db, fk.constraint), 0) + 1
-    for db, fk in fks:
-        if fk.constraint and per_constraint[(db, fk.constraint)] > 1:
+    per_constraint: dict[tuple[str, str, str], int] = {}
+    for source, db, fk in fks:
+        per_constraint[(source, db, fk.constraint)] = per_constraint.get((source, db, fk.constraint), 0) + 1
+    for source, db, fk in fks:
+        if fk.constraint and per_constraint[(source, db, fk.constraint)] > 1:
             continue
-        a = by_source.get((db.lower(), fk.from_schema.lower(), fk.from_table.lower()))
-        b = by_source.get((db.lower(), fk.to_schema.lower(), fk.to_table.lower()))
+        a = by_source.get((source, db.lower(), fk.from_schema.lower(), fk.from_table.lower()))
+        b = by_source.get((source, db.lower(), fk.to_schema.lower(), fk.to_table.lower()))
         if not a or not b or a is b or not ({a.ad.lower(), b.ad.lower()} & new_l):
             continue
         ca, cb = col_by_phys(a, fk.from_column), col_by_phys(b, fk.to_column)
@@ -120,7 +125,6 @@ def detect(
             candidates.append(((0, 0, 0), Suggestion(r, "yabancı anahtar")))
 
     # 2) ad eşleşmesi
-    tables = tanim.tablolar
     for b in tables:
         ones = prof.one_side_columns(b)
         if not ones:
@@ -128,11 +132,13 @@ def detect(
         for a in tables:
             if a is b or not ({a.ad.lower(), b.ad.lower()} & new_l):
                 continue
-            a_cols = {c.ad.lower(): c for c in a.sutunlar}
+            a_cols = {c.ad.lower(): c for c in a.sutunlar if c.ifade is None}
             a_keys = [c for c in a.sutunlar if c.anahtar]
             for cb in ones:
                 ca = a_cols.get(cb.ad.lower())
                 if ca is None or tip_family(ca.tip) != tip_family(cb.tip):
+                    continue
+                if not cb.anahtar and not prof.unique_non_null(b, cb):
                     continue
                 a_unique = (len(a_keys) == 1 and a_keys[0] is ca) or (not a_keys and prof.unique_non_null(a, ca))
                 if a_unique:

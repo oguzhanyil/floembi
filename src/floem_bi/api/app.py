@@ -26,7 +26,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from ..compiler import CompileError, QueryRequest, SqlGenerator, UserInfo
-from ..compiler import ir
+from ..compiler.filters import field_filter
 from ..dax import DaxSyntaxError, parse
 from ..engine.duckdb_engine import DuckDBEngine
 from ..model import ModelError, SemanticModel
@@ -74,24 +74,6 @@ def _json_value(v):
     return v
 
 
-def _filter_expr(col, f: FilterIn) -> ir.Expr:
-    c = ir.Col(col)
-    vals = tuple(ir.Lit(v) for v in f.values)
-    if f.op in ("in", "not_in"):
-        if not vals:
-            raise CompileError(f"{col}: '{f.op}' en az bir değer ister")
-        e = ir.InList(c, vals)
-        return ir.Not(e) if f.op == "not_in" else e
-    if f.op == "between":
-        if len(vals) != 2:
-            raise CompileError(f"{col}: 'between' iki değer ister")
-        return ir.Bin("AND", ir.Bin(">=", c, vals[0]), ir.Bin("<=", c, vals[1]))
-    if len(vals) != 1:
-        raise CompileError(f"{col}: '{f.op}' tek değer ister")
-    op = {"eq": "=", "ne": "<>", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}[f.op]
-    return ir.Bin(op, c, vals[0])
-
-
 def create_app(model_path: str, db_path: str) -> FastAPI:
     model = SemanticModel.from_yaml(model_path)
     errors = model.validate()
@@ -107,7 +89,7 @@ def create_app(model_path: str, db_path: str) -> FastAPI:
             req = QueryRequest(
                 group_by=[model.col_key(g) for g in q.group_by],
                 measures=q.measures,
-                filters=[(model.col_key(f.column), _filter_expr(model.col_key(f.column), f)) for f in q.filters],
+                filters=[(model.col_key(f.column), field_filter(model.col_key(f.column), f.op, f.values)) for f in q.filters],
                 order_by=[(o.name, o.desc) for o in q.order_by],
                 limit=q.limit,
             )
@@ -150,12 +132,11 @@ def create_app(model_path: str, db_path: str) -> FastAPI:
         except DaxSyntaxError as e:
             return {"ok": False, "errors": [{"message": e.message, "start": e.span.start, "end": e.span.end}]}
         try:
-            from ..compiler import MeasureCompiler
-            MeasureCompiler(model).expression(v.expression, ir.Context())
-        except CompileError as e:
-            span = e.span
+            SqlGenerator(model).compile(QueryRequest([], [], expressions=[("Değer", v.expression)]))
+        except (CompileError, ModelError) as e:
+            span = e.span if isinstance(e, CompileError) else None
             return {"ok": False, "errors": [{
-                "message": e.message,
+                "message": e.message if isinstance(e, CompileError) else str(e),
                 "start": span.start if span else None,
                 "end": span.end if span else None,
             }]}

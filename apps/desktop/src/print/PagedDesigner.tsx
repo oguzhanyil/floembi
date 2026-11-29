@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ToolButton, ToolIcon } from "../components/ToolIcon";
 import {
   latestReports,
   type ItemKind,
@@ -16,8 +17,12 @@ import { Choice, Num, PagedProperties } from "./PagedProperties";
 import { bands, item, newReport, paperWidth, tools } from "./pagedModel";
 import "./pagedDesigner.css";
 
-export function PagedDesigner() {
-  const { doc, editPaged, flushPaged } = useDocument(),
+const fieldOrder = new Intl.Collator("tr", { numeric: true, sensitivity: "base" });
+const searchName = (s: string) => s.toLocaleLowerCase("tr").replaceAll("ı", "i");
+const zoomLevels = [0.25, 0.5, 0.6, 0.75, 0.85, 1, 1.25, 1.5, 1.75, 2];
+
+export function PagedDesigner({ id, selectReport, picker }: { id: string; selectReport(id: string): void; picker: ReactNode }) {
+  const { doc, editPaged, flushPaged, reload } = useDocument(),
     client = useClient();
   const library = doc!.paginated ?? { reports: [] },
     catalog = latestReports(library),
@@ -27,12 +32,19 @@ export function PagedDesigner() {
       .find((t) => t.ad === name)
       ?.sutunlar.filter((c) => !c.gizli)
       .map((c) => c.ad) ?? [];
-  const [id, setId] = useState(catalog[0]?.id ?? ""),
-    [source, setSource] = useState(tables[0]?.ad ?? "");
+  const [source, setSource] = useState(tables[0]?.ad ?? "");
   const [starter, setStarter] = useState("canvas");
+  const [propertiesOpen, setPropertiesOpen] = useState(true);
+  const [fieldSearch, setFieldSearch] = useState("");
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const inspector = useRef<HTMLLabelElement>(null);
+  const studio = useRef<HTMLDivElement>(null);
+  const newDialog = useRef<HTMLDialogElement>(null);
   const [bandKey, setBandKey] = useState("detail"),
-    [selected, setSelected] = useState(""),
-    [preview, setPreview] = useState(false);
+    [selection, setSelection] = useState<string[]>([]),
+    [preview, setPreview] = useState(() => !!catalog.find(r => r.id === id)?.params.some(p => p.key));
+  const selected = selection.length === 1 ? selection[0] : "";
+  const setSelected = (id: string) => setSelection(id ? [id] : []);
   const [grid, setGrid] = useState(2),
     [zoom, setZoom] = useState(0.85),
     [draw, setDraw] = useState(false),
@@ -45,11 +57,40 @@ export function PagedDesigner() {
     future = useRef<PagedLibrary[]>([]);
   const t = catalog.find((r) => r.id === id) ?? catalog[0],
     fields = tableFields(t?.table ?? source);
+  const [activeId, setActiveId] = useState(id);
+  if (id !== activeId) {
+    setActiveId(id);
+    setFieldSearch("");
+    setSelected("");
+    setBandKey("detail");
+    setVersion("");
+    setPreview(!!t?.params.some(p => p.key));
+  }
   const key = (b: PrintBand) => b.kind + (b.group || ""),
     b = t?.bands.find((x) => key(x) === bandKey) ?? t?.bands.find((x) => x.kind === "detail");
   const o = b?.objects.find((x) => x.id === selected),
     width = t ? paperWidth(t) : 186;
-  const runner = useMemo(() => client.pagedRunner(doc!.id), [client, doc!.id]);
+  const query = searchName(fieldSearch.trim());
+  const visibleFields = fields.filter(f => searchName(f).includes(query)).sort(fieldOrder.compare);
+  useEffect(() => {
+    const row = selectedRow.current;
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const top = row.offsetTop, bottom = top + row.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [selected, preview, bandKey]);
+  const runner = useMemo(() => {
+    const api = client.pagedRunner(doc!.id);
+    return {
+      ...api,
+      preview: async (...args: Parameters<typeof api.preview>) => {
+        const result = await api.preview(...args);
+        if (args[2] && !result.latestFromSnapshot) await reload();
+        return result;
+      },
+    };
+  }, [client, doc!.id, reload]);
   function put(report: PagedReport) {
     past.current = [...past.current.slice(-49), library];
     future.current = [];
@@ -61,9 +102,26 @@ export function PagedDesigner() {
           : library.reports.map((r, i) => (i === before ? report : r)),
     });
     setNotice("");
-    setId(report.id);
+    setActiveId(report.id);
+    selectReport(report.id);
   }
   const edit = (p: Partial<PagedReport>) => put({ ...t, ...p });
+  function changeTable(table: string) {
+    const columns = new Set(tables.find(v => v.ad === table)?.sutunlar.map(c => c.ad));
+    const used = [
+      ...[...t.groups, ...t.params, ...t.sort].map(v => v.field),
+      ...t.bands.flatMap(b => b.objects.flatMap(o => [
+        o.field, o.column, o.measure, o.rule?.field, o.formula?.field, o.formula?.other, o.formula?.condition?.field,
+      ])),
+    ];
+    const missing = [...new Set(used.filter((f): f is string => !!f && !columns.has(f)))];
+    edit({ table });
+    setFieldSearch("");
+    setGroup("");
+    setParam("");
+    setSort("");
+    if (missing.length) setNotice("Yeni tabloda bulunmayan alanları tasarımda güncelleyin: " + missing.join(", "));
+  }
   const replace = (old: PrintBand, next: PrintBand) =>
     edit({ bands: t.bands.map((v) => (v === old ? next : v)) });
   function valid(band: PrintBand) {
@@ -117,11 +175,13 @@ export function PagedDesigner() {
       setSelected(copy.id);
     }
   }
-  function remove(b: PrintBand, o: PrintItem) {
-    if (!o.locked) {
-      replace(b, { ...b, objects: b.objects.filter((v) => v.id !== o.id) });
-      setSelected("");
-    }
+  function removeSelection() {
+    const ids = new Set(selection);
+    const removable = t.bands.flatMap(b => b.objects.filter(o => ids.has(o.id) && !o.locked));
+    if (!removable.length) return;
+    const removed = new Set(removable.map(o => o.id));
+    edit({ bands: t.bands.map(b => ({ ...b, objects: b.objects.filter(o => !removed.has(o.id)) })) });
+    setSelection(selection.filter(id => !removed.has(id)));
   }
   function history(redo: boolean) {
     const from = redo ? future : past,
@@ -130,9 +190,29 @@ export function PagedDesigner() {
     if (before) {
       to.current.push(library);
       editPaged(before);
+      setSelected("");
       setNotice("");
     }
   }
+  useEffect(() => {
+    if (preview || !t) return;
+    function shortcut(e: KeyboardEvent) {
+      const target = e.target;
+      if (e.defaultPrevented || e.altKey || document.querySelector("dialog:modal") ||
+        !(target instanceof HTMLElement) || (target !== document.body && !studio.current?.contains(target)) ||
+        target.isContentEditable || target.closest("input, textarea, select")) return;
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (key === "z" || key === "y")) {
+        e.preventDefault();
+        history(key === "y" || e.shiftKey);
+      } else if (e.key === "Delete" && selection.length) {
+        e.preventDefault();
+        removeSelection();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
   function add(band: PrintBand, kind: ItemKind, x = 0, y = 0, field = fields[0], w?: number, h?: number) {
     const flow = kind === "subreport" || kind === "crossTab",
       existing = band.objects.find((o) => o.kind === "subreport" || o.kind === "crossTab");
@@ -190,55 +270,29 @@ export function PagedDesigner() {
   }
   const versions = library.reports.filter((r) => r.id === t?.id).sort((a, b) => b.version - a.version);
   return (
-    <div className="pg-studio">
+    <div className="pg-studio" ref={studio}>
       <div className="pg-toolbar">
-        <Choice
-          label="Kütüphane"
-          options={catalog.map((r) => [r.id, (r.category ? r.category + " / " : "") + r.name])}
-          value={t?.id}
-          change={(v) => {
-            setId(v);
-            setSelected("");
-            setBandKey("detail");
-            setPreview(false);
-            setVersion("");
-          }}
-        />
-        <Choice
-          label="Yeni rapor kaynağı"
-          empty="Bağlantısız belge"
-          value={source}
-          options={tables.map((v) => v.ad)}
-          change={setSource}
-        />
-        <Choice
-          label="Başlangıç düzeni"
-          value={source ? starter : "canvas"}
-          options={
-            source
-              ? [
-                  ["canvas", "Serbest sayfa"],
-                  ["record", "Her kayıt için bir form"],
-                  ["list", "Veri listesi"],
-                ]
-              : [["canvas", "Serbest sayfa"]]
-          }
-          change={setStarter}
-        />
-        <button
-          onClick={() => {
-            const mode = source ? starter : "canvas";
-            put(newReport(source, tableFields(source), mode));
-            setPreview(false);
-            setBandKey(mode === "canvas" ? "reportHeader" : "detail");
-            setSelected("");
-          }}
-        >
-          Yeni rapor
-        </button>
+        {picker}
+        {t && <>
+          <ToolButton icon="design" label="Tasarım" aria-pressed={!preview} onClick={() => setPreview(false)} />
+          <ToolButton icon="preview" label="Baskı önizleme" aria-pressed={preview} onClick={async () => {
+            try {
+              await flushPaged();
+              setNotice("");
+              setPreview(true);
+            } catch (e) {
+              setNotice(e instanceof Error ? e.message : String(e));
+            }
+          }} />
+        </>}
+        <ToolButton icon="newReport" label="Yeni rapor" aria-haspopup="dialog" onClick={() => {
+          setSource(tables[0]?.ad ?? "");
+          setStarter("canvas");
+          newDialog.current?.showModal();
+        }} />
         {t && (
           <>
-            <button
+            <ToolButton icon="copy" label="Raporu kopyala"
               onClick={() => {
                 put({
                   ...structuredClone(t),
@@ -248,35 +302,37 @@ export function PagedDesigner() {
                 });
                 setPreview(false);
               }}
-            >
-              Kopyala
-            </button>
-            <button disabled={!past.current.length || preview} onClick={() => history(false)}>
-              Geri al
-            </button>
-            <button disabled={!future.current.length || preview} onClick={() => history(true)}>
-              Yinele
-            </button>
-            <button aria-pressed={!preview} onClick={() => setPreview(false)}>
-              Tasarım
-            </button>
-            <button
-              aria-pressed={preview}
-              onClick={async () => {
-                try {
-                  await flushPaged();
-                  setNotice("");
-                  setPreview(true);
-                } catch (e) {
-                  setNotice(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            >
-              Baskı önizleme
-            </button>
+            />
+            <ToolButton icon="undo" label="Geri al" disabled={!past.current.length || preview} onClick={() => history(false)} />
+            <ToolButton icon="redo" label="Yinele" disabled={!future.current.length || preview} onClick={() => history(true)} />
           </>
         )}
       </div>
+      <dialog ref={newDialog} className="pg-new-dialog" aria-labelledby="pg-new-heading">
+        <form onSubmit={e => {
+          e.preventDefault();
+          const mode = source ? starter : "canvas";
+          put(newReport(source, tableFields(source), mode));
+          setPreview(false);
+          setBandKey(mode === "canvas" ? "reportHeader" : "detail");
+          setVersion("");
+          setSelected("");
+          newDialog.current?.close();
+        }}>
+          <header className="modal-head"><h2 id="pg-new-heading">Yeni rapor</h2></header>
+          <div className="modal-body form">
+            <Choice label="Veri kaynağı" empty="Bağlantısız belge" value={source}
+              options={tables.map(v => v.ad)} change={setSource} />
+            <Choice label="Başlangıç düzeni" value={source ? starter : "canvas"} change={setStarter}
+              options={source ? [["canvas", "Serbest sayfa"], ["record", "Her kayıt için bir form"], ["list", "Veri listesi"]]
+                : [["canvas", "Serbest sayfa"]]} />
+          </div>
+          <footer className="modal-foot">
+            <button type="button" onClick={() => newDialog.current?.close()}>İptal</button>
+            <button type="submit" className="primary">Oluştur</button>
+          </footer>
+        </form>
+      </dialog>
       {notice && (
         <p className="pg-notice" role="alert">
           {notice}
@@ -288,12 +344,12 @@ export function PagedDesigner() {
           sürükleyebilirsiniz.
         </p>
       ) : preview ? (
-        <PagedViewer key={t.id} library={library} runner={runner} initial={t.id} />
+        <PagedViewer key={t.id} dataRev={doc!.revision} library={library} runner={runner} initial={t.id} showReportSelector={false} />
       ) : (
         <div className="pg-work">
           <aside className="pg-panel">
-            <fieldset>
-              <legend>Rapor özellikleri</legend>
+            <details open={propertiesOpen} onToggle={e => setPropertiesOpen(e.currentTarget.open)}>
+              <summary>Rapor özellikleri</summary>
               <label>
                 Rapor adı
                 <input value={t.name} onChange={(e) => edit({ name: e.target.value })} />
@@ -302,15 +358,13 @@ export function PagedDesigner() {
                 Kategori
                 <input value={t.category} onChange={(e) => edit({ category: e.target.value })} />
               </label>
-              {!t.table && (
-                <Choice
-                  label="Modele bağla"
-                  empty="Bağlantısız belge"
-                  value=""
-                  options={tables.map((v) => v.ad)}
-                  change={(table) => edit({ table })}
-                />
-              )}
+              <Choice
+                label={t.table ? "Bağlı model tablosu" : "Modele bağla"}
+                empty={t.table ? undefined : "Bağlantısız belge"}
+                value={t.table}
+                options={tables.map((v) => v.ad)}
+                change={changeTable}
+              />
               <div className="pg-pair">
                 <Choice
                   label="Kâğıt"
@@ -341,21 +395,17 @@ export function PagedDesigner() {
                 <Choice
                   label="Yakınlaştırma"
                   value={String(zoom)}
-                  options={[
-                    [".6", "%60"],
-                    ["0.85", "%85"],
-                    ["1", "%100"],
-                    ["1.25", "%125"],
-                  ].map(([k, l]) => [String(+k), l])}
+                  options={zoomLevels.map(z => [String(z), "%" + Math.round(z * 100)])}
                   change={(s) => setZoom(+s)}
                 />
               </div>
-            </fieldset>
+            </details>
             <fieldset>
               <legend>Nesneler</legend>
               <div className="pg-palette">
                 {Object.entries(tools).map(([k, n]) => (
-                  <button
+                  <ToolButton icon={k as ItemKind} label={n}
+                    aria-current={o?.kind === k ? "true" : undefined}
                     key={k}
                     draggable
                     disabled={!fields.length && ["field", "formula", "subreport", "crossTab"].includes(k)}
@@ -371,28 +421,29 @@ export function PagedDesigner() {
                         ),
                       )
                     }
-                  >
-                    {n}
-                  </button>
+                  />
                 ))}
               </div>
-              <button aria-pressed={draw} onClick={() => setDraw(!draw)}>
-                Çizgiyi sürükleyerek çiz
-              </button>
+              <ToolButton icon="design" label="Çizgiyi sürükleyerek çiz" aria-pressed={draw} onClick={() => setDraw(!draw)} />
             </fieldset>
             <details open>
               <summary>Veri alanları · {t.table}</summary>
+              <input type="search" aria-label="Veri alanı ara" placeholder="Veri alanı ara" value={fieldSearch}
+                onChange={e => setFieldSearch(e.target.value)} />
               <div className="pg-fields">
-                {fields.map((f) => (
+                {visibleFields.map((f) => (
                   <button
                     key={f}
+                    type="button" title={f}
+                    aria-current={(o?.field === f || o?.formula?.field === f) ? "true" : undefined}
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData("floem-field", f)}
                     onClick={() => add(b, "field", 0, 0, f)}
                   >
-                    {f}
+                    <ToolIcon icon="field" /><span>{f}</span>
                   </button>
                 ))}
+                {!!query && !visibleFields.length && <small role="status">Eşleşen alan yok.</small>}
               </div>
             </details>
             <details>
@@ -418,16 +469,14 @@ export function PagedDesigner() {
                       {["Azalan", "Başlığı yinele", "Yeni sayfada başlat"][k]}
                     </label>
                   ))}
-                  <button
+                  <ToolButton icon="remove" label="Grubu kaldır"
                     onClick={() =>
                       edit({
                         groups: t.groups.filter((x) => x !== g),
                         bands: t.bands.filter((b) => b.group !== g.field),
                       })
                     }
-                  >
-                    Grubu kaldır
-                  </button>
+                  />
                 </div>
               ))}
               <Choice
@@ -437,7 +486,7 @@ export function PagedDesigner() {
                 options={fields.filter((f) => !t.groups.some((g) => g.field === f))}
                 change={setGroup}
               />
-              <button
+              <ToolButton icon="add" label="Grup ekle"
                 disabled={!fields.includes(group) || t.groups.some((g) => g.field === group)}
                 onClick={() => {
                   edit({
@@ -455,9 +504,7 @@ export function PagedDesigner() {
                   });
                   setGroup("");
                 }}
-              >
-                Grup ekle
-              </button>
+              />
               {t.sort.map((s, i) => (
                 <div className="pg-entry" key={i}>
                   {s.field}
@@ -471,7 +518,7 @@ export function PagedDesigner() {
                     />
                     Azalan
                   </label>
-                  <button onClick={() => edit({ sort: t.sort.filter((_, j) => i !== j) })}>Kaldır</button>
+                  <ToolButton icon="remove" label="Sıralamayı kaldır" onClick={() => edit({ sort: t.sort.filter((_, j) => i !== j) })} />
                 </div>
               ))}
               <Choice
@@ -481,15 +528,13 @@ export function PagedDesigner() {
                 options={fields}
                 change={setSort}
               />
-              <button
+              <ToolButton icon="add" label="Sıralama ekle"
                 disabled={!fields.includes(sort) || t.sort.some((s) => s.field === sort)}
                 onClick={() => {
                   edit({ sort: [...t.sort, { field: sort }] });
                   setSort("");
                 }}
-              >
-                Sıralama ekle
-              </button>
+              />
             </details>
             <details>
               <summary>Parametreler</summary>
@@ -499,13 +544,18 @@ export function PagedDesigner() {
                 return (
                   <div key={i} className="pg-entry">
                     <b>{p.field}</b>
+                    <label><input type="checkbox" checked={!!p.key} onChange={e => {
+                      const checked = e.target.checked;
+                      edit({ params: t.params.map((s, j) => j === i ? { ...s, key: checked, op: checked ? "eq" : s.op }
+                        : checked && s.key ? { ...s, key: false } : s) });
+                    }} />Anahtar (Key)</label>
                     <label>
                       Parametre adı
                       <input value={p.label} onChange={(e) => set({ label: e.target.value })} />
                     </label>
                     <label>
                       Başlangıç değeri
-                      <input
+                      <input disabled={p.key}
                         value={String(p.default ?? "")}
                         onChange={(e) => set({ default: e.target.value })}
                       />
@@ -521,7 +571,7 @@ export function PagedDesigner() {
                       ]}
                       change={(v) => set({ kind: v as PrintParameter["kind"] })}
                     />
-                    <Choice
+                    {!p.key && <Choice
                       label="Filtre"
                       value={p.op}
                       options={[
@@ -531,10 +581,8 @@ export function PagedDesigner() {
                         ["contains", "İçerir"],
                       ]}
                       change={(v) => set({ op: v as PrintParameter["op"] })}
-                    />
-                    <button onClick={() => edit({ params: t.params.filter((_, j) => j !== i) })}>
-                      Parametreyi kaldır
-                    </button>
+                    />}
+                    <ToolButton icon="remove" label="Parametreyi kaldır" onClick={() => edit({ params: t.params.filter((_, j) => j !== i) })} />
                   </div>
                 );
               })}
@@ -545,7 +593,7 @@ export function PagedDesigner() {
                 options={fields}
                 change={setParam}
               />
-              <button
+              <ToolButton icon="add" label="Parametre ekle"
                 disabled={!fields.includes(param)}
                 onClick={() => {
                   let label = param;
@@ -554,15 +602,11 @@ export function PagedDesigner() {
                   edit({ params: [...t.params, { field: param, label, kind: "choice", op: "eq" }] });
                   setParam("");
                 }}
-              >
-                Parametre ekle
-              </button>
+              />
             </details>
             <details>
               <summary>Sürümler · v{t.version}</summary>
-              <button onClick={() => put({ ...structuredClone(t), version: t.version + 1 })}>
-                Yeni sürüm başlat
-              </button>
+              <ToolButton icon="newReport" label="Yeni sürüm başlat" onClick={() => put({ ...structuredClone(t), version: t.version + 1 })} />
               <Choice
                 label="Önceki sürüm"
                 empty="Sürüm seçin"
@@ -570,31 +614,36 @@ export function PagedDesigner() {
                 options={versions.filter((r) => r.version < t.version).map((r) => String(r.version))}
                 change={setVersion}
               />
-              <button
+              <ToolButton icon="restore" label="Sürümü geri yükle"
                 disabled={!versions.some((v) => v.version === Number(version) && v.version < t.version)}
                 onClick={() => {
                   const old = versions.find((r) => r.version === +version)!;
                   put({ ...structuredClone(old), version: t.version + 1 });
                   setVersion("");
                 }}
-              >
-                Sürümü geri yükle
-              </button>
+              />
             </details>
           </aside>
           <PagedCanvas
+            key={t.id}
             t={t}
             band={b}
             selectBand={(v) => setBandKey(key(v))}
-            selected={selected}
+            selection={selection}
             select={setSelected}
+            selectMany={setSelection}
+            showProperties={() => requestAnimationFrame(() => {
+              inspector.current?.focus();
+              inspector.current?.scrollIntoView({ block: "nearest" });
+            })}
             add={add}
             change={patch}
             move={move}
             duplicate={duplicate}
-            remove={remove}
+            remove={removeSelection}
             grid={grid}
             zoom={zoom}
+            changeZoom={direction => setZoom(z => zoomLevels[Math.max(0, Math.min(zoomLevels.length - 1, zoomLevels.indexOf(z) + direction))])}
             draw={draw}
           />
           <aside className="pg-panel">
@@ -610,16 +659,27 @@ export function PagedDesigner() {
                 change={(height) => replace(b, { ...b, height })}
               />
             </fieldset>
-            <Choice
-              label="Bölümdeki nesneler"
-              empty="Nesne seçin"
-              options={b.objects.map((v, i) => [v.id, i + 1 + ". " + (v.text || v.field || tools[v.kind])])}
-              value={selected}
-              change={setSelected}
-            />
+            <fieldset>
+              <legend>Bölümdeki nesneler</legend>
+              <div className="pg-object-list">
+                {b.objects.map((v, i) => {
+                  const name = v.text || v.field || v.formula?.field || tools[v.kind];
+                  return <button key={v.id} type="button" title={tools[v.kind] + " · " + name}
+                    ref={v.id === selected ? selectedRow : undefined} aria-pressed={selection.includes(v.id)}
+                    onClick={() => setSelected(v.id)}>
+                    <ToolIcon icon={v.kind} /><span>{i + 1}. {name}</span>
+                  </button>;
+                })}
+                {!b.objects.length && <small>Bu bölümde nesne yok.</small>}
+              </div>
+            </fieldset>
+            {selection.length > 1 && <div className="pg-actions">
+              <span>{selection.length} nesne seçili</span>
+              <ToolButton icon="remove" label="Seçili nesneleri sil" onClick={removeSelection} />
+            </div>}
             {o && (
               <>
-                <label>
+                <label ref={inspector} tabIndex={-1}>
                   <input
                     type="checkbox"
                     checked={!!o.locked}
@@ -635,17 +695,13 @@ export function PagedDesigner() {
                     change={(v) => move(b, t.bands.find((s) => key(s) === v)!, o, o.x, 0)}
                   />
                   <div className="pg-actions">
-                    <button onClick={() => duplicate(b, o)}>Çoğalt</button>
-                    <button
+                    <ToolButton icon="copy" label="Çoğalt" onClick={() => duplicate(b, o)} />
+                    <ToolButton icon="front" label="Öne getir"
                       onClick={() => replace(b, { ...b, objects: [...b.objects.filter((v) => v !== o), o] })}
-                    >
-                      Öne getir
-                    </button>
-                    <button
+                    />
+                    <ToolButton icon="back" label="Arkaya gönder"
                       onClick={() => replace(b, { ...b, objects: [o, ...b.objects.filter((v) => v !== o)] })}
-                    >
-                      Arkaya gönder
-                    </button>
+                    />
                   </div>
                   <PagedProperties
                     t={t}
@@ -655,7 +711,7 @@ export function PagedDesigner() {
                     library={catalog}
                     tableFields={tableFields}
                     edit={(p) => patch(b, o.id, p)}
-                    remove={() => remove(b, o)}
+                    remove={removeSelection}
                   />
                 </fieldset>
               </>

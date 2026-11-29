@@ -1,6 +1,7 @@
 """Word uyumlu mutlak konumlu, düzenlenebilir metin ve vektör şekilleri."""
 
 from io import BytesIO
+from base64 import b64decode
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -8,6 +9,7 @@ PT = 72 / 25.4
 
 
 def document(width, height, drawings):
+    images = {}
     doc = [
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w10="urn:schemas-microsoft-com:office:word"><w:body>'
     ]
@@ -28,6 +30,10 @@ def document(width, height, drawings):
             is_text = kind == "text"
             top, w, h = (y - 0.94 * a, max(0.1, width - x), a * 1.25) if is_text else (y, a, b)
             pos = f"position:absolute;left:{round(x * 100)};top:{round(top * 100)};width:{max(1, round(w * 100))};height:{max(1, round(h * 100))}"
+            if kind == "image":
+                index = images.setdefault(color, len(images) + 1)
+                doc.append(f'<v:rect style="{pos}" stroked="f"><v:imagedata xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="img{index}"/></v:rect>')
+                continue
             fill = 'filled="f"' if is_text else f'fillcolor="{color}"'
             doc.append(f'<v:rect style="{pos}" {fill} stroked="f">')
             if is_text:
@@ -48,11 +54,20 @@ def document(width, height, drawings):
     with ZipFile(out, "w", ZIP_DEFLATED) as z:
         z.writestr(
             "[Content_Types].xml",
-            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
         )
         z.writestr(
             "_rels/.rels",
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
         )
+        if images:
+            links = []
+            for data, index in images.items():
+                mime, encoded = data.split(",", 1)
+                ext = "png" if mime.startswith("data:image/png;") else "jpeg"
+                path = f"media/image{index}.{ext}"
+                z.writestr("word/" + path, b64decode(encoded))
+                links.append(f'<Relationship Id="img{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="{path}"/>')
+            z.writestr("word/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(links) + '</Relationships>')
         z.writestr("word/document.xml", "".join(doc))
     return out.getvalue()

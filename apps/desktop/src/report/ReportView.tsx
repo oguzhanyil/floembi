@@ -13,7 +13,7 @@ export function ReportView({ onEditMeasure, viewAs = null, toolbarTarget }: { on
   // Veri, ilişkiler, roller ya da "Farklı görüntüle" değişince görseller yeniden sorgulanır
   const dataRev = useMemo(
     () => JSON.stringify([
-      doc!.stats, doc!.model.iliskiler, tables.map((t) => [t.ad, t.sutunlar.map((c) => c.tip)]),
+      doc!.revision, doc!.stats, doc!.model.iliskiler, tables.map((t) => [t.ad, t.sutunlar.map((c) => c.tip)]),
       viewAs ? [viewAs, doc!.model.roller] : null,
     ]),
     [doc, tables, viewAs],

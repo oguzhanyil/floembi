@@ -1,6 +1,8 @@
-import { defaultPrintTemplate, detailLabels, emptyPrintLayout, type DetailColumn, type FormKind, type PrintRecord, type PrintTemplate } from "@floem/client";
+import { defaultPrintTemplate, detailLabels, emptyPrintLayout, latestReports, type DetailColumn, type FormKind, type PrintRecord, type PrintTemplate } from "@floem/client";
 import { createPrintFormPdf } from "@floem/report";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { DesignPicker } from "./DesignPicker";
+import { ToolButton } from "../components/ToolIcon";
 import { useClient } from "../api";
 import { useDocument } from "../document";
 import { DetailPaint } from "./FormObjectProperties";
@@ -24,22 +26,26 @@ function useLoad<T>(load: () => Promise<T>) {
 
 export function PrintDesigner() {
   const { doc } = useDocument();
-  const [kind, setKind] = useState<FormKind | "paged">(() =>
-    doc?.paginated?.reports.length || !doc?.model.tablolar.length ? "paged" : doc?.documentTemplates?.[0]?.kind ?? (doc?.model.tablolar.some(t => t.ad.toUpperCase() === "OQUT") &&
-      !doc?.model.tablolar.some(t => t.ad.toUpperCase() === "OINV") ? "quote" : "invoice"));
+  const reports = latestReports(doc?.paginated ?? { reports: [] });
+  const forms = doc?.documentTemplates ?? [];
+  const [selection, select] = useState(() => reports.length ? "paged:" + reports[0].id :
+    forms.length ? "form:" + forms[0].kind : "paged:");
+  const form = forms.find(f => "form:" + f.kind === selection);
+  const report = reports.find(r => "paged:" + r.id === selection) ?? reports[0];
+  const current = form ? selection : "paged:" + (report?.id ?? "");
+  const designs = [
+    ...reports.map(r => ({ id: "paged:" + r.id, name: r.name })),
+    ...(!reports.length ? [{ id: "paged:", name: "Yeni tasarım" }] : []),
+    ...forms.map(f => ({ id: "form:" + f.kind, name: f.title || defaultPrintTemplate(f.kind).title })),
+  ];
+  const picker = <DesignPicker designs={designs} value={current} onChange={select} />;
   return <section className="print-studio" aria-label="Belge Tasarımcısı">
-    <header className="print-top"><h2>Belge Tasarımcısı</h2>
-      <div className="print-tabs" aria-label="Şablon türü">
-        {(["invoice", "quote"] as const).map(k => <button key={k} disabled={!doc?.model.tablolar.length} aria-pressed={kind === k} onClick={() => setKind(k)}>
-          {k === "invoice" ? "Fatura" : "Teklif"}</button>)}
-        <button aria-pressed={kind === "paged"} onClick={() => setKind("paged")}>Sayfalı raporlar</button>
-      </div>
-    </header>
-    {doc && (kind === "paged" ? <PagedDesigner key={doc.id}/> : <FormEditor key={doc.id + kind} kind={kind} />)}
+    {doc && (form ? <FormEditor key={doc.id + form.kind} kind={form.kind} picker={picker} /> :
+      <PagedDesigner key={doc.id} picker={picker} id={report?.id ?? ""} selectReport={id => select("paged:" + id)} />)}
   </section>;
 }
 
-function FormEditor({ kind }: { kind: FormKind }) {
+function FormEditor({ kind, picker }: { kind: FormKind; picker: ReactNode }) {
   const client = useClient();
   const { doc: document, editPrintTemplate } = useDocument();
   const doc = document!;
@@ -131,9 +137,9 @@ function FormEditor({ kind }: { kind: FormKind }) {
       <fieldset><legend>Belge alt bilgisi</legend><label>{kind === "quote" ? "Teklif koşulları" : "Belge notu"}<textarea maxLength={2000} rows={3} value={template.note} onChange={e => edit({ note: e.target.value })} /></label></fieldset>
     </aside>
     <section className="print-stage">
-      <nav className="print-stage-tools"><div className="print-tabs">
-        <button aria-pressed={mode === "design"} onClick={() => setMode("design")}>Tasarım</button>
-        <button disabled={!data} aria-pressed={mode === "preview"} onClick={() => setMode("preview")}>A4 önizleme</button>
+      <nav className="print-stage-tools">{picker}<div className="print-tabs">
+        <ToolButton icon="design" label="Tasarım" aria-pressed={mode === "design"} onClick={() => setMode("design")} />
+        <ToolButton icon="preview" label="Baskı önizleme" disabled={!data} aria-pressed={mode === "preview"} onClick={() => setMode("preview")} />
       </div>
       {data && <span>{data.header.DocNum} · {data.lines.length} kalem</span>}
       {currentPdf?.url && <a className="print-download" href={currentPdf.url} download={String(data?.header.DocNum).replace(/[\\/:*?"<>|]/g, "_") + ".pdf"}>PDF indir</a>}</nav>

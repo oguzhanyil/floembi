@@ -1,3 +1,4 @@
+import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
 import { ApplicationThemeControl } from "@floem/report";
 import {
   FloemApiError, type DatasetBindings, type DatasetDetails, type GatewaySource, type GatewaySourceStatus, type RefreshRun,
@@ -9,7 +10,7 @@ import { SecurityPage } from "./security";
 import { AppSetupPage, AppTiles, AppViewerPage, AppsPage } from "./apps";
 import type { AppListItem } from "@floem/client";
 import { PagedViewer, ReportViewer } from "@floem/report";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, SessionProvider, navigate, useLive, usePath, useSession } from "./session";
 
 export function App() {
@@ -83,7 +84,6 @@ function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<UiError | null>(null);
   const [busy, setBusy] = useState(false);
-  const local = ["127.0.0.1", "localhost"].includes(window.location.hostname);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -101,7 +101,7 @@ function Login() {
   return (
     <div className="login">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand-lg">floembi.app</div><ApplicationThemeControl />
+        <div className="brand-lg"><img src={brandLogo} alt="FloemData" /></div><ApplicationThemeControl />
         <h1>Oturum açın</h1>
         <label>
           E-posta
@@ -115,17 +115,6 @@ function Login() {
         <button className="primary" disabled={busy}>
           {busy ? "Giriş yapılıyor…" : "Oturum aç"}
         </button>
-        {local && (
-          <div className="dev-users">
-            <strong>Geliştirme kullanıcıları</strong>
-            <button type="button" className="link" onClick={() => { setEmail("yonetici@floembi.test"); setPassword("Floem.Yonetici1"); }}>
-              yonetici@floembi.test · Yönetici
-            </button>
-            <button type="button" className="link" onClick={() => { setEmail("izleyici@floembi.test"); setPassword("Floem.Izleyici1"); }}>
-              izleyici@floembi.test · İzleyici
-            </button>
-          </div>
-        )}
       </form>
     </div>
   );
@@ -138,7 +127,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="shell">
       <header className="topbar">
-        <Link to="/" className="brand">floembi.app</Link>
+        <Link to="/" className="brand"><img src={brandLogo} alt="FloemData" /></Link>
         <span className="spacer" />
         <ApplicationThemeControl /><span className="who">{user?.name} · {user?.email}</span>
         <button className="link light" onClick={logout}>Çıkış</button>
@@ -170,7 +159,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 // ------------------------------------------------------------------ giriş sayfası
 function Home() {
-  const { client, guard, workspaces, user } = useSession();
+  const { client, guard, workspaces, user, isAdmin, reload } = useSession();
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [shared, setShared] = useState<SharedReport[] | null>(null);
   const [apps, setApps] = useState<AppListItem[]>([]);
   const [error, setError] = useState<UiError | null>(null);
@@ -178,10 +169,36 @@ function Home() {
     guard(client.sharedWithMe()).then(setShared).catch((e) => setError(toUiError(e)));
     guard(client.apps()).then(setApps).catch((e) => setError(toUiError(e)));
   }, [client, guard]);
+  async function createWorkspace(event: FormEvent) {
+    event.preventDefault();
+    setCreatingWorkspace(true);
+    setError(null);
+    try {
+      const workspace = await guard(client.createWorkspace(workspaceName.trim()));
+      reload();
+      navigate(`/workspaces/${workspace.id}`);
+    } catch (err) {
+      setError(toUiError(err));
+    } finally {
+      setCreatingWorkspace(false);
+    }
+  }
+
   return (
     <div className="page-wrap">
       <h1>Merhaba, {user?.name}</h1>
       {error && <ErrorPanel error={error} />}
+      {isAdmin && (
+        <form className="form-card" onSubmit={createWorkspace}>
+          <label>
+            Yeni çalışma alanı adı
+            <input required maxLength={120} value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} />
+          </label>
+          <div className="form-actions">
+            <button className="primary" disabled={creatingWorkspace || !workspaceName.trim()}>Çalışma alanı oluştur</button>
+          </div>
+        </form>
+      )}
       {apps.length > 0 && (
         <section>
           <h2>Uygulamalar</h2>
@@ -233,13 +250,30 @@ function Home() {
 
 // ------------------------------------------------------------------ çalışma alanı
 function WorkspacePage({ id }: { id: number }) {
-  const { client, guard } = useSession();
+  const { client, guard, isAdmin, reload } = useSession();
   const [data, setData] = useState<WorkspaceContent | null>(null);
   const [error, setError] = useState<UiError | null>(null);
+  const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     guard(client.content(id)).then(setData).catch((e) => setError(toUiError(e)));
   }, [client, guard, id]);
-  if (error) return <div className="page-wrap"><ErrorPanel error={error} /></div>;
+
+  async function removeWorkspace(name: string) {
+    if (!window.confirm(`“${name}” çalışma alanı silinsin mi? Bu işlem raporları, anlam modellerini, uygulamayı ve erişim izinlerini de kaldırır.`)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await guard(client.deleteWorkspace(id));
+      reload();
+      navigate("/");
+    } catch (e) {
+      setError(toUiError(e));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  if (!data && error) return <div className="page-wrap"><ErrorPanel error={error} /></div>;
   if (!data) return <div className="page-wrap muted">Yükleniyor…</div>;
   const items = [
     ...data.reports.map((r) => ({ ...r, kind: "Rapor" as const })),
@@ -256,6 +290,11 @@ function WorkspacePage({ id }: { id: number }) {
         <h1>{data.workspace.name}</h1>
         {canManage && <Link to={`/workspaces/${id}/gateways`} className="button">Floemway</Link>}
         <span className="spacer" />
+        {isAdmin && (
+          <button className="link danger" onClick={() => void removeWorkspace(data.workspace.name)} disabled={deleting}>
+            {deleting ? "Siliniyor…" : "Çalışma alanını sil"}
+          </button>
+        )}
         {data.app && (
           <Link to={`/apps/${data.app.id}`} className="button">▦ Uygulamayı aç</Link>
         )}
@@ -270,6 +309,7 @@ function WorkspacePage({ id }: { id: number }) {
         {data.app && <> · Uygulama yayında: <strong>{data.app.name}</strong> (sürüm {data.app.version})
           {data.app.outdated && <span className="warn-text"> · raporlarda yayımlanmamış değişiklik var</span>}</>}
       </p>
+      {error && <ErrorPanel error={error} />}
       {items.length === 0 ? (
         <div className="empty">
           <p>Bu çalışma alanında henüz içerik yok.</p>
@@ -550,18 +590,31 @@ function ReportPage({ id }: { id: number }) {
   const [error, setError] = useState<UiError | null>(null);
   const [rev, setRev] = useState(0);
   const [sharing, setSharing] = useState(false);
-  const [paged, setPaged] = useState(false);
+  const [viewChoice, chooseView] = useState<{ id: number; paged: boolean }>();
+  const paged = viewChoice?.id === id ? viewChoice.paged : !!report?.definition.paginated?.reports.some(t => t.params.some(p => p.key));
+  const setPaged = (value: boolean) => chooseView({ id, paged: value });
   const pagedRunner = useMemo(() => client.pagedRunner(id), [id,client]);
 
+  const reportRequest = useRef(0);
   const load = useCallback(() => {
+    const request = ++reportRequest.current;
     guard(client.report(id))
       .then((r) => {
+        if (request !== reportRequest.current) return;
+        setError(null);
         setReport(r);
         setRev((x) => x + 1);
       })
-      .catch((e) => setError(toUiError(e)));
+      .catch((e) => {
+        if (request !== reportRequest.current) return;
+        setReport(null);
+        setError(toUiError(e));
+      });
   }, [client, guard, id]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { reportRequest.current++; };
+  }, [load]);
 
   const run = useCallback((q: VisualQuery) => guard(client.reportQuery(id, q)), [client, guard, id]);
   const workflow = useMemo(() => client.scenarioWorkflow(id), [client, id]);
@@ -619,7 +672,7 @@ function ReportPage({ id }: { id: number }) {
       {sharing && <ShareDialog report={report} onClose={() => setSharing(false)} />}
       <div className="report-body">
         {Boolean(report.definition.paginated?.reports.length) && <button onClick={() => setPaged(!paged)}>{paged ? "Rapor tuvaline dön" : "Sayfalı raporları aç"}</button>}
-        {paged && report.definition.paginated ? <PagedViewer key={rev} library={report.definition.paginated} runner={pagedRunner}/> :
+        {paged && report.definition.paginated ? <PagedViewer key={report.id} dataRev={rev} library={report.definition.paginated} runner={pagedRunner}/> :
           <ReportViewer report={report.definition} run={run} workflow={workflow} dataRev={`${report.dataset.version}:${rev}`} />}
       </div>
     </div>

@@ -126,10 +126,11 @@ export function ReportViewer({
     <ScenarioProvider definitions={report.scenarios} workflow={workflow}><div className="viewer" ref={root} data-layout-id={variantId ?? "base"}>
       <ImportCompatibility audit={report.importAudit} />
       <ReportViewport page={page} theme={report.theme} viewKey={viewKey} width={page.width} height={layout.height} onBackground={() => setCross(null)}
+        onBack={drill && !pageFilters.length && journey.count > 0 ? goBack : undefined}
         tools={base.layouts?.length ? <label className="viewer-layout-choice">Düzen <select aria-label="Görüntüleme düzeni" value={choice} onChange={(e) => setChoices((old) => ({ ...old, [page.id]: e.target.value }))}>
           <option value="auto">Otomatik · {base.layouts.find((v) => v.id === variantId)?.name ?? "Ana"}</option>
           <option value="base">Ana düzen</option>{base.layouts.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select></label> : undefined} banner={drill && (pageFilters.length > 0 || journey.count > 0) && (
+        </select></label> : undefined} banner={drill && pageFilters.length > 0 && (
           <DrillBanner
             label={drill.label}
             onBack={goBack}

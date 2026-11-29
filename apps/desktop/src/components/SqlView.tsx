@@ -7,11 +7,19 @@ import { SqlEditor, type SqlEditorHandle } from "./SqlEditor";
 
 const LIMITS = [100, 1000, 10000];
 
+export interface SqlSource {
+  id: string;
+  database: string | null;
+  databases?: string[];
+}
+
 /** SQL penceresi: bağlantı + veritabanı seç, yalnızca SELECT çalıştır, sonucu gör. */
 export function SqlView({
-  connections, onNewConnection, onImport, onProcedure,
+  connections, source, onSourceChange, onNewConnection, onImport, onProcedure,
 }: {
   connections: Connection[];
+  source: SqlSource | null;
+  onSourceChange: (source: SqlSource) => void;
   onProcedure?: (connectionId: string, item: ImportItem) => Promise<boolean>;
   onNewConnection: () => void;
   /** Sorguyu modele tablo olarak yükler (Power BI: "SQL deyimi" ile veri al) */
@@ -19,59 +27,88 @@ export function SqlView({
 }) {
   const client = useClient();
   const sqlConnections = connections.filter((c) => c.kind !== "rest");
-  const [connId, setConnId] = useState<string>(sqlConnections[0]?.id ?? "");
-  const [databases, setDatabases] = useState<string[]>([]);
-  const [database, setDatabase] = useState<string>("");
-  const [limit, setLimit] = useState(1000);
+  const conn = sqlConnections.find(c => c.id === source?.id) ?? sqlConnections[0];
+  const connId = conn?.id ?? "";
+  const selected = source?.id === connId ? source : null;
+  const [catalog, setCatalog] = useState<{ id: string; databases: string[]; error?: UiError } | null>(null);
+  const available = selected?.databases ?? (catalog?.id === connId ? catalog.databases : []);
+  const database = selected?.database ?? conn?.database ?? (available.length === 1 ? available[0] : "");
+  const databases = database && !available.includes(database) ? [database, ...available] : available;
+  const defaultDatabase = databases.length === 0 && (!!selected?.databases || catalog?.id === connId);
+  const sourceReady = !!connId && (!!database || defaultDatabase);
+  const [limit, setLimit] = useState(100);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [error, setError] = useState<UiError | null>(null);
   const [running, setRunning] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const previewRequest = useRef(0);
   const [tableName, setTableName] = useState("Sorgu1");
   const editor = useRef<SqlEditorHandle>(null);
   const [schema, setSchema] = useState("dbo");
   const [routine, setRoutine] = useState("");
   const [args, setArgs] = useState<string[]>([]);
 
-  async function importQuery() {
+  function queryText() {
     const sql = editor.current?.getRunnableText().trim();
-    if (!sql || !connId || !onImport) return;
+    if (!sql) {
+      setError({ message: "Bir SELECT sorgusu girin." });
+      editor.current?.focus();
+    }
+    return sql;
+  }
+
+  async function importQuery() {
+    if (!sourceReady || !onImport || running || importing) return;
+    const sql = queryText();
+    if (!sql) return;
     if (!tableName.trim()) {
       setError({ message: "Modele yüklemek için bir tablo adı girin" });
       return;
     }
     setError(null);
-    await onImport(connId, database || undefined, sql, tableName.trim());
+    setImporting(true);
+    try {
+      await onImport(connId, database || undefined, sql, tableName.trim());
+    } finally {
+      setImporting(false);
+    }
   }
 
   useEffect(() => {
-    if (!sqlConnections.some((c) => c.id === connId)) setConnId(sqlConnections[0]?.id ?? "");
-  }, [connections, connId]);
+    if (!connId || selected?.databases) return;
+    let active = true;
+    client.databases(connId).then((items) => {
+      if (active) setCatalog({ id: connId, databases: items });
+    }).catch((err) => {
+      if (active) setCatalog({ id: connId, databases: [], error: toUiError(err) });
+    });
+    return () => { active = false; };
+  }, [client, connId, selected?.databases]);
 
   useEffect(() => {
-    if (!connId) return;
-    const conn = sqlConnections.find((c) => c.id === connId);
-    setDatabases([]);
-    client
-      .databases(connId)
-      .then((dbs) => {
-        setDatabases(dbs);
-        setDatabase(conn?.database ?? dbs[0] ?? "");
-      })
-      .catch((e) => setError(toUiError(e)));
-  }, [connId, client, connections]);
+    setResult(null);
+    setError(null);
+    setRunning(false);
+    return () => { previewRequest.current++; };
+  }, [connId, database]);
 
   async function run() {
-    const sql = editor.current?.getRunnableText().trim();
-    if (!sql || !connId || running) return;
+    if (!sourceReady || running || importing) return;
+    const sql = queryText();
+    if (!sql) return;
+    const request = ++previewRequest.current;
     setRunning(true);
     setError(null);
     try {
-      setResult(await client.runSql(connId, database || null, sql, limit));
+      const data = await client.runSql(connId, database || null, sql, limit);
+      if (request === previewRequest.current) setResult(data);
     } catch (e) {
-      setResult(null);
-      setError(toUiError(e));
+      if (request === previewRequest.current) {
+        setResult(null);
+        setError(toUiError(e));
+      }
     } finally {
-      setRunning(false);
+      if (request === previewRequest.current) setRunning(false);
     }
   }
 
@@ -92,24 +129,26 @@ export function SqlView({
       <div className="toolbar">
         <label>
           Bağlantı
-          <select value={connId} onChange={(e) => setConnId(e.target.value)}>
+          <select value={connId} onChange={(e) => onSourceChange({ id: e.target.value, database: null })}>
             {sqlConnections.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.server} ({c.auth === "windows" ? "Windows" : c.user})
+                {[c.server, c.database, c.auth === "windows" ? "Windows" : c.user].filter(Boolean).join(" · ")}
               </option>
             ))}
           </select>
         </label>
+        <button onClick={onNewConnection}>Bağlantı ekle</button>
         <label>
           Veritabanı
-          <select value={database} onChange={(e) => setDatabase(e.target.value)}>
+          <select value={database} onChange={(e) => onSourceChange({ id: connId, database: e.target.value, databases: selected?.databases })}>
+            {!database && <option value="">{defaultDatabase ? "Bağlantının varsayılanı" : "Veritabanı seçin"}</option>}
             {databases.map((d) => (
               <option key={d}>{d}</option>
             ))}
           </select>
         </label>
         <label>
-          Satır sınırı
+          Önizleme satır sınırı
           <select value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
             {LIMITS.map((l) => (
               <option key={l} value={l}>
@@ -118,10 +157,10 @@ export function SqlView({
             ))}
           </select>
         </label>
-        <button className="primary" onClick={run} disabled={running}>
-          {running ? "Çalışıyor…" : "▶ Çalıştır"}
+        <button className="primary" onClick={run} disabled={running || importing || !sourceReady}>
+          {running ? "Çalışıyor…" : "Önizle"}
         </button>
-        <span className="muted">Ctrl+Enter veya F5 · seçili metin varsa yalnızca o çalışır · yalnızca SELECT</span>
+        <span className="muted">Ctrl+Enter veya F5 ile önizleyin. Seçili metin varsa o sorgu kullanılır.</span>
         {onImport && (
           <>
             <span className="spacer" />
@@ -129,26 +168,28 @@ export function SqlView({
               Tablo adı
               <input type="text" value={tableName} onChange={(e) => setTableName(e.target.value)} />
             </label>
-            <button onClick={importQuery} title="Sorgunun tüm sonucunu modele tablo olarak yükler (satır sınırı uygulanmaz)">
-              Modele yükle
+            <button onClick={importQuery} disabled={running || importing || !sourceReady}
+              title="Önizleme sınırı yalnızca ekranda gösterilen satırlara uygulanır">
+              {importing ? "Başlatılıyor…" : "Tüm sonucu modele yükle"}
             </button>
           </>
         )}
       </div>
-      {onProcedure && sqlConnections.find(c => c.id === connId)?.kind === "sqlserver" && <details>
+      {onProcedure && conn?.kind === "sqlserver" && <details>
         <summary>Saklı yordamdan veri al</summary>
         <div className="toolbar"><label>Şema<input value={schema} onChange={e => setSchema(e.target.value)} /></label>
           <label>Yordam adı<input value={routine} onChange={e => setRoutine(e.target.value)} /></label>
           {args.map((v,i) => <label key={i}>Parametre {i+1}<input value={v} onChange={e => setArgs(args.map((a,j) => j===i ? e.target.value : a))} /></label>)}
           <button onClick={() => setArgs([...args,""])}>Parametre ekle</button>{args.length > 0 && <button onClick={() => setArgs(args.slice(0,-1))}>Son parametreyi kaldır</button>}
-          <button disabled={!schema.trim() || !routine.trim() || !tableName.trim()} onClick={() => onProcedure(connId, {
+          <button disabled={!sourceReady || !schema.trim() || !routine.trim() || !tableName.trim()} onClick={() => onProcedure(connId, {
             database: database || undefined, procedure: routine.trim(), schema: schema.trim(), arguments: args, name: tableName.trim()
           })}>Yordamı çalıştır ve sonucu içe aktar</button></div>
         <small>Parametreleri yordamın tanım sırasıyla girin. İlk sonuç kümesi belgeye anlık görüntü olarak kaydedilir.</small>
       </details>}
       <div className="sql-split">
-        <SqlEditor ref={editor} initial={"SELECT TOP 100 *\nFROM "} onRun={run} />
+        <SqlEditor ref={editor} initial="" onRun={run} />
         <div className="sql-results">
+          {!selected?.databases && catalog?.id === connId && catalog.error && <ErrorBox error={catalog.error} />}
           {error && <ErrorBox error={error} onClose={() => setError(null)} />}
           {result && (
             <>

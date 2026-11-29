@@ -63,6 +63,32 @@ try {
   const waitFor = async expression => { for (let i = 0; i < 200; i++) { if (await evaluate(`Boolean(${expression})`)) return; await delay(100); } throw Error(`Koşul sağlanmadı: ${expression}\n${browserErrors.join("\n")}\n${await evaluate('document.body?.innerText.slice(0,1200)')}`); };
   await call("Runtime.enable"); await call("Log.enable"); await call("Page.navigate", { url: `http://127.0.0.1:${server.address().port}` });
   await waitFor(`document.querySelector('.ribbon-btn[title="Ctrl+O"]') && window.fixture`);
+  if (process.env.FLOEM_UI_GATEWAY_SETTINGS === "1") {
+    const { testGatewaySettings } = await import("./gateway-settings-smoke.mjs");
+    await testGatewaySettings({ evaluate, waitFor, call });
+  }
+  await evaluate(`document.querySelector('button[title="Belge Tasarımcısı"]').click()`);
+  await waitFor(`document.querySelector('.pg-toolbar [role="combobox"][aria-label="Belge tasarımı"]')`);
+  assert(await evaluate("document.querySelector('.ribbon').getBoundingClientRect().height < 70"));
+  const openNew = () => evaluate(`document.querySelector('.pg-toolbar [aria-haspopup="dialog"]').click()`);
+  await openNew();
+  await waitFor("document.querySelector('.pg-new-dialog:modal')");
+  await evaluate("document.querySelector('.pg-new-dialog button[type=button]').click()");
+  assert(!await evaluate("document.querySelector('.pg-work, .pg-new-dialog[open]')"));
+  await openNew();
+  await evaluate("document.querySelector('.pg-new-dialog button[type=submit]').click()");
+  await waitFor(`document.querySelector('.design-picker input')?.value && document.querySelector('.pg-work')`);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.pg-toolbar button')).slice(0,2).map(b=>b.ariaLabel)"), ["Tasarım", "Baskı önizleme"]);
+  const tool = name => evaluate(`document.querySelector('.pg-toolbar button[aria-label="${name}"]').click()`);
+  await tool("Raporu kopyala");
+  const selection = "document.querySelector('.design-picker input').value";
+  await waitFor(selection + ".includes('kopyası')");
+  await tool("Geri al"); await waitFor("!" + selection + ".includes('kopyası')");
+  await tool("Yinele"); await waitFor(selection + ".includes('kopyası')");
+  await tool("Baskı önizleme"); await waitFor("document.querySelector('.paged-paper')");
+  await tool("Tasarım"); await waitFor("document.querySelector('.pg-work')");
+  await evaluate(`document.querySelector('button[title="Rapor görünümü"]').click()`);
+  console.log("PASS: Dar ribbon, başlıkta rapor seçimi, kopyalama, geri al/yinele ve baskı önizleme.");
   const open = async key => { await evaluate(`window.nextPath=window.fixture[${JSON.stringify(key)}]; document.querySelector('.ribbon-btn[title="Ctrl+O"]').click()`); await waitFor(`document.querySelector('[aria-label="Dosya açılıyor"]')`); await waitFor(`!document.querySelector('[aria-label="Dosya açılıyor"]')`); };
   if (await evaluate("!!window.fixture.pbix")) {
     await open("pbix"); await waitFor('document.querySelector(".v-card-value")?.textContent === "45"');

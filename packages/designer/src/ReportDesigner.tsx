@@ -508,7 +508,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
       <span className={ribbon ? "ribbon-ico" : undefined} aria-hidden="true">{direction === "undo" ? "↶" : "↷"}</span>{ribbon && <span>{label}</span>}
     </button>;
   };
-  const modeButton = (ribbon = false) => <button className={ribbon ? "ribbon-btn" : `canvas-mode-toggle ${drill && (pageFilters.length || journey.count) ? "with-drill" : ""}`}
+  const modeButton = (ribbon = false) => <button className={ribbon ? "ribbon-btn" : `canvas-mode-toggle ${pageFilters.length ? "with-drill" : ""}`}
     type="button" aria-label={ribbon ? "İzleyici modu" : "Etkileşim önizlemesi"} aria-pressed={previewActions}
     title={previewActions ? "İzleyici modu açık · tasarıma dön" : "İzleyici modunda etkileşimleri dene"} onClick={() => {
       setPreviewActions((current) => !current); setSelectedId(null); setPreviewVisibility({}); setPreviewStates({});
@@ -593,8 +593,9 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
             setSelectedId(null);
             setCross(null);
           }}
+          onBack={drill && !pageFilters.length && journey.count > 0 ? goBack : undefined}
           banner={
-            drill && (pageFilters.length > 0 || journey.count > 0) ? (
+            drill && pageFilters.length > 0 ? (
               <DrillBanner
                 label={drill.label}
                 onBack={goBack}

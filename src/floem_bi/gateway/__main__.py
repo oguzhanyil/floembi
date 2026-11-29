@@ -24,11 +24,10 @@ from websockets.exceptions import WebSocketException
 from ..connectors import ConnectionSpec, SourceRef
 from ..connectors.base import ConnectorError
 from ..connectors.sqlserver import make_connector
-from ..importer.types import arrow_type, to_arrow, unique_names
+from ..importer.types import arrow_batches, arrow_type, unique_names
 
 KEY_SERVICE = "Floemway"
 LEGACY_KEY_SERVICE = "FloemBI Gateway"
-BATCH_ROWS = 50_000
 
 
 def _websocket_url(server: str) -> str:
@@ -109,13 +108,9 @@ def extract_job(job: dict, key: PrivateKey, send) -> None:
                     col.name = name
                 schema = pa.schema([pa.field(c.name, arrow_type(c)) for c in extraction.columns])
                 rows_total = 0
-                while True:
-                    rows = extraction.fetch(BATCH_ROWS)
-                    batch = to_arrow(rows, schema)
+                for batch in arrow_batches(extraction, schema):
                     send(_arrow_bytes(batch))
-                    rows_total += len(rows)
-                    if len(rows) < BATCH_ROWS:
-                        break
+                    rows_total += batch.num_rows
             send({"type": "table_end", "run_id": run_id, "name": table_name, "rows": rows_total})
         send({"type": "done", "run_id": run_id})
     except Exception as e:
@@ -126,8 +121,11 @@ def extract_job(job: dict, key: PrivateKey, send) -> None:
         # Sürücüden dönen ham hata bağlantı metnini içerirse şifreyi ayıkla.
         if password:
             message, detail = message.replace(password, "***"), detail.replace(password, "***")
-        send({"type": "error", "run_id": run_id, "table_name": table_name, "stage": stage,
-              "message": message, "detail": detail})
+        packet = {"type": "error", "run_id": run_id, "table_name": table_name, "stage": stage,
+                  "message": message, "detail": detail}
+        if isinstance(e, ConnectorError):
+            packet["code"] = e.code
+        send(packet)
 
 
 async def run(server: str, gateway_id: int, key: PrivateKey) -> None:

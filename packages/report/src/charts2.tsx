@@ -2,9 +2,9 @@
  * Analitik grafikler (ECharts): dağılım, ağaç haritası, ısı haritası, şelale, gösterge.
  * Kurallar charts.tsx ile aynı: sabit renk sırası, "Diğer"e katlama, araç ipucu.
  */
-import type { VisualFormat, VisualResult, VisualResultColumn } from "@floem/client";
+import type { ValueRef, VisualFormat, VisualResult, VisualResultColumn } from "@floem/client";
 import { useMemo } from "react";
-import { EChart, palette, tooltipBox, type CrossSelect } from "./charts";
+import { EChart, limitChartGroups, palette, tooltipBox, type CrossSelect } from "./charts";
 import { formatCompact, formatValue } from "./reportUtils";
 
 type Raw = string | number | boolean | null;
@@ -48,11 +48,15 @@ export function ScatterVisual({
       names.push("Diğer");
     }
     const hasSel = selected !== undefined;
+    const legend = hasLegend ? format.legend ?? "top" : "none";
     return {
       animationDuration: 250,
       color: palette(format),
-      grid: { left: 56, right: 16, top: hasLegend ? 30 : 12, bottom: 40 },
-      legend: hasLegend && format.legend !== "none" ? { top: 0, icon: "circle", itemWidth: 9, textStyle: { color: INK, fontSize: 11 } } : { show: false },
+      grid: { left: 56, right: legend === "right" ? "24%" : 16, top: legend === "top" ? 30 : 12, bottom: legend === "bottom" ? 64 : 40 },
+      legend: legend === "none" ? { show: false } : {
+        type: "scroll", icon: "circle", itemWidth: 9, textStyle: { color: INK, fontSize: 11 },
+        ...(legend === "right" ? { orient: "vertical", right: 0, top: "middle" } : legend === "bottom" ? { bottom: 0 } : { top: 0 }),
+      },
       tooltip: {
         trigger: "item",
         confine: true,
@@ -76,6 +80,7 @@ export function ScatterVisual({
       series: names.map((n) => ({
         name: n,
         type: "scatter",
+        label: { show: format.dataLabels === true, position: "top", formatter: (p: { data: { raw: Raw[] } }) => label(p.data.raw[0], detail) },
         // Boyut alanı yoksa 10 px; varsa alan karekökle ölçeklenir (8-40 px)
         symbolSize: (_: unknown, p: { data: { raw: Raw[] } }) =>
           sc ? 8 + 32 * Math.sqrt(Math.abs(num(p.data.raw[off + 2]) ?? 0) / maxSize) : 10,
@@ -96,22 +101,22 @@ export function ScatterVisual({
 
 // ------------------------------------------------------------------ Ağaç haritası
 export function TreemapVisual({
-  result, format, selected, onSelect,
+  result, format, selected, onSelect, measure,
 }: {
   result: VisualResult;
+  measure?: ValueRef;
   format: VisualFormat;
   selected?: unknown;
   onSelect?: CrossSelect;
 }) {
-  const data = useMemo(() => {
+  const { data, note } = useMemo(() => {
     const [cc] = result.columns;
     const rows = result.rows.filter((r) => (num(r[1]) ?? 0) > 0);
-    const main = rows.length > MAX_SERIES ? rows.slice(0, MAX_SERIES - 1) : rows;
-    const rest = rows.length > MAX_SERIES ? rows.slice(MAX_SERIES - 1) : [];
+    const { shown: main, other: rest, note } = limitChartGroups(rows, measure);
     const out = main.map((r) => ({ raw: r[0], name: label(r[0], cc), value: r[1] as number }));
     if (rest.length) out.push({ raw: null, name: `Diğer (${rest.length})`, value: rest.reduce((s, r) => s + (r[1] as number), 0) });
-    return out;
-  }, [result]);
+    return { data: out, note };
+  }, [result, measure]);
   const option = useMemo(() => {
     const vc = result.columns[1];
     const colors = palette(format);
@@ -124,7 +129,7 @@ export function TreemapVisual({
         formatter: (p: { dataIndex: number; name: string; value: number }) =>
           tooltipBox(p.name, [
             { name: vc.name, value: formatValue(p.value, vc.type, vc.format) },
-            { name: "Pay", value: pct((p.value / total) * 100) },
+            { name: "Gösterilen değerler içindeki pay", value: pct((p.value / total) * 100) },
           ]),
       },
       series: [{
@@ -136,7 +141,7 @@ export function TreemapVisual({
         height: "100%",
         itemStyle: { borderColor: "#fff", borderWidth: 2, gapWidth: 2 },
         label: {
-          show: true, fontSize: 11, color: "#fff",
+          show: format.dataLabels !== false, fontSize: 11, color: "#fff",
           formatter: (p: { name: string; value: number }) => `${p.name}\n${formatCompact(p.value)}`,
         },
         data: data.map((d, i) => ({
@@ -146,7 +151,7 @@ export function TreemapVisual({
       }],
     };
   }, [data, result, format, selected]);
-  return <EChart option={option} onClick={(p) => {
+  return <EChart option={option} note={note} onClick={(p) => {
     const d = data[p.dataIndex];
     if (d && d.raw !== null) onSelect?.(d.raw);
   }} />;
@@ -310,7 +315,7 @@ export function GaugeVisual({
       axisLabel: { show: true, distance: -40, color: INK, fontSize: 10, formatter: (v: number) => (v === 0 || v === max ? formatCompact(v) : "") },
       anchor: { show: false },
       title: { show: true, offsetCenter: [0, "32%"], fontSize: 11, color: INK },
-      detail: { valueAnimation: true, offsetCenter: [0, "-2%"], fontSize: 22, fontWeight: 600, color: "#201f1e", formatter: () => formatCompact(value) },
+        detail: { valueAnimation: true, offsetCenter: [0, "-2%"], fontSize: 22, fontWeight: 600, color: format.color ?? INK, formatter: () => formatCompact(value) },
       data: [{ value, name: vc.name }],
     }];
     if (target !== null) {
@@ -319,7 +324,7 @@ export function GaugeVisual({
         axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
         progress: { show: false }, anchor: { show: false }, title: { show: false },
         detail: { show: true, offsetCenter: [0, "52%"], fontSize: 11, color: INK, formatter: () => `Hedef: ${formatCompact(target)}` },
-        pointer: { show: true, icon: "rect", length: "18%", width: 3, offsetCenter: [0, "-82%"], itemStyle: { color: "#201f1e" } },
+        pointer: { show: true, icon: "rect", length: "18%", width: 3, offsetCenter: [0, "-82%"], itemStyle: { color: format.color ?? INK } },
         data: [{ value: target }],
       });
     }
@@ -329,7 +334,8 @@ export function GaugeVisual({
         confine: true,
         formatter: () => tooltipBox(vc.name, [
           { name: "Değer", value: formatValue(value, vc.type, vc.format) },
-          ...(target !== null ? [{ name: "Hedef", value: formatValue(target, vc.type, vc.format) }, { name: "Gerçekleşme", value: pct((value / (target || 1)) * 100) }] : []),
+          ...(target !== null ? [{ name: "Hedef", value: formatValue(target, vc.type, vc.format) }] : []),
+          ...(target !== null && target !== 0 ? [{ name: "Gerçekleşme", value: pct((value / target) * 100) }] : []),
           { name: "Ölçek", value: `0 – ${formatCompact(max)}` },
         ]),
       },
