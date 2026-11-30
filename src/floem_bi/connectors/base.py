@@ -125,6 +125,7 @@ class SourceRef:
     sql: str | None = None
     procedure: str | None = None
     arguments: tuple = ()
+    header_row: int | None = None
 
     def label(self) -> str:
         return f"{self.schema}.{self.table or self.procedure}" if self.table or self.procedure else "SQL sorgusu"

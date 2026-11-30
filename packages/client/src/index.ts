@@ -122,8 +122,8 @@ export interface SourceClient {
   removeConnection(id: string): Promise<void>;
   databases(connectionId: string): Promise<string[]>;
   objects(connectionId: string, database: string): Promise<DbObject[]>;
-  columns(connectionId: string, database: string, schema: string, table: string): Promise<ColumnInfo[]>;
-  preview(connectionId: string, database: string, schema: string, table: string, limit?: number): Promise<QueryResult>;
+  columns(connectionId: string, database: string, schema: string, table: string, headerRow?: number): Promise<ColumnInfo[]>;
+  preview(connectionId: string, database: string, schema: string, table: string, limit?: number, headerRow?: number): Promise<QueryResult>;
   runSql(connectionId: string, database: string | null, sql: string, limit?: number): Promise<QueryResult>;
 }
 
@@ -201,12 +201,14 @@ export class DesktopSourceClient implements SourceClient {
   objects(id: string, database: string) {
     return this.http.request<DbObject[]>("GET", `/connections/${encodeURIComponent(id)}/objects`, undefined, { database });
   }
-  columns(id: string, database: string, schema: string, table: string) {
-    return this.http.request<ColumnInfo[]>("GET", `/connections/${encodeURIComponent(id)}/columns`, undefined, { database, schema, table });
+  columns(id: string, database: string, schema: string, table: string, headerRow?: number) {
+    return this.http.request<ColumnInfo[]>("GET", `/connections/${encodeURIComponent(id)}/columns`, undefined, {
+      database, schema, table, ...(headerRow !== undefined && { header_row: String(headerRow) }),
+    });
   }
-  preview(id: string, database: string, schema: string, table: string, limit = 200) {
+  preview(id: string, database: string, schema: string, table: string, limit = 200, headerRow?: number) {
     return this.http.request<QueryResult>("GET", `/connections/${encodeURIComponent(id)}/preview`, undefined, {
-      database, schema, table, limit: String(limit),
+      database, schema, table, limit: String(limit), ...(headerRow !== undefined && { header_row: String(headerRow) }),
     });
   }
   runSql(id: string, database: string | null, sql: string, limit = 1000) {
@@ -240,6 +242,7 @@ export interface ModelMeasure {
 }
 
 export interface TableQuery {
+  baslik_satiri?: number;
   kaynak: string;
   veritabani?: string;
   sema?: string;
@@ -799,7 +802,7 @@ export interface RelationshipProfile {
 // ------------------------------------------------------------------ işler
 export type ImportItem =
   | { database?: string; schema: string; procedure: string; arguments: Scalar[]; name?: string }
-  | { database?: string; schema: string; table: string; name?: string }
+  | { database?: string; schema: string; table: string; name?: string; header_row?: number }
   | { database?: string; sql: string; name?: string };
 
 export interface JobTable {
@@ -966,7 +969,7 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   }
   changeTableSource(documentId: string, source: {
     model_table: string; connection_id: string | null; database: string | null;
-    schema_name: string | null; table: string | null; sql: string | null;
+    schema_name: string | null; table: string | null; sql: string | null; header_row?: number;
   }) {
     return this.doc.request<Job>("POST", `/document/${encodeURIComponent(documentId)}/table-source`, source);
   }

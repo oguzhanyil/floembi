@@ -10,7 +10,7 @@ export async function testRibbon({ call, evaluate, waitFor, open }) {
   await waitFor('document.querySelector(".ribbon-report-tools")');
   await evaluate(`[...document.querySelectorAll('.ribbon-btn')].find(b => b.textContent.endsWith('Veri al')).click()`);
   const choices = ".modal .source-types button";
-  await waitFor(`document.querySelectorAll('${choices}').length === 6`);
+  await waitFor(`document.querySelectorAll('${choices}').length === 7`);
   const selectSource = label => evaluate(`[...document.querySelectorAll('${choices}')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
   const content = () => evaluate("document.querySelector('form.modal').innerText");
   assert.match(await content(), /Windows \(mevcut oturum\)/);
@@ -35,7 +35,26 @@ export async function testRibbon({ call, evaluate, waitFor, open }) {
   await selectSource("Parquet");
   assert.match(await content(), /Dosya seç/);
   assert.doesNotMatch(await content(), /Metin kodlaması/);
-  await evaluate("document.querySelector('form.modal button[aria-label=Kapat]').click()");
+  await selectSource("Excel (.xlsx)");
+  await evaluate("[...document.querySelectorAll('form.modal button')].find(b => b.textContent.includes('Dosya seç')).click()");
+  await waitFor("document.querySelector('form.modal label input:not([type])')?.value === window.fixture.xlsx");
+  await evaluate("document.querySelector('form.modal button[type=submit]').click()");
+  await waitFor("document.querySelectorAll('.navigator .tree-leaf').length === 2");
+  async function selectSheet(sheet, header, column, value) {
+    await evaluate(`document.querySelector('input[aria-label="dosya.${sheet} seç"]').click()`);
+    await waitFor("document.querySelector('.nav-preview input[type=number]')");
+    await evaluate(`(() => { const el = document.querySelector('.nav-preview input[type=number]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '${header}');
+      el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await waitFor(`document.querySelector('.nav-preview th[title]')?.innerText.includes('${column}') &&
+      document.querySelector('.nav-preview')?.innerText.includes('${value}')`);
+  }
+  await selectSheet("Satış", 2, "Müşteri", "Firma 17");
+  await selectSheet("Stok", 4, "Ürün", "Kalem 34");
+  await evaluate("[...document.querySelectorAll('.leaf-btn')].find(b => b.textContent === 'Satış').click()");
+  await waitFor("document.querySelector('.nav-preview input[type=number]')?.value === '2' && document.querySelector('.nav-preview').innerText.includes('17')");
+  assert.equal(await evaluate("document.querySelectorAll('.navigator input:checked').length"), 2);
+  await evaluate("document.querySelector('.navigator button[aria-label=Kapat]').click()");
   assert.equal(await evaluate('document.querySelectorAll(".ribbon-report-tools button").length'), 3);
   assert(!await evaluate('document.querySelector(".canvas-shell .canvas-mode-toggle, .canvas-shell .design-history")'));
   assert(await disabled("Geri al")); assert(await disabled("İleri al"));

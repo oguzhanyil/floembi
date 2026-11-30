@@ -91,18 +91,22 @@ class FileConnector:
     def __init__(self, spec: ConnectionSpec):
         self.spec = spec
 
+    def open_file(self):
+        path, kind = self.spec.settings["path"], self.spec.kind
+        if Path(path).suffix.lower() != "." + kind:
+            raise ConnectorError(f".{kind} uzantılı bir dosya seçin", code="invalid_extension")
+        if self.spec.file_opener:
+            return self.spec.file_opener(path, kind)
+        return open(path, "rb")
+
     @contextmanager
     def extract(self, source: SourceRef, timeout: int = 0):
         if source.sql or source.procedure or source.table != self.table or source.schema not in (None, self.schema):
             raise ConnectorError("Dosya kaynağında Kayıtlar tablosunu seçin", code="invalid_file_source")
         settings = self.spec.settings
-        path, kind = settings["path"], self.spec.kind
-        if Path(path).suffix.lower() != "." + kind:
-            raise ConnectorError(f".{kind} uzantılı bir dosya seçin", code="invalid_extension")
         try:
-            opener = self.spec.file_opener
-            with (opener(path, kind) if opener else open(path, "rb")) as stream:
-                if kind == "csv":
+            with self.open_file() as stream:
+                if self.spec.kind == "csv":
                     reader = csv.open_csv(stream, read_options=csv.ReadOptions(
                         use_threads=False, encoding=settings["encoding"], autogenerate_column_names=not settings["header"]),
                         parse_options=csv.ParseOptions(delimiter=settings["delimiter"]))

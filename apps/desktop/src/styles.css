@@ -117,6 +117,8 @@ input:not([type]), input[type="text"], input[type="password"], select { border: 
 .ico-view::before { content: "◫"; color: #8a6d00; }
 .nav-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .preview-title { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.preview-title label { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 16px; }
+.preview-title input[type="number"] { width: 9ch; }
 
 /* ---- tablo ---- */
 .grid-wrap { overflow: auto; flex: 1; min-height: 0; }

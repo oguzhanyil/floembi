@@ -70,6 +70,7 @@ class ImportItemIn(BaseModel):
     database: str | None = None                  # verilmezse ImportIn.database
     schema_: str | None = Field(default=None, alias="schema")
     table: str | None = None
+    header_row: int | None = Field(None, ge=1, le=1048576)
     procedure: str | None = Field(default=None, min_length=1, max_length=128)
     arguments: list[str | float | int | bool | None] = Field(default_factory=list, max_length=64)
     sql: str | None = None
@@ -120,6 +121,7 @@ class TableSourceIn(BaseModel):
     database: str | None = None
     schema_name: str | None = None
     table: str | None = None
+    header_row: int | None = Field(None, ge=1, le=1048576)
     sql: str | None = None
 
 
@@ -351,12 +353,17 @@ def create_app(
         return [o.__dict__ for o in connector(cid).list_objects(database)]
 
     @app.get("/connections/{cid}/columns", dependencies=[Depends(auth)])
-    def columns(cid: str, database: str, schema: str, table: str):
-        return [c.__dict__ for c in connector(cid).columns(database, schema, table)]
+    def columns(cid: str, database: str, schema: str, table: str, header_row: int = Query(1, ge=1, le=1048576)):
+        conn = connector(cid)
+        options = {"header_row": header_row} if conn.spec.kind == "xlsx" else {}
+        return [c.__dict__ for c in conn.columns(database, schema, table, **options)]
 
     @app.get("/connections/{cid}/preview", dependencies=[Depends(auth)])
-    def preview(cid: str, database: str, schema: str, table: str, limit: int = 200):
-        return _result(connector(cid).preview(database, schema, table, limit))
+    def preview(cid: str, database: str, schema: str, table: str, limit: int = 200,
+                header_row: int = Query(1, ge=1, le=1048576)):
+        conn = connector(cid)
+        options = {"header_row": header_row} if conn.spec.kind == "xlsx" else {}
+        return _result(conn.preview(database, schema, table, limit, **options))
 
     @app.get("/connections/{cid}/foreign-keys", dependencies=[Depends(auth)])
     def foreign_keys(cid: str, database: str):
@@ -585,10 +592,14 @@ def create_app(
         d = doc()
         if spec.kind != "sqlserver" and any(it.procedure for it in body.items):
             raise DocumentError("Saklı yordam için SQL Server bağlantısı seçin")
+        default_schema = "dbo" if spec.kind == "sqlserver" else "main"
+        if get_connector_type(spec.kind).family == "file":
+            default_schema = conn.schema
         items = [
             ImportItem(
-                SourceRef(it.database or body.database, it.schema_ or ("dbo" if spec.kind == "sqlserver" else "main"),
-                          it.table, it.sql, it.procedure, tuple(it.arguments)),
+                SourceRef(it.database or body.database, it.schema_ or default_schema,
+                          it.table, it.sql, it.procedure, tuple(it.arguments),
+                          (it.header_row or 1) if spec.kind == "xlsx" else None),
                 it.name,
             )
             for it in body.items
@@ -654,7 +665,7 @@ def create_app(
         else:
             raise DocumentError("Tablo için bir bağlantı seçin")
         sql = (body.sql or "").strip() or None
-        table = (body.table or "").strip() or None
+        table = body.table if source.tur == "xlsx" else (body.table or "").strip() or None
         definition = get_connector_type(source.tur)
         if bool(sql) == bool(table) or (not definition.capabilities.sql_import and sql):
             raise DocumentError("Kaynak türüne uygun bir tablo veya SQL sorgusu girin")
@@ -665,10 +676,14 @@ def create_app(
         if source.tur == "rest":
             schema, table = "api", "Kayıtlar"
         if definition.family == "file":
-            database, schema, table = conn.database, conn.schema, conn.table
+            database, schema = conn.database, conn.schema
+            if source.tur != "xlsx":
+                table = conn.table
         if source.tur == "hana" and source.veritabani and database != source.veritabani:
             raise DocumentError("Hedef şema için kayıtlı bir SAP HANA bağlantısı seçin")
         query = TabloSorgu(kaynak=source.id, veritabani=database,
+                           baslik_satiri=(body.header_row or (target.sorgu.baslik_satiri if target.sorgu else None)
+                                         or 1) if source.tur == "xlsx" else None,
                            sema=(schema or {"sqlserver": "dbo", "sqlite": "main", "hana": database}.get(source.tur)) if table else None,
                            tablo=table, sql=sql, adimlar=target.sorgu.adimlar if target.sorgu else [])
         job = Job("refresh", d.id, [JobTable(target.ad, table or "SQL sorgusu")])

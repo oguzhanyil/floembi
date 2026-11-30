@@ -113,7 +113,7 @@ function Shell() {
     if (!navigator) return;
     const ok = await startImport(
       navigator.id,
-      selection.map((s) => ({ database: s.database, schema: s.schema, table: s.name })),
+      selection.map((s) => ({ database: s.database, schema: s.schema, table: s.name, header_row: s.header_row })),
     );
     if (ok) setNavigator(null);
   }

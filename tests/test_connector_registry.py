@@ -36,20 +36,21 @@ def client(tmp_path):
 def test_authenticated_catalog_matches_product_flows(client):
     assert client.get("/connector-types").status_code == 401
     entries = {d["kind"]: d for d in client.get("/connector-types", headers=HEADERS).json()}
-    assert set(entries) == {"sqlserver", "hana", "sqlite", "rest", "csv", "parquet"}
+    assert set(entries) == {"sqlserver", "hana", "sqlite", "rest", "csv", "parquet", "xlsx"}
     for kind, auth, keys in [
         ("sqlserver", ["sql", "windows"], ["server", "database", "trust_server_certificate"]),
         ("hana", ["sql"], ["host", "schema_name"]), ("sqlite", ["none"], ["path"]),
         ("rest", ["none", "bearer"], ["base_url", "endpoint"]),
         ("csv", ["none"], ["path", "header", "delimiter", "encoding"]), ("parquet", ["none"], ["path"]),
+        ("xlsx", ["none"], ["path"]),
     ]:
         d = entries[kind]
-        assert d["label"] and d["family"] == {"rest": "api", "csv": "file", "parquet": "file"}.get(kind, "database")
+        assert d["label"] and d["family"] == {"rest": "api", "csv": "file", "parquet": "file", "xlsx": "file"}.get(kind, "database")
         assert d["auth_methods"] == auth and d["default_mode"] == "snapshot"
         assert [f["key"] for f in d["fields"]] == keys
         assert d["capabilities"] == {"list_sources": True, "preview": True, "import_snapshot": True,
                                      "sql_import": kind in ("sqlserver", "hana", "sqlite"), "live_query": False,
-                                     "gateway_refresh": kind in ("sqlserver", "csv", "parquet")}
+                                     "gateway_refresh": kind in ("sqlserver", "csv", "parquet", "xlsx")}
 
 
 @pytest.mark.parametrize("payload,expected", [

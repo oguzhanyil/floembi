@@ -224,7 +224,7 @@ ipcMain.handle("floem:config", () => ({
 const FLOEM_FILTER = [{ name: "Floem BI dosyası", extensions: ["floem"] }];
 
 ipcMain.handle("floem:pick-source-file", async (e, kind) => {
-  if (!["csv", "parquet"].includes(kind)) throw new Error("Dosya türü desteklenmiyor");
+  if (!["csv", "parquet", "xlsx"].includes(kind)) throw new Error("Dosya türü desteklenmiyor");
   const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
     title: "Veri dosyası seç", properties: ["openFile"],
     filters: [{ name: kind.toUpperCase(), extensions: [kind] }],

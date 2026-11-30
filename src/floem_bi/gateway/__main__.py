@@ -110,7 +110,7 @@ def extract_job(job: dict, key: PrivateKey, send, roots_config: Path | None = No
             connector = make_connector(spec)
             query = table["query"]
             ref = SourceRef(query.get("veritabani") or spec.database, query.get("sema"),
-                            query.get("tablo"), query.get("sql"))
+                            query.get("tablo"), query.get("sql"), header_row=query.get("baslik_satiri"))
             stage = "SQL Server bağlantısı ve sorgu" if definition.gateway_binding == "sql_password" else definition.label + " okuma"
             send({"type": "table_start", "run_id": run_id, "name": table_name})
             with connector.extract(ref, timeout=300) as extraction:

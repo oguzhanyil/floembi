@@ -890,7 +890,7 @@ class Document:
                     connectors[s.kaynak] = connector_for(s.kaynak)
                 database = binding.veritabani if binding and not keep_databases else s.veritabani
                 schema = database if binding and binding.tur == "hana" and s.tablo and not keep_databases else s.sema
-                plans.append((connectors[s.kaynak], SourceRef(database, schema, s.tablo, s.sql)))
+                plans.append((connectors[s.kaynak], SourceRef(database, schema, s.tablo, s.sql, header_row=s.baslik_satiri)))
             results = self._load_all(job, plans, cur)
             with self.lock:
                 self._check_alive(job)
@@ -997,6 +997,7 @@ def _table_from(name: str, phys: str, source: SourceRef, kaynak_id: str, res: Lo
     cols = [_new_column(c.name, m, model_tip(dt), c.is_primary_key) for c, dt, m in zip(res.columns, res.types, mnames)]
     sorgu = None if source.procedure else TabloSorgu(
         kaynak=kaynak_id, veritabani=source.database,
+        baslik_satiri=source.header_row,
         sema=(source.schema or "dbo") if source.table else None, tablo=source.table, sql=source.sql,
     )
     return Tablo(ad=name, kaynak=TabloKaynak(katman=DATA_SCHEMA, tablo=phys), sorgu=sorgu, sutunlar=cols)

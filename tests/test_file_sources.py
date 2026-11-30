@@ -26,6 +26,7 @@ from floem_bi.importer.types import arrow_batches, arrow_type
 from test_document import TOKEN, H, wait
 from test_gateway import wait_run
 from test_server import YON, live_server, login
+from xlsx_fixture import row, sales_book, write_book
 
 
 def write_data(path, values):
@@ -129,7 +130,7 @@ def test_local_file_policy(tmp_path):
         read_roots(config)
 
 
-@pytest.mark.parametrize("kind", ["csv", "parquet"])
+@pytest.mark.parametrize("kind", ["csv", "parquet", "xlsx"])
 def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
     local = tmp_path / ("tasarim." + kind)
     root = tmp_path / "floemway"
@@ -140,6 +141,8 @@ def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
     def write_source(path, value):
         if kind == "csv":
             path.write_text(f"adet;ürün\n{value};İğne\n", encoding="cp1254")
+        elif kind == "xlsx":
+            sales_book(path, value)
         else:
             write_data(path, [value])
 
@@ -160,13 +163,26 @@ def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
         created = desk.post("/connections", json={"kind": kind, "settings": settings})
         assert created.is_success, created.text
         cid = created.json()["id"]
+        items = [{"schema": "dosya", "table": "Kayıtlar", "name": "Satis"}]
+        if kind == "xlsx":
+            objects = desk.get(f"/connections/{cid}/objects", params={"database": "Dosya"}).json()
+            assert [o["name"] for o in objects] == ["Satış", "Stok"]
+            items = [{"table": "Satış", "header_row": 2, "name": "Satis"},
+                     {"table": "Stok", "header_row": 4, "name": "Stok"}]
+            for item in items:
+                params = {"database": "Dosya", "schema": "dosya", "table": item["table"], "header_row": item["header_row"]}
+                preview = desk.get(f"/connections/{cid}/preview", params=params)
+                assert preview.is_success and preview.json()["rows"] == [[1 if item["name"] == "Satis" else 2]]
         job = desk.post("/document/import", json={"connection_id": cid, "database": "Dosya",
-                      "items": [{"schema": "dosya", "table": "Kayıtlar", "name": "Satis"}]}).json()
+                      "items": items}).json()
         result = wait(desk, job)
         assert result["status"] == "succeeded", result
         doc = str(tmp_path / "Satis.floem")
         assert desk.post("/document/save", json={"path": doc}).is_success
         assert desk.post("/document/open", json={"path": doc}).is_success
+        if kind == "xlsx":
+            assert wait(desk, desk.post("/document/refresh", json={}).json())["status"] == "succeeded"
+            assert desk.post("/document/save", json={"path": doc}).is_success
         if kind == "csv":
             local.write_text("farkli\n2\n", encoding="utf-8")
             changed = wait(desk, desk.post("/document/refresh", json={}).json())
@@ -182,7 +198,11 @@ def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
 
         def snapshot():
             rows = web.post(f"/api/reports/{rid}/query", json={"values": [{"table": "Satis", "column": "adet"}]})
-            return web.get(dataset).json()["version"], rows.json()["rows"][0][0]
+            value = rows.json()["rows"][0][0]
+            if kind == "xlsx":
+                stock = web.post(f"/api/reports/{rid}/query", json={"values": [{"table": "Stok", "column": "stok"}]})
+                assert stock.json()["rows"] == [[value * 2]]
+            return web.get(dataset).json()["version"], value
 
         def bind(path):
             res = web.put(dataset + "/source-bindings", json={"sources": {cid: {"gateway_id": gw["id"], "path": str(path)}}})
@@ -206,11 +226,30 @@ def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
         assert snapshot() == (2, 9)
         if kind == "csv":
             mapped.write_text("adet;ürün;yeni\n10;İğne;2\n", encoding="cp1254")
+        elif kind == "xlsx":
+            write_book(mapped, {"Satış": [row(2, "adet"), row(3, "dokuz")], "Stok": [row(4, "stok"), row(5, 20)]})
         else:
             pq.write_table(pa.table({"adet": ["dokuz"]}), mapped)
         drift = refresh("failed")
         assert drift["stage"] == "Şema doğrulama" and ("yeni" if kind == "csv" else "adet") in str(drift["error"])
         assert snapshot() == (2, 9)
+        if kind == "xlsx":
+            sales = [row(2, "adet"), row(3, 100)]
+            for stock, expected in [
+                (None, "sayfası bulunamadı"),
+                ([row(4, "stok", "yeni"), row(5, 200, 1)], "yeni"),
+                ([row(4, "farkli"), row(5, 200)], "stok"),
+                ([row(4, "stok"), row(5, ("", "<f>2*100</f>"))], "kayıtlı"),
+            ]:
+                sheets = {"Satış": sales}
+                if stock is not None:
+                    sheets["Stok"] = stock
+                write_book(mapped, sheets)
+                assert expected in str(refresh("failed")["error"])
+                assert snapshot() == (2, 9)
+            shutil.copyfile(Path(__file__).parent / "fixtures" / "password-protected.xlsx", mapped)
+            assert "Parolalı" in str(refresh("failed")["error"])
+            assert snapshot() == (2, 9)
         mapped.unlink()
         refresh("failed")
         assert snapshot() == (2, 9)

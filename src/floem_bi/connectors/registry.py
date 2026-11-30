@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
+from pathlib import PureWindowsPath
+from urllib.parse import urlsplit
 from typing import Literal, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -11,6 +13,7 @@ from .base import ConnectionSpec, Connector, ConnectorError
 from .rest import RestConnector, validate_rest_location
 from .sqlite import SQLiteConnector
 from .files import FileConnector
+from .xlsx import ExcelConnector
 
 
 def _sqlserver(spec: ConnectionSpec) -> Connector:
@@ -45,6 +48,16 @@ class SQLiteSettings(PublicSettings):
 
 class ParquetSettings(PublicSettings):
     path: str = Field(title="Dosya yolu", min_length=1)
+
+
+class ExcelSettings(ParquetSettings):
+    @model_validator(mode="after")
+    def _local_xlsx(self):
+        path = PureWindowsPath(self.path)
+        if path.suffix.lower() != ".xlsx" or (not path.drive and urlsplit(self.path).scheme):
+            raise ConnectorError("Yerel veya paylaşılan bir .xlsx dosyası seçin. URL, .xls ve .xlsm desteklenmiyor.",
+                                 code="invalid_xlsx_path")
+        return self
 
 
 class CsvSettings(ParquetSettings):
@@ -143,6 +156,7 @@ _DEFINITIONS = (
                         RestConnector, RestSettings, "base_url", "endpoint"),
     ConnectorDefinition("csv", "CSV", "file", ("none",), _FILE_SNAPSHOT, FileConnector, CsvSettings, "path", gateway_binding="file_path"),
     ConnectorDefinition("parquet", "Parquet", "file", ("none",), _FILE_SNAPSHOT, FileConnector, ParquetSettings, "path", gateway_binding="file_path"),
+    ConnectorDefinition("xlsx", "Excel (.xlsx)", "file", ("none",), _FILE_SNAPSHOT, ExcelConnector, ExcelSettings, "path", gateway_binding="file_path"),
 )
 _REGISTRY = {item.kind: item for item in _DEFINITIONS}
 

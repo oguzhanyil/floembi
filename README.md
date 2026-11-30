@@ -8,7 +8,7 @@ veri kaynağına bağlanarak yayımlanan modelleri yeniler.
 
 Desktop, oturum korumalı `GET /connector-types` uç noktasından kaynak listesini,
 kimlik yöntemlerini, genel form alanlarını ve yetenekleri okur. SQL Server, SAP HANA
-ve SQLite veri tabanı, REST ise API ailesindedir. CSV ve Parquet dosya ailesindedir.
+ve SQLite veri tabanı, REST ise API ailesindedir. CSV, Parquet ve Excel (.xlsx) dosya ailesindedir.
 REST, yapılandırılan kaynak yolunu tek nesne olarak sunar.
 
 `POST /connections` bağlayıcıya özgü `settings` kabul eder. Örneğin
@@ -18,17 +18,20 @@ Eski istemciler `server` ve `database` alanlarını kullanabilir. Parola ve Bear
 yalnızca ayrı `password` alanından alınır. Hatırlanması seçilirse Windows kimlik kasasında saklanır.
 
 İçe alma bir anlık görüntü oluşturur. Yayımlanmış veri kümesi yenilendiğinde yeni bir
-sürüm oluşur. SQL Server, CSV ve Parquet Floemway ile yenilenebilir.
+sürüm oluşur. SQL Server, CSV, Parquet ve Excel (.xlsx) Floemway ile yenilenebilir.
 SQLite, HANA ve REST için yenileme Desktop üzerinden yapılır. Canlı rapor sorgusu kapalıdır.
 
-#### CSV veya Parquet dosyasını yayımlayıp yenileme
+#### Dosyadan tablo yayımlama ve Floemway ile yenileme
 
-1. Desktop’ta **Veri al** ekranında CSV veya Parquet seçin, **Dosya seç** ile dosyayı açın.
+1. Desktop’ta **Veri al** ekranında CSV, Parquet veya Excel (.xlsx) seçin, **Dosya seç** ile dosyayı açın.
    CSV varsayılanları ilk satırda sütun adları, virgül ve UTF-8’dir. Ayırıcı ve kodlama
    formdan değiştirilebilir. Başlığı kapatırsanız alanlar `f0`, `f1` olarak adlandırılır.
    CSV türleri ilk okuma bloğundan belirlenir. Sonraki satır bu türe uymuyorsa okuma durur.
    Parquet alanları ve türleri dosyanın şemasından alınır.
-2. **Kayıtlar** tablosunu önizleyip yükleyin. Raporu `.floem` olarak kaydedin ve yayımlayın.
+2. CSV ve Parquet için **Kayıtlar** tablosunu önizleyip yükleyin. Excel için **Gezgin** içinde
+   istediğiniz sayfaları işaretleyin. Her sayfanın **Başlık satırı** alanına sütun adlarının
+   bulunduğu satırın numarasını girin (varsayılan 1). Seçilen her sayfa ayrı model tablosudur.
+   **Yükle** ile içe alın, raporu `.floem` olarak kaydedin ve yayımlayın.
 3. Floemway makinesinde yerel yönetici `file-roots.json` oluşturur. Konsol çalıştırmasında
    dosya `--config` ile kullanılan kayıt dosyasının yanında (varsayılan `%APPDATA%\FloemBI`),
    kurulu Windows hizmetinde ise kurulumun `Private` dizininde, `identity.json` yanında bulunur.
@@ -50,6 +53,22 @@ SQLite, HANA ve REST için yenileme Desktop üzerinden yapılır. Canlı rapor s
 
 Parquet iç içe alanları, ikili veriler ve saat dilimli zaman damgaları bu sürümde açık
 bir hatayla bildirilir. Dosya bağlayıcıları tek bir dosyanın satırlarını Arrow parçalarıyla okur.
+
+**Excel okuma davranışı.** Sayfa adı ve başlık satırı tabloyla kaydedilir. Aynı bağlantıdan
+alınan sayfalar Floemway'de tek bir kitap yoluna eşlenir. Başlıklar dolu ve benzersiz olmalıdır.
+Sayı, tarih/saat, metin ve mantıksal değerler ayrı türlerdir. Bir sütunda karışık türler hata
+verir. Boş hücreler null olarak aktarılır. İlk içe almada tamamen boş sütun metin kabul edilir.
+Tamamen boş veri satırları atlanır. Gezgin ilk 200 veri satırını gösterir. İçe alma ve
+yenileme seçilen sayfanın tamamını doğrular. Formüllerin yalnızca kitapta kayıtlı hesaplanmış
+değeri okunur. Bu değer eksikse hata sayfayı ve hücreyi gösterir. Kitabı Excel'de yeniden hesaplayıp
+kaydedin. Sayfa kaybolur veya alanlar uyumsuzlaşırsa yenileme geçmişinden nedeni görülebilir.
+Parolalı kitap, makrolu kitap, eski `.xls` ve URL desteklenmez.
+
+Okuyucu CPython'un standart `zipfile`, Expat ve SQLite bileşenlerini kullanır (Python 3.12+).
+İçe almada seçili sayfa iki kez taranır. İlk geçiş türleri belirler, ikinci geçiş veriyi Arrow
+parçalarıyla DuckDB'ye aktarır. Ortak metinler geçici bir SQLite dosyasına yazılabilir.
+Desktop ve Floemway için yeni çalışma zamanı bağımlılığı yoktur. Bu checkout'ta kullanılan
+sürümler CPython 3.13.15 ve PyArrow 26.0.1'dir.
 
 [Ürün denetimi, test sonuçları ve müşteri pilotu için açık maddeler](docs/denetim/urun-denetimi.md)
 

@@ -82,6 +82,7 @@ class TabloSorgu(_Base):
     veritabani: str | None = None
     sema: str | None = None
     tablo: str | None = None
+    baslik_satiri: int | None = Field(None, ge=1, le=1048576)
     sql: str | None = None
     # Power Query "Uygulanan adımlar" karşılığı (floem_bi.transform.steps); ham veriye sırayla uygulanır
     adimlar: list[dict] = Field(default_factory=list)

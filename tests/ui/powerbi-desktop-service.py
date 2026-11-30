@@ -15,6 +15,8 @@ from floem_bi.desktop_service import create_app
 from floem_bi.desktop_service.connections import ConnectionStore
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from xlsx_fixture import row, write_book
 
 
 def write(path, value):
@@ -87,6 +89,10 @@ with tempfile.TemporaryDirectory(prefix="floem-powerbi-ui-", dir=sys.argv[1] if 
         png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\x11\x8d\xff" * 32) * 32)) + chunk(b"IEND", b"")
         z.writestr("Report/StaticResources/RegisteredResources/icon.png", png)
     paths = {"appearance": str(appearance), "project": str(project), "broken": str(broken), "text": str(text), "pbix": str(pbix) if pbix else None, "saved": str(area / "Saved.floem")}
+    workbook = area / "kitap.xlsx"
+    write_book(workbook, {"Satış": [row(1, "Rapor"), row(2, "Müşteri"), row(3, "Firma 17")],
+                          "Stok": [row(1, "Rapor"), row(4, "Ürün"), row(5, "Kalem 34")]})
+    paths["xlsx"] = str(workbook)
     before = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for k, p in paths.items() if p and k != "saved"}
     app = create_app("powerbi-ui-fixture", store=ConnectionStore(area / "store", use_keyring=False), work_dir=area / "work")
     if os.environ.get("FLOEM_UI_GATEWAY_SETTINGS") == "1":

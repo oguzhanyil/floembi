@@ -1,5 +1,5 @@
 import type { ConnectResult, DbObject, QueryResult } from "@floem/client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { ErrorBox } from "./ErrorBox";
 import { ResultGrid, resultSummary } from "./ResultGrid";
@@ -10,10 +10,12 @@ export interface SelectedObject {
   schema: string;
   name: string;
   type: DbObject["type"];
+  header_row?: number;
 }
 
 const key = (db: string, o: { schema: string; name: string }) => `${db}|${o.schema}|${o.name}`;
 const nf = new Intl.NumberFormat("tr-TR");
+const validHeader = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1048576;
 
 /** Power BI'daki Navigator: veritabanı → şema → tablo/görünüm ağacı, onay kutuları ve önizleme. */
 export function Navigator({
@@ -29,8 +31,12 @@ export function Navigator({
 }) {
   const client = useClient();
   const { types } = useConnectorCatalog();
+  const excel = connection.kind === "xlsx";
+  const firstDb = connection.database ?? (excel ? connection.databases[0] : undefined);
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+  const previewRequest = useRef(0);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
-    connection.database ? { [connection.database]: true } : {},
+    firstDb ? { [firstDb]: true } : {},
   );
   const [objects, setObjects] = useState<Record<string, DbObject[] | "loading" | UiError>>({});
   const [checked, setChecked] = useState<Record<string, SelectedObject>>({});
@@ -66,20 +72,27 @@ export function Navigator({
     }
   }
 
-  async function showPreview(db: string, obj: DbObject) {
+  async function showPreview(db: string, obj: DbObject, header = headers[key(db, obj)] ?? "1") {
+    const request = ++previewRequest.current;
     setQueryDatabase(db);
     setFocus({ db, obj });
+    if (excel && !validHeader(Number(header))) {
+      setPreview({ message: "Başlık satırı 1 ile 1048576 arasında bir tam sayı olmalı." });
+      return;
+    }
     setPreview("loading");
     try {
-      setPreview(await client.preview(connection.id, db, obj.schema, obj.name, 200));
+      const result = await client.preview(connection.id, db, obj.schema, obj.name, 200, excel ? Number(header) : undefined);
+      if (request === previewRequest.current) setPreview(result);
     } catch (e) {
-      setPreview(toUiError(e));
+      if (request === previewRequest.current) setPreview(toUiError(e));
     }
   }
 
   function toggleCheck(db: string, obj: DbObject) {
     setQueryDatabase(db);
     const k = key(db, obj);
+    if (excel && !checked[k]) void showPreview(db, obj);
     setChecked((c) => {
       const n = { ...c };
       if (n[k]) delete n[k];
@@ -90,6 +103,8 @@ export function Navigator({
 
   const needle = filter.trim().toLocaleLowerCase("tr");
   const selectedCount = Object.keys(checked).length;
+  const selection = Object.entries(checked).map(([k, o]) =>
+    excel ? { ...o, header_row: Number(headers[k] ?? "1") } : o);
 
   const grouped = useMemo(() => {
     const out: Record<string, Record<string, DbObject[]>> = {};
@@ -175,6 +190,12 @@ export function Navigator({
                   <strong>
                     {focus.obj.schema}.{focus.obj.name}
                   </strong>
+                  {excel && <label>Başlık satırı <input type="number" min={1} max={1048576} step={1}
+                    value={headers[key(focus.db, focus.obj)] ?? "1"} onChange={e => {
+                      const value = e.target.value;
+                      setHeaders(previous => ({ ...previous, [key(focus.db, focus.obj)]: value }));
+                      void showPreview(focus.db, focus.obj, value);
+                    }} /></label>}
                   {preview && typeof preview === "object" && "rows" in preview && <span className="muted"> · {resultSummary(preview)}</span>}
                 </div>
                 {preview === "loading" && <p className="muted pad">Önizleme yükleniyor…</p>}
@@ -190,9 +211,9 @@ export function Navigator({
           {types?.find(t => t.kind === connection.kind)?.capabilities.sql_import && <button onClick={() => onOpenSql(queryDatabase)}>SQL sorgusu yaz</button>}
           <button
             className="primary"
-            disabled={!selectedCount || !onLoad}
+            disabled={!selectedCount || !onLoad || selection.some(s => s.header_row !== undefined && !validHeader(s.header_row))}
             title={onLoad ? "" : "İçe aktarım 2. haftada geliyor"}
-            onClick={() => onLoad?.(Object.values(checked))}
+            onClick={() => onLoad?.(selection)}
           >
             Yükle
           </button>
