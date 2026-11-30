@@ -1,11 +1,9 @@
 import type { Connection, DataSource } from "@floem/client";
 import { useState, type FormEvent } from "react";
-import { toUiError, useClient, type UiError } from "../api";
+import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { useDocument } from "../document";
 import { ErrorBox } from "./ErrorBox";
 import { GetDataDialog } from "./GetDataDialog";
-
-const kinds = { sqlserver: "SQL Server", hana: "SAP HANA", sqlite: "SQLite", rest: "REST API" };
 
 interface Props {
   sources: DataSource[];
@@ -24,12 +22,14 @@ function SourceForm({ sources, source, connections, choose, onConnected, onClose
   source: DataSource; choose(id: string): void;
 }) {
   const client = useClient();
+  const catalog = useConnectorCatalog();
   const { doc, trackJob, reload } = useDocument();
   const tables = doc!.model.tablolar.filter(t => t.sorgu?.kaynak === source.id);
   const databases = new Set(tables.map(t => t.sorgu?.veritabani).filter(Boolean));
   const options = connections.filter(c => c.kind === source.tur);
   const matching = options.filter(c => c.server === source.sunucu && c.auth === source.kimlik &&
-    (c.user ?? "") === (source.kullanici ?? ""));
+    (c.user ?? "") === (source.kullanici ?? "") &&
+    Object.entries(source.ayarlar ?? {}).every(([key, value]) => c.settings?.[key] === value));
   const [id, setId] = useState((matching.find(c => c.database === source.veritabani) ?? matching[0])?.id ?? "");
   const [database, setDatabase] = useState(databases.size > 1 ? "" : source.veritabani ?? [...databases][0] ?? "");
   const [adding, setAdding] = useState(false);
@@ -70,14 +70,14 @@ function SourceForm({ sources, source, connections, choose, onConnected, onClose
       <div className="modal-body form">
         <label>Rapordaki veri kaynağı<select value={source.id} onChange={e => choose(e.target.value)} disabled={busy}>
           {sources.map(s => <option key={s.id} value={s.id}>
-            {kinds[s.tur]} · {s.sunucu || s.id}{s.veritabani && " · " + s.veritabani}{s.kullanici && " · " + s.kullanici}
+            {catalog.label(s.tur)} · {s.sunucu || s.id}{s.veritabani && " · " + s.veritabani}{s.kullanici && " · " + s.kullanici}
             {sources.length > 1 && " · " + doc!.model.tablolar.filter(t => t.sorgu?.kaynak === s.id).map(t => t.ad).join(", ")}
           </option>)}
         </select></label>
         <p className="hint">Yenilenecek tablolar ({tables.length}) · {tables.map(t => t.ad).join(", ")}</p>
         <label>Hedef bağlantı<select required value={id} onChange={e => select(options.find(c => c.id === e.target.value))} disabled={busy}>
           <option value="">Bağlantı seçin</option>
-          {options.map(c => <option key={c.id} value={c.id}>{c.server}{c.database && " · " + c.database}{c.user && " · " + c.user}</option>)}
+          {options.map(c => <option key={c.id} value={c.id}>{c.server || c.id}{c.database && " · " + c.database}{c.user && " · " + c.user}</option>)}
         </select></label>
         {hasDatabase && <label>{source.tur === "hana" ? "Hedef şema" : "Hedef veritabanı"}
           <input value={database} onChange={e => setDatabase(e.target.value)} disabled={busy}
@@ -88,7 +88,7 @@ function SourceForm({ sources, source, connections, choose, onConnected, onClose
         <small>Uicons by <a href="https://www.flaticon.com/uicons" target="_blank" rel="noreferrer">Flaticon</a></small>
       </div>
       <footer className="modal-foot">
-        <button type="button" onClick={() => setAdding(true)} disabled={busy}>Yeni {kinds[source.tur]} bağlantısı</button>
+        <button type="button" onClick={() => setAdding(true)} disabled={busy}>Yeni {catalog.label(source.tur)} bağlantısı</button>
         <button className="primary" disabled={busy || !target}>{busy ? "Başlatılıyor…" : "Bağlantıyı uygula ve yenile"}</button>
       </footer>
     </form>

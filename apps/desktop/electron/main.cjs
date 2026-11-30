@@ -223,6 +223,15 @@ ipcMain.handle("floem:config", () => ({
 
 const FLOEM_FILTER = [{ name: "Floem BI dosyası", extensions: ["floem"] }];
 
+ipcMain.handle("floem:pick-source-file", async (e, kind) => {
+  if (!["csv", "parquet"].includes(kind)) throw new Error("Dosya türü desteklenmiyor");
+  const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: "Veri dosyası seç", properties: ["openFile"],
+    filters: [{ name: kind.toUpperCase(), extensions: [kind] }],
+  });
+  return result.canceled ? null : result.filePaths[0];
+});
+
 ipcMain.handle("floem:open-file-dialog", async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { title: "Floem veya Power BI dosyası aç", filters: [{ name: "Floem ve Power BI", extensions: ["floem", "pbip", "pbib", "pbix", "pbir"] }, ...FLOEM_FILTER], properties: ["openFile"] });

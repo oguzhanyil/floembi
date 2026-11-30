@@ -175,6 +175,14 @@ gateway_sources = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
     UniqueConstraint("workspace_id", "server", "database", "username"),
 )
+dataset_file_bindings = Table(
+    "dataset_file_bindings", metadata,
+    Column("dataset_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("source_key", String(120), primary_key=True),
+    Column("gateway_id", Integer, ForeignKey("gateways.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", String(32), nullable=False),
+    Column("path", Text, nullable=False),
+)
 dataset_source_bindings = Table(
     "dataset_source_bindings", metadata,
     Column("dataset_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),

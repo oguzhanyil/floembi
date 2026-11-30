@@ -1,6 +1,6 @@
 import type { Connection } from "@floem/client";
 import { useEffect, useState, type FormEvent } from "react";
-import { toUiError, useClient, type UiError } from "../api";
+import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { useDocument } from "../document";
 import { ErrorBox } from "../components/ErrorBox";
 import { GetDataDialog } from "../components/GetDataDialog";
@@ -22,7 +22,9 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
   const [error, setError] = useState<UiError | null>(null);
   const current = connections.find(c => c.id === connectionId);
   const kind = current?.kind ?? source?.tur;
-  const rest = kind === "rest";
+  const { types } = useConnectorCatalog();
+  const file = types?.find(t => t.kind === kind)?.family === "file";
+  const singleTable = file || kind === "rest";
   useEffect(() => {
     let active = true;
     client.listConnections().then(cs => { if (active) setConnections(cs); })
@@ -44,8 +46,8 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
     try {
       const job = await client.changeTableSource(doc!.id, {
         model_table: table, connection_id: connectionId || null, database: database.trim() || null,
-        schema_name: schema.trim() || null, table: rest ? "Kayıtlar" : sqlMode ? null : name.trim(),
-        sql: !rest && sqlMode ? sql.trim() : null,
+        schema_name: schema.trim() || null, table: singleTable ? "Kayıtlar" : sqlMode ? null : name.trim(),
+        sql: !singleTable && sqlMode ? sql.trim() : null,
       });
       trackJob(job);
       if (job.status !== "running") await reload();
@@ -68,7 +70,8 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
         </select></label>
         {(kind === "sqlserver" || kind === "hana") && <label>Veritabanı / şema<input value={database}
           onChange={e => setDatabase(e.target.value)} /></label>}
-        {rest ? <label>REST kaynak yolu<input readOnly value={database} /></label> : <>
+        {singleTable ? <label>{file ? "Dosya yolu" : "REST kaynak yolu"}<input readOnly
+          value={file ? current?.server ?? source?.sunucu ?? "" : database} /></label> : <>
           <label>Veri alma yöntemi<select value={sqlMode ? "sql" : "table"} onChange={e => setSqlMode(e.target.value === "sql")}>
             <option value="table">Tablo veya görünüm</option><option value="sql">SQL sorgusu</option>
           </select></label>
@@ -83,7 +86,7 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
       </div>
       <footer className="modal-foot">
         <button type="button" onClick={() => setAdding(true)} disabled={busy}>Yeni bağlantı</button>
-        <button className="primary" disabled={busy || !kind || (!rest && !(sqlMode ? sql : name).trim())}>Uygula ve yenile</button>
+        <button className="primary" disabled={busy || !kind || !types || (!singleTable && !(sqlMode ? sql : name).trim())}>Uygula ve yenile</button>
       </footer>
     </form>
   </div>;

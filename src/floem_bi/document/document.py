@@ -24,7 +24,8 @@ from typing import Callable
 import duckdb
 
 from ..connectors import Connector, ConnectorError, SourceRef, json_value
-from ..importer.loader import Cancelled, LoadResult, load, qident, unique_names
+from ..connectors.registry import is_file_connector
+from ..importer.loader import Cancelled, LoadResult, load, qident, schema_changes, unique_names
 from ..importer.relationships import detect
 from ..importer.types import DUCKDB_TYPE, NUMERIC_TIPS, model_tip, tip_from_duckdb
 from ..transform import ADIM_ADI, StepError, build, dependencies, parse_steps
@@ -920,6 +921,11 @@ class Document:
                         t = next((x for x in tanim.tablolar if x.kaynak.tablo == phys), None)
                         if t is None:          # yenileme sürerken tablo silinmiş
                             continue
+                        if is_file_connector(plans[i][0].spec.kind):
+                            previous = raw_name(t) if t.sorgu and t.sorgu.adimlar else phys
+                            changes = schema_changes(cur, _q(previous), _q(_stage(job, i)))
+                            if changes:
+                                raise ConnectorError(f"{t.ad} dosya şeması değişti", "\n".join(changes), "schema_changed")
                         if t.sorgu and t.sorgu.adimlar:
                             # yeni ham veri; son tablo adımlar uygulanarak aşağıda yeniden kurulur
                             if raw_name(t).lower() not in self._physical_tables(cur):

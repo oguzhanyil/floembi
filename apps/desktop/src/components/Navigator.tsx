@@ -1,6 +1,6 @@
 import type { ConnectResult, DbObject, QueryResult } from "@floem/client";
 import { useEffect, useMemo, useState } from "react";
-import { toUiError, useClient, type UiError } from "../api";
+import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { ErrorBox } from "./ErrorBox";
 import { ResultGrid, resultSummary } from "./ResultGrid";
 
@@ -28,6 +28,7 @@ export function Navigator({
   onOpenSql: (database: string | null) => void;
 }) {
   const client = useClient();
+  const { types } = useConnectorCatalog();
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
     connection.database ? { [connection.database]: true } : {},
   );
@@ -186,7 +187,7 @@ export function Navigator({
         <footer className="modal-foot">
           <span className="muted">{selectedCount} öğe seçildi</span>
           <span className="spacer" />
-          {connection.kind !== "rest" && <button onClick={() => onOpenSql(queryDatabase)}>SQL sorgusu yaz</button>}
+          {types?.find(t => t.kind === connection.kind)?.capabilities.sql_import && <button onClick={() => onOpenSql(queryDatabase)}>SQL sorgusu yaz</button>}
           <button
             className="primary"
             disabled={!selectedCount || !onLoad}

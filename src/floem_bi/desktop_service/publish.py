@@ -203,6 +203,8 @@ class PublishClient:
             except (ValueError, TypeError) as e:
                 raise DocumentError("Floemway açık anahtarı geçersiz", code="gateway_invalid_key") from e
             for source in sources:
+                if source.get("file_mapping_required"):
+                    continue
                 if source["auth"] != "sql" or not source["password"] or not source["database"] or not source["username"]:
                     missing.append(source["source_key"])
                     continue
@@ -255,6 +257,8 @@ class PublishClient:
         if missing:
             warning = (warning + " " if warning else "") + (
                 "Bazı bağlantıların SQL şifresi Desktop'ta kayıtlı değil veya Windows kimlik doğrulaması kullanılıyor.")
+        if any(s.get("file_mapping_required") for s in sources):
+            warning = (warning + " " if warning else "") + "Web'de anlam modeli yenileme ayarlarından Floemway dosya yolunu eşleyin."
         res["gateway_sync"] = {
             "status": "not_needed" if total == 0 else "ready" if synced == total else "partial" if synced else "pending",
             "gateway_name": selected["name"] if selected else None,

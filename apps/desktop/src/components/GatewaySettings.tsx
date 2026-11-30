@@ -124,7 +124,8 @@ export function GatewaySettings({ workspaceId, canManage, onUnauthorized, onSavi
       <h3>Yayımlanmış model bağlantıları</h3>
       {!data.status.length && <p className="hint">Yayımlanmış model kaynağı yok.</p>}
       {data.status.map(s => <div className="gateway-item" key={s.dataset_id + "/" + s.source_key}><div><strong>{s.dataset_name}</strong>
-        <small>{s.server} / {s.database} · {s.ready ? "Eşlendi · " + s.gateway_name : "Eşleme bekliyor"}</small></div></div>)}
+          <small>{s.server} / {s.database} · {s.gateway_supported === false ? "Floemway yenilemesi desteklenmiyor" :
+            s.ready ? "Eşlendi · " + s.gateway_name : "Eşleme bekliyor"}</small></div></div>)}
       {!canManage && <p className="hint">Düzenleme yetkisi çalışma alanı yöneticileri ve üyelerindedir.</p>}
     </>}
   </section>;

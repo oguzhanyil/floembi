@@ -8,10 +8,11 @@ kullanır. Bağlayıcı yalnızca okur: SQL penceresine gelen sorgular
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Any, ContextManager, Protocol
+from typing import Any, BinaryIO, Callable, ContextManager, Protocol
 
 
 class ConnectorError(Exception):
@@ -36,13 +37,33 @@ def odbc_unreachable(state: str, *, connecting: bool) -> bool:
 @dataclass
 class ConnectionSpec:
     kind: str                       # sqlserver | sqlite | hana | rest
-    server: str                     # "SUNUCU\\INSTANCE" veya "10.0.0.5,1433"
+    server: str = ""                # eski istemcilerin konum alanı
     database: str | None = None     # boşsa sunucudaki varsayılan
-    auth: str = "sql"               # sql | windows | none | bearer
+    auth: str | None = None         # boşsa bağlayıcının ilk kimlik yöntemi
     user: str | None = None
     password: str | None = field(default=None, repr=False)
-    trust_server_certificate: bool = True
+    trust_server_certificate: bool | None = None
     login_timeout: int = 15
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    file_opener: Callable[[str, str], BinaryIO] | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self):
+        from .registry import get_connector_type
+
+        definition = get_connector_type(self.kind)
+        self.auth = self.auth if self.auth is not None else definition.auth_methods[0]
+        if self.auth not in definition.auth_methods:
+            raise ConnectorError(f"{definition.label} için kimlik yöntemi desteklenmiyor", code="invalid_auth")
+        if self.auth in ("none", "windows"):
+            self.password = None
+        values = definition.parse_settings(self.settings, self.server, self.database, self.trust_server_certificate)
+        self.settings = MappingProxyType(values)
+        if definition.server_key:
+            self.server = values[definition.server_key]
+        if definition.database_key:
+            self.database = values.get(definition.database_key)
+        if "trust_server_certificate" in values or self.trust_server_certificate is None:
+            self.trust_server_certificate = values.get("trust_server_certificate", True)
 
     def public(self) -> dict[str, Any]:
         """Şifresiz, dosyaya/arayüze yazılabilir hali."""
@@ -53,6 +74,7 @@ class ConnectionSpec:
             "auth": self.auth,
             "user": self.user,
             "trust_server_certificate": self.trust_server_certificate,
+            "settings": dict(self.settings),
         }
 
 
@@ -117,6 +139,7 @@ class ExtractColumn:
     scale: int | None = None
     nullable: bool = True
     is_primary_key: bool = False
+    native_arrow_type: Any = None
 
 
 class Extraction(Protocol):

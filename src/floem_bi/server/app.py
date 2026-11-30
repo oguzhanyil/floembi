@@ -39,7 +39,7 @@ from uuid import UUID, uuid4
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath, PurePosixPath
 
 import yaml
 from fastapi import Depends, FastAPI, File, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -53,6 +53,8 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 
 from ..compiler import CompileError, UserInfo
+from ..connectors.registry import get_connector_type
+from ..connectors.base import ConnectorError
 from ..paginated.schema import Run as PaginatedRun
 from ..paginated.source import SnapshotSource, document_tables
 from ..paginated.latest_key import PROBE_LIMIT, key_probe_sql, probe_equal
@@ -303,8 +305,13 @@ class GatewaySyncIn(BaseModel):
     sources: list[GatewaySyncSourceIn] = Field(min_length=1, max_length=500)
 
 
+class FileBindingIn(BaseModel):
+    gateway_id: int
+    path: str = Field(min_length=1, max_length=32767)
+
+
 class SourceBindingsIn(BaseModel):
-    sources: dict[str, int]
+    sources: dict[str, int | FileBindingIn]
 
 
 @dataclass
@@ -613,22 +620,42 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 and row.server.casefold() == source.sunucu.casefold()
                 and row.database.casefold() == source_database(model, key).casefold())
 
+    def file_bindings(c, ds):
+        rows = c.execute(select(db.dataset_file_bindings, db.gateways.c.name.label("gateway_name"))
+                         .join(db.gateways, db.gateways.c.id == db.dataset_file_bindings.c.gateway_id)
+                         .where(db.dataset_file_bindings.c.dataset_id == ds.id,
+                                db.gateways.c.workspace_id == ds.workspace_id)).all()
+        return {r.source_key: r for r in rows}
+
+    def binding_method(source):
+        try:
+            return get_connector_type(source.tur).gateway_binding
+        except ConnectorError:
+            return None
+
     def source_status(c, ds) -> list[dict]:
         model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
         bindings = {r.source_key: r.gateway_source_id for r in c.execute(select(db.dataset_source_bindings).where(
             db.dataset_source_bindings.c.dataset_id == ds.id)).all()}
         used = {t.sorgu.kaynak for t in model.tablolar if t.sorgu}
+        files = file_bindings(c, ds)
         out = []
         for source in model.veri_kaynaklari:
             if source.id not in used:
                 continue
-            linked = c.execute(select(db.gateway_sources.c.id, db.gateway_sources.c.server,
-                                      db.gateway_sources.c.database, db.gateway_sources.c.username,
-                                      db.gateways.c.id.label("gateway_id"), db.gateways.c.name.label("gateway_name"))
-                               .join(db.gateways, db.gateways.c.id == db.gateway_sources.c.gateway_id)
-                               .where(db.gateway_sources.c.id == bindings.get(source.id, -1))).first()
-            ready = matches_binding(model, source.id, linked)
+            method = binding_method(source)
+            linked, ready = None, False
+            if method == "file_path":
+                linked = files.get(source.id)
+                ready = linked is not None and linked.kind == source.tur
+            elif method == "sql_password":
+                linked = c.execute(select(db.gateway_sources.c.server, db.gateway_sources.c.database,
+                                          db.gateways.c.id.label("gateway_id"), db.gateways.c.name.label("gateway_name"))
+                                   .join(db.gateways, db.gateways.c.id == db.gateway_sources.c.gateway_id)
+                                   .where(db.gateway_sources.c.id == bindings.get(source.id, -1))).first()
+                ready = matches_binding(model, source.id, linked)
             out.append({"dataset_id": ds.id, "dataset_name": ds.name, "source_key": source.id,
+                        "gateway_supported": method is not None,
                         "server": source.sunucu, "database": source_database(model, source.id),
                         "username": source.kullanici or "", "ready": ready,
                         "gateway_id": linked.gateway_id if linked else None,
@@ -785,7 +812,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 raise ApiError(400, "source_mismatch", "Aynı veri kaynağı birden fazla gönderildi")
             for incoming in body.sources:
                 expected = by_key.get(incoming.source_key)
-                if expected is None or expected.kimlik != "sql":
+                if expected is None or expected.tur != "sqlserver" or expected.kimlik != "sql":
                     raise ApiError(400, "source_mismatch", "Modelde SQL veri kaynağı bulunamadı")
                 if (incoming.server.casefold(), incoming.database.casefold()) != (
                     expected.sunucu.casefold(), source_database(model, expected.id).casefold()
@@ -835,9 +862,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 raise FORBIDDEN()
             bindings = c.execute(select(db.dataset_source_bindings).where(
                 db.dataset_source_bindings.c.dataset_id == dsid)).all()
+            files = file_bindings(c, ds)
         model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
         return {"dataset_id": dsid,
-                "sources": [{"id": s.id, "server": s.sunucu, "database": source_database(model, s.id),
+                "sources": [{"id": s.id, "kind": s.tur, "gateway_binding": binding_method(s),
+                             "server": s.sunucu, "database": source_database(model, s.id),
+                             "file_binding": ({"gateway_id": files[s.id].gateway_id, "path": files[s.id].path}
+                                              if s.id in files and files[s.id].kind == s.tur else None),
                              "username": s.kullanici or "", "binding_id": next((b.gateway_source_id for b in bindings
                                                                            if b.source_key == s.id), None)}
                             for s in model.veri_kaynaklari]}
@@ -845,23 +876,42 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     @app.put("/api/datasets/{dsid}/source-bindings")
     def set_source_bindings(dsid: int, body: SourceBindingsIn, user: dict = Depends(current_user)):
         with engine.begin() as c:
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == dsid)).first()
+            ds = c.execute(select(db.datasets).where(db.datasets.c.id == dsid).with_for_update()).first()
             if ds is None:
                 raise NOT_FOUND("Anlam modeli")
-            if role_in(c, user["id"], ds.workspace_id) not in ("admin", "member"):
+            role = role_in(c, user["id"], ds.workspace_id)
+            if role not in ("admin", "member"):
                 raise FORBIDDEN()
             model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
-            keys = {s.id for s in model.veri_kaynaklari}
-            if set(body.sources) != keys:
+            supported = {s.id: s for s in model.veri_kaynaklari if binding_method(s)}
+            if set(body.sources) != set(supported):
                 raise ApiError(400, "source_mismatch", "Tüm model veri kaynaklarını eşleştirin")
             for key, sid in body.sources.items():
-                source = next(s for s in model.veri_kaynaklari if s.id == key)
+                source = supported[key]
+                if isinstance(sid, FileBindingIn):
+                    if binding_method(source) != "file_path":
+                        raise ApiError(400, "source_mismatch", "Dosya bağlantısının türü modelle uyuşmuyor")
+                    if role != "admin":
+                        raise FORBIDDEN("Dosya yolunu yalnızca çalışma alanı yöneticisi eşleyebilir")
+                    path = PureWindowsPath(sid.path)
+                    gw = c.execute(select(db.gateways).where(db.gateways.c.id == sid.gateway_id,
+                                   db.gateways.c.workspace_id == ds.workspace_id)).first()
+                    if not gw or not gw.public_key:
+                        raise ApiError(400, "gateway_unavailable", "Bu çalışma alanında kayıtlı bir Floemway seçin")
+                    if not (path.is_absolute() or PurePosixPath(sid.path).is_absolute()) or path.suffix.lower() != "." + source.tur:
+                        raise ApiError(400, "invalid_path", f"Floemway üzerinde mutlak bir .{source.tur} yolu girin")
+                    continue
                 row = c.execute(select(db.gateway_sources).where(db.gateway_sources.c.id == sid)).first()
                 if row is None or row.workspace_id != ds.workspace_id or not matches_binding(model, key, row):
                     raise ApiError(400, "source_mismatch",
                                    f"{source.sunucu} / {source.veritabani} için uygun Floemway bağlantısı seçin")
             c.execute(db.dataset_source_bindings.delete().where(db.dataset_source_bindings.c.dataset_id == dsid))
+            c.execute(db.dataset_file_bindings.delete().where(db.dataset_file_bindings.c.dataset_id == dsid))
             for key, sid in body.sources.items():
+                if isinstance(sid, FileBindingIn):
+                    c.execute(db.dataset_file_bindings.insert().values(dataset_id=dsid, source_key=key,
+                              kind=supported[key].tur, gateway_id=sid.gateway_id, path=sid.path))
+                    continue
                 c.execute(db.dataset_source_bindings.insert().values(
                     dataset_id=dsid, source_key=key, gateway_source_id=sid))
         return get_source_bindings(dsid, user)
@@ -1058,16 +1108,36 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 db.dataset_source_bindings.c.dataset_id == dsid)).all()}
             sources = {r.id: r for r in c.execute(select(db.gateway_sources).where(
                 db.gateway_sources.c.workspace_id == ds.workspace_id)).all()}
+            files = file_bindings(c, ds)
         tables = [t for t in model.tablolar if t.sorgu]
         source_keys = {t.sorgu.kaynak for t in tables}
-        selected = [sources.get(bindings.get(k)) for k in source_keys]
-        gateway_id = selected[0].gateway_id if selected and selected[0] else None
+        model_sources = {s.id: s for s in model.veri_kaynaklari}
+        job_sources = {}
+        gateways = set()
         error = None
+        for key in source_keys:
+            source = model_sources.get(key)
+            method = binding_method(source) if source else None
+            if method == "file_path":
+                row = files.get(key)
+                if row and row.kind == source.tur:
+                    job_sources[key] = {"kind": row.kind, "settings": {**source.ayarlar, "path": row.path}}
+                    gateways.add(row.gateway_id)
+            elif method == "sql_password":
+                row = sources.get(bindings.get(key))
+                if matches_binding(model, key, row):
+                    job_sources[key] = {"kind": source.tur, "server": row.server, "database": row.database,
+                                        "username": row.username, "password_enc": row.password_enc}
+                    gateways.add(row.gateway_id)
+            else:
+                error = "Floemway bu modeldeki kaynak türünü yenileyemiyor"
+                break
+        gateway_id = next(iter(gateways), None)
         if not tables:
             error = "Yenilenebilir kaynak tablosu yok"
-        elif any(not matches_binding(model, k, sources.get(bindings.get(k))) for k in source_keys):
+        elif not error and set(job_sources) != source_keys:
             error = "Veri kaynağı Floemway bağlantısıyla eşleştirilmedi"
-        elif len({s.gateway_id for s in selected}) != 1:
+        elif len(gateways) > 1:
             error = "Bir anlam modeli için aynı Floemway üzerindeki bağlantıları seçin"
         with engine.begin() as c:
             if run_id is None:
@@ -1101,10 +1171,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             return await reject_run(run_id, "Floemway bağlantısı değişti; yeniden deneyin", "Kuyruk")
         payload = {"type": "refresh", "run_id": run_id, "tables": []}
         for table in tables:
-            source = sources[bindings[table.sorgu.kaynak]]
             payload["tables"].append({"name": table.ad, "query": table.sorgu.model_dump(),
-                                      "source": {"server": source.server, "database": source.database,
-                                                 "username": source.username, "password_enc": source.password_enc}})
+                                      "source": job_sources[table.sorgu.kaynak]})
         try:
             socket, send_lock = connected
             async with send_lock:
@@ -1172,7 +1240,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     previous_document.disconnect()
             if old_refresh and old_refresh.socket is prior[0]:
                 await fail_refresh(old_refresh, "Floemway bağlantısı yeniden kuruldu", stage="Bağlantı")
-            await prior[0].close(code=4000)
+            with suppress(WebSocketDisconnect, RuntimeError):
+                await prior[0].close(code=4000)
         with engine.begin() as c:
             c.execute(db.gateways.update().where(db.gateways.c.id == gateway_id).values(last_seen=db.now()))
         try:
@@ -1220,7 +1289,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                     SnapshotBuilder, task.snapshot, task.stage / "data.duckdb", model)
                                 with engine.begin() as c:
                                     c.execute(db.refresh_runs.update().where(db.refresh_runs.c.id == task.id).values(
-                                        status="running", stage="SQL Server bağlantısı"))
+                                        status="running", stage="Kaynak bağlantısı"))
                             elif kind == "table_start":
                                 task.builder.start_table(message["name"])
                                 with engine.begin() as c:

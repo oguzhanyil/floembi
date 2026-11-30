@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("floem", {
   getConfig: () => ipcRenderer.invoke("floem:config"),
   openFileDialog: () => ipcRenderer.invoke("floem:open-file-dialog"),
+  pickSourceFile: (kind) => ipcRenderer.invoke("floem:pick-source-file", kind),
   saveFileDialog: (defaultName) => ipcRenderer.invoke("floem:save-file-dialog", defaultName),
   setDocState: (state) => ipcRenderer.send("floem:doc-state", state),
   closeNow: () => ipcRenderer.send("floem:close-now"),

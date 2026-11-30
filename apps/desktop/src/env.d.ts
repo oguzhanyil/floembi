@@ -12,6 +12,7 @@ interface Window {
   floem: {
     getConfig(): Promise<FloemBridgeConfig>;
     openFileDialog(): Promise<string | null>;
+    pickSourceFile(kind: string): Promise<string | null>;
     saveFileDialog(defaultName: string): Promise<string | null>;
     setDocState(state: { name: string; dirty: boolean }): void;
     closeNow(): void;

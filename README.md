@@ -3,6 +3,54 @@
 Floem BI ile Windows Desktop'ta veri modeli, görsel rapor ve sayfalı belge tasarlanır.
 Raporlar çalışma alanlarında web üzerinden yayımlanır. Floemway müşteri ağındaki
 veri kaynağına bağlanarak yayımlanan modelleri yeniler.
+
+### Veri bağla
+
+Desktop, oturum korumalı `GET /connector-types` uç noktasından kaynak listesini,
+kimlik yöntemlerini, genel form alanlarını ve yetenekleri okur. SQL Server, SAP HANA
+ve SQLite veri tabanı, REST ise API ailesindedir. CSV ve Parquet dosya ailesindedir.
+REST, yapılandırılan kaynak yolunu tek nesne olarak sunar.
+
+`POST /connections` bağlayıcıya özgü `settings` kabul eder. Örneğin
+`{"kind":"sqlite","settings":{"path":"C:\\Veri\\rapor.sqlite"}}` veya
+`{"kind":"rest","settings":{"base_url":"https://ornek.com/api/","endpoint":"orders"},"auth":"none"}`.
+Eski istemciler `server` ve `database` alanlarını kullanabilir. Parola ve Bearer belirteci
+yalnızca ayrı `password` alanından alınır. Hatırlanması seçilirse Windows kimlik kasasında saklanır.
+
+İçe alma bir anlık görüntü oluşturur. Yayımlanmış veri kümesi yenilendiğinde yeni bir
+sürüm oluşur. SQL Server, CSV ve Parquet Floemway ile yenilenebilir.
+SQLite, HANA ve REST için yenileme Desktop üzerinden yapılır. Canlı rapor sorgusu kapalıdır.
+
+#### CSV veya Parquet dosyasını yayımlayıp yenileme
+
+1. Desktop’ta **Veri al** ekranında CSV veya Parquet seçin, **Dosya seç** ile dosyayı açın.
+   CSV varsayılanları ilk satırda sütun adları, virgül ve UTF-8’dir. Ayırıcı ve kodlama
+   formdan değiştirilebilir. Başlığı kapatırsanız alanlar `f0`, `f1` olarak adlandırılır.
+   CSV türleri ilk okuma bloğundan belirlenir. Sonraki satır bu türe uymuyorsa okuma durur.
+   Parquet alanları ve türleri dosyanın şemasından alınır.
+2. **Kayıtlar** tablosunu önizleyip yükleyin. Raporu `.floem` olarak kaydedin ve yayımlayın.
+3. Floemway makinesinde yerel yönetici `file-roots.json` oluşturur. Konsol çalıştırmasında
+   dosya `--config` ile kullanılan kayıt dosyasının yanında (varsayılan `%APPDATA%\FloemBI`),
+   kurulu Windows hizmetinde ise kurulumun `Private` dizininde, `identity.json` yanında bulunur.
+   Aşağıdaki örnek bir yerel dizine ve bir ağ paylaşımına izin verir.
+
+   ~~~json
+   {"allowed_file_roots": ["D:\\FloemVeri", "\\\\dosya-sunucusu\\bi-paylasimi"]}
+   ~~~
+
+   Floemway’i çalıştıran Windows hesabına kaynak dizininde okuma yetkisi verin.
+   Kökler her dosya işinde tekrar okunur. Boş veya eksik liste tüm dosya okumalarını kapatır.
+4. Web’de **Anlam modeli → Yenileme → Floemway bağlantısı eşlemesi** altında çalışma alanı
+   yöneticisi kayıtlı Floemway’i seçer ve o makineden erişilen mutlak dosya yolunu girer.
+   Masaüstündeki dosya adı farklı olabilir. Aynı modelde yenilenen kaynaklar aynı Floemway’i kullanır.
+5. **Eşlemeyi kaydet → Şimdi yenile** ile çalıştırın. Hata ayrıntısı yenileme geçmişindedir.
+   Yeni, eksik veya türü değişmiş alanlar açıkça bildirilir. Böyle bir şemayı kullanmak için
+   Desktop’ta yeni şemayı içe alıp modeli yeniden yayımlayın. Tüm tablolar doğrulanana kadar
+   önceki sürüm raporlara hizmet vermeye devam eder.
+
+Parquet iç içe alanları, ikili veriler ve saat dilimli zaman damgaları bu sürümde açık
+bir hatayla bildirilir. Dosya bağlayıcıları tek bir dosyanın satırlarını Arrow parçalarıyla okur.
+
 [Ürün denetimi, test sonuçları ve müşteri pilotu için açık maddeler](docs/denetim/urun-denetimi.md)
 
 Desktop ve web aşağıdaki semantik çekirdeği kullanır.

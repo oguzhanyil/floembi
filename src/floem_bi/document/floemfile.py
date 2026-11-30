@@ -56,6 +56,10 @@ class FloemContent:
 def dump_model(tanim: ModelTanimi) -> str:
     data = tanim.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
     data.setdefault("model", {"ad": tanim.model.ad})
+    for source in data.get("veri_kaynaklari", []):
+        # Eski okuyucular bağlantısız şablonlarda dahi bu alanı bekler.
+        if not source.get("ayarlar"):
+            source.setdefault("sunucu", "")
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
 
 
@@ -134,7 +138,11 @@ def read(path: str | Path, db_dest: str | Path) -> FloemContent:
             tanim = ModelTanimi.model_validate(yaml.safe_load(raw))
         except KeyError as e:
             raise FloemFileError("model.yaml eksik") from e
-        except (ValidationError, UnicodeDecodeError, yaml.YAMLError) as e:
+        except ValidationError as e:
+            errors = e.errors(include_input=False, include_url=False, include_context=False)
+            detail = "\n".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in errors)
+            raise FloemFileError("Model tanımı okunamadı", detail) from e
+        except (UnicodeDecodeError, yaml.YAMLError) as e:
             raise FloemFileError("Model tanımı okunamadı", str(e)) from e
         diagram = _json(z, "diagram.json", {})
         report = _json(z, "report.json", {"version": 1, "pages": []})

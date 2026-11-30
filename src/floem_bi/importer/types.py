@@ -18,6 +18,8 @@ _FETCH_BYTES = 4 * 1024 * 1024
 
 
 def arrow_type(c: ExtractColumn) -> pa.DataType:
+    if c.native_arrow_type is not None:
+        return c.native_arrow_type
     t = c.py_type
     if t is bool:
         return pa.bool_()
@@ -124,6 +126,10 @@ def to_arrow(rows: Sequence[Sequence[Any]], schema: pa.Schema) -> pa.Table:
 
 def arrow_batches(extraction: Extraction, schema: pa.Schema, max_rows: int = BATCH_ROWS) -> Iterator[pa.Table]:
     """Geniş tablolarda bir seferde açılan Python hücrelerini ve Arrow veri boyutunu sınırlar."""
+    native = getattr(extraction, "iter_arrow_batches", None)
+    if native is not None:
+        yield from native(schema, max_rows)
+        return
     row_cap = max(1, min(max_rows, _FETCH_CELLS // max(1, len(schema))))
     fetch_rows = min(row_cap, 1024)
     first = True

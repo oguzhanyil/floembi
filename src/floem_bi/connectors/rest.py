@@ -34,24 +34,24 @@ def _cell(value: object) -> object:
     return json.dumps(value, ensure_ascii=False)
 
 
+def validate_rest_location(base_url: str, endpoint: str) -> None:
+    parsed = urllib.parse.urlparse(base_url)
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")):
+        raise ConnectorError("REST API adresi HTTPS olmalı (yerel testte HTTP kullanılabilir)", code="invalid_url")
+    if not parsed.hostname or parsed.username or parsed.password or parsed.fragment or parsed.query:
+        raise ConnectorError("REST API adresi geçersiz", code="invalid_url")
+    if (not endpoint or endpoint.startswith(("http:", "https:", "//", "/"))
+            or ".." in urllib.parse.unquote(endpoint).split("/") or "?" in endpoint or "#" in endpoint):
+        raise ConnectorError("REST API için kaynak yolu girin (ör. orders)", code="invalid_endpoint")
+
+
 class RestConnector:
     def __init__(self, spec: ConnectionSpec):
         self.spec = spec
-        parsed = urllib.parse.urlparse(spec.server.strip())
-        if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")):
-            raise ConnectorError("REST API adresi HTTPS olmalı (yerel testte HTTP kullanılabilir)", code="invalid_url")
-        if not parsed.hostname or parsed.username or parsed.password or parsed.fragment or parsed.query:
-            raise ConnectorError("REST API adresi geçersiz", code="invalid_url")
-        endpoint = (spec.database or "").strip()
-        if (not endpoint or endpoint.startswith(("http:", "https:", "//", "/"))
-                or ".." in urllib.parse.unquote(endpoint).split("/") or "?" in endpoint or "#" in endpoint):
-            raise ConnectorError("REST API için kaynak yolu girin (ör. orders)", code="invalid_endpoint")
-        if spec.auth not in ("none", "bearer"):
-            raise ConnectorError("REST API kimlik yöntemi desteklenmiyor", code="invalid_auth")
         if spec.auth == "bearer" and not spec.password:
             raise ConnectorError("Erişim belirteci gerekli", code="credentials_required")
-        self.base = spec.server.rstrip("/") + "/"
-        self.endpoint = endpoint.lstrip("/")
+        self.base = spec.settings["base_url"].rstrip("/") + "/"
+        self.endpoint = spec.settings["endpoint"].strip()
         self.start_url = urllib.parse.urljoin(self.base, self.endpoint)
         self._validate_url(self.start_url)
         self.opener = urllib.request.build_opener(_NoRedirect())

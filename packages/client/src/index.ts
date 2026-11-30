@@ -35,16 +35,32 @@ export class FloemApiError extends Error {
 
 export type AuthKind = "sql" | "windows" | "none" | "bearer";
 
-export type ConnectionKind = "sqlserver" | "sqlite" | "hana" | "rest";
+export type ConnectionKind = string;
+
+export type ConnectionSettings = Record<string, string | boolean>;
+export interface ConnectorType {
+  kind: ConnectionKind;
+  label: string;
+  family: "database" | "api" | "file";
+  auth_methods: AuthKind[];
+  default_mode: "snapshot";
+  capabilities: {
+    list_sources: boolean; preview: boolean; import_snapshot: boolean;
+    sql_import: boolean; gateway_refresh: boolean; live_query: boolean;
+  };
+  fields: { key: string; label: string; type: "text" | "boolean"; required: boolean;
+    default: string | boolean | null; placeholder: string | null; choices?: string[] }[];
+}
 
 export interface ConnectionInput {
   kind: ConnectionKind;
-  server: string;
+  settings?: ConnectionSettings;
+  server?: string;
   database?: string | null;
   auth: AuthKind;
   user?: string | null;
   password?: string | null;
-  trust_server_certificate: boolean;
+  trust_server_certificate?: boolean;
   remember_password: boolean;
 }
 
@@ -56,6 +72,7 @@ export interface Connection {
   auth: AuthKind;
   user: string | null;
   trust_server_certificate: boolean;
+  settings?: ConnectionSettings;
 }
 
 export interface ServerInfo {
@@ -99,6 +116,7 @@ export interface QueryResult {
 
 /** Desktop'a özgü kaynak işlemleri (web'de gateway üzerinden ayrı bir arayüz olacak). */
 export interface SourceClient {
+  listConnectorTypes(): Promise<ConnectorType[]>;
   listConnections(): Promise<Connection[]>;
   connect(input: ConnectionInput): Promise<ConnectResult>;
   removeConnection(id: string): Promise<void>;
@@ -155,11 +173,19 @@ const DESKTOP_UNREACHABLE =
 /** Desktop yerel servisine bağlanan implementasyon. */
 export class DesktopSourceClient implements SourceClient {
   private http: HttpClient;
+  private catalog?: Promise<ConnectorType[]>;
 
   constructor(baseUrl: string, token: string) {
     this.http = new HttpClient({ baseUrl, headers: { "X-Floem-Token": token }, unreachableMessage: DESKTOP_UNREACHABLE });
   }
 
+  listConnectorTypes() {
+    this.catalog ??= this.http.request<ConnectorType[]>("GET", "/connector-types").catch(error => {
+      this.catalog = undefined;
+      throw error;
+    });
+    return this.catalog;
+  }
   listConnections() {
     return this.http.request<Connection[]>("GET", "/connections");
   }
@@ -311,6 +337,7 @@ export interface DataSource {
   veritabani?: string;
   kimlik: AuthKind;
   kullanici?: string;
+  ayarlar?: ConnectionSettings;
 }
 
 /** Satır düzeyi güvenlik (RLS) rolü: tablo başına FDX filtresi (Power BI "Rolleri yönet") */
@@ -1284,12 +1311,15 @@ export interface GatewaySource {
   id: number; gateway_id: number; gateway_name: string; server: string; database: string; username: string;
 }
 export interface GatewaySourceStatus {
+  gateway_supported?: boolean;
   dataset_id: number; dataset_name: string; source_key: string; server: string; database: string;
   username: string; ready: boolean; gateway_id: number | null; gateway_name: string | null;
 }
 export interface DatasetSourceBinding {
   id: string; server: string; database: string; username: string; binding_id: number | null;
+  kind?: string; gateway_binding?: "file_path" | "sql_password" | null; file_binding?: DatasetFileBinding | null;
 }
+export interface DatasetFileBinding { gateway_id: number; path: string }
 export interface DatasetBindings { dataset_id: number; sources: DatasetSourceBinding[] }
 export interface DatasetDetails {
   id: number; workspace_id: number; name: string; version: number; published_at: string;
@@ -1372,7 +1402,7 @@ export class WebClient {
   datasetBindings(id: number) {
     return this.http.request<DatasetBindings>("GET", `/api/datasets/${id}/source-bindings`);
   }
-  saveDatasetBindings(id: number, sources: Record<string, number>) {
+  saveDatasetBindings(id: number, sources: Record<string, number | DatasetFileBinding>) {
     return this.http.request<DatasetBindings>("PUT", `/api/datasets/${id}/source-bindings`, { sources });
   }
   refreshDataset(id: number) {

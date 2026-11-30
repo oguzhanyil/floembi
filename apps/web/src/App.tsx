@@ -401,7 +401,8 @@ function GatewayPage({ id }: { id: number }) {
     <table className="items"><thead><tr><th>Anlam modeli</th><th>Sunucu</th><th>Veritabanı</th><th>SQL kullanıcısı</th><th>Floemway</th><th>Durum</th></tr></thead><tbody>
       {publishedSources.map((s) => <tr key={`${s.dataset_id}-${s.source_key}`} className="static">
         <td>{s.dataset_name}</td><td>{s.server}</td><td>{s.database}</td><td>{s.username}</td>
-        <td>{s.gateway_name ?? "—"}</td><td className={s.ready ? "ok-text" : "warn-text"}>{s.ready ? "Hazır" : "Bağlantı bekliyor"}</td>
+        <td>{s.gateway_name ?? "—"}</td><td className={s.ready ? "ok-text" : "warn-text"}>
+          {s.gateway_supported === false ? "Floemway yenilemesi desteklenmiyor" : s.ready ? "Hazır" : "Bağlantı bekliyor"}</td>
       </tr>)}
       {publishedSources.length === 0 && <tr><td colSpan={6} className="muted">Henüz yayımlanmış kaynak bağlantısı yok.</td></tr>}
     </tbody></table>
@@ -476,6 +477,8 @@ function DatasetRefreshPage({ id }: { id: number }) {
   const { client, guard } = useSession();
   const [dataset, setDataset] = useState<DatasetDetails | null>(null);
   const [bindings, setBindings] = useState<DatasetBindings | null>(null);
+  const [gateways, setGateways] = useState<import("@floem/client").GatewayInfo[]>([]);
+  const [filePaths, setFilePaths] = useState<Record<string, import("@floem/client").DatasetFileBinding>>({});
   const [sources, setSources] = useState<GatewaySource[]>([]);
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [history, setHistory] = useState<RefreshRun[]>([]);
@@ -488,9 +491,13 @@ function DatasetRefreshPage({ id }: { id: number }) {
   useEffect(() => {
     guard(client.dataset(id)).then(async (d) => {
       setDataset(d);
-      const [b, s] = await Promise.all([guard(client.datasetBindings(id)), guard(client.gatewaySources(d.workspace_id))]);
+      const [b, s, g] = await Promise.all([guard(client.datasetBindings(id)), guard(client.gatewaySources(d.workspace_id)),
+        guard(client.gateways(d.workspace_id))]);
       setBindings(b); setSources(s);
-      setSelected(Object.fromEntries(b.sources.map((x) => [x.id, x.binding_id ?? 0])));
+      setGateways(g.filter(gateway => gateway.registered));
+      setSelected(Object.fromEntries(b.sources.filter(x => !x.kind || x.gateway_binding === "sql_password").map(x => [x.id, x.binding_id ?? 0])));
+      setFilePaths(Object.fromEntries(b.sources.filter(x => x.gateway_binding === "file_path")
+        .map(x => [x.id, x.file_binding ?? { gateway_id: 0, path: "" }])));
     }).catch((e) => setError(toUiError(e)));
     void loadHistory();
     const timer = setInterval(() => { void loadHistory(); }, 5000);
@@ -506,7 +513,7 @@ function DatasetRefreshPage({ id }: { id: number }) {
   async function saveBindings(e: FormEvent) {
     e.preventDefault(); setError(null); setSaved("");
     try {
-      await guard(client.saveDatasetBindings(id, selected));
+      await guard(client.saveDatasetBindings(id, { ...selected, ...filePaths }));
       setSaved("Veri kaynağı eşlemesi kaydedildi.");
     } catch (err) { setError(toUiError(err)); }
   }
@@ -532,10 +539,22 @@ function DatasetRefreshPage({ id }: { id: number }) {
     <section className="form-card">
       <h2>Floemway bağlantısı eşlemesi</h2>
       <p className="hint">Desktop'tan yayımlanan SQL bağlantıları otomatik eşlenir. Eksik kalan kaynakları burada tamamlayabilirsiniz.</p>
-      {bindings.sources.length > 0 && sources.length === 0 &&
+      {Object.keys(selected).length > 0 && sources.length === 0 &&
         <p className="hint warn">Henüz Floemway veri bağlantısı yok. Floemway kaydından sonra raporu Desktop'ta yeniden yayımlayın; kayıtlı SQL bağlantısı otomatik eşlenir.</p>}
       <form onSubmit={saveBindings} className="gateway-fields">
         {bindings.sources.map((x) => {
+          const file = filePaths[x.id];
+          if (file) return <fieldset key={x.id}><legend>{x.kind?.toUpperCase()} · {x.server}</legend>
+            <label>Floemway<select required value={file.gateway_id || ""} onChange={e => setFilePaths({
+              ...filePaths, [x.id]: { ...file, gateway_id: Number(e.target.value) } })}>
+              <option value="">Floemway seçin</option>
+              {gateways.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select></label>
+            <label>Floemway üzerindeki mutlak dosya yolu<input required value={file.path}
+              onChange={e => setFilePaths({ ...filePaths, [x.id]: { ...file, path: e.target.value } })} /></label>
+            <p className="hint">Dosyanın bulunduğu dizine Floemway makinesinde okuma izni verilmelidir.</p>
+          </fieldset>;
+          if (x.kind && !x.gateway_binding) return <p key={x.id}>{x.kind} için Floemway yenilemesi desteklenmiyor.</p>;
           const matches = sources.filter((s) => s.server.toLowerCase() === x.server.toLowerCase() &&
             s.database.toLowerCase() === x.database.toLowerCase());
           return <label key={x.id}>{x.server} / {x.database}
@@ -546,7 +565,8 @@ function DatasetRefreshPage({ id }: { id: number }) {
           </label>;
         })}
         {bindings.sources.length === 0 && <p>Bu anlam modelinde kaynak bağlantısı yok.</p>}
-        <button className="primary" disabled={bindings.sources.length === 0 || bindings.sources.some((x) => !selected[x.id])}>Eşlemeyi kaydet</button>
+        <button className="primary" disabled={!(Object.keys(selected).length || Object.keys(filePaths).length) ||
+          Object.values(selected).some(v => !v) || Object.values(filePaths).some(v => !v.gateway_id || !v.path.trim())}>Eşlemeyi kaydet</button>
       </form>
       {saved && <p className="ok-text" role="status">{saved}</p>}
       <p><Link to={`/workspaces/${dataset.workspace_id}/gateways`}>Floemway bağlantılarını yönet</Link></p>

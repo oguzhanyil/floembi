@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from zipfile import ZipFile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
@@ -178,17 +179,26 @@ def test_sqlite_desktop_import_flow(tmp_path):
         assert model["tablolar"][0]["ad"] == "satis"
 
 
-def test_rest_desktop_import_flow(tmp_path, rest_server):
+@pytest.mark.parametrize("native", [False, True])
+def test_rest_desktop_import_flow(tmp_path, rest_server, native):
     token = "t" * 32
     headers = {"X-Floem-Token": token}
     with TestClient(create_app(token, store=ConnectionStore(tmp_path / "store", use_keyring=False),
                                work_dir=tmp_path / "work")) as client:
+        location = ({"settings": {"base_url": rest_server, "endpoint": "orders"}} if native else
+                    {"server": rest_server, "database": "orders"})
         connected = client.post("/connections", headers=headers,
-                                json={"kind": "rest", "server": rest_server, "database": "orders",
-                                      "auth": "bearer", "password": "ornek-belirtec"})
+                                json={"kind": "rest", **location, "auth": "bearer", "password": "ornek-belirtec"})
         assert connected.status_code == 200, connected.text
         cid = connected.json()["id"]
         assert "password" not in connected.json()
+        assert connected.json()["settings"] == {"base_url": rest_server, "endpoint": "orders"}
+        assert "ornek-belirtec" not in connected.text
+        assert "ornek-belirtec" not in client.get("/connections", headers=headers).text
+        assert "ornek-belirtec" not in (tmp_path / "store/connections.json").read_text()
+        preview = client.get(f"/connections/{cid}/preview", headers=headers,
+                             params={"database": "orders", "schema": "api", "table": "Kayıtlar"})
+        assert preview.json()["rows"] == [[1, 42.5]]
         job = client.post("/document/import", headers=headers,
                           json={"connection_id": cid, "database": "orders",
                                 "items": [{"schema": "api", "table": "Kayıtlar"}]}).json()
@@ -201,3 +211,8 @@ def test_rest_desktop_import_flow(tmp_path, rest_server):
         assert state["status"] == "succeeded", state
         model = client.get("/document", headers=headers).json()["model"]
         assert model["tablolar"][0]["sutunlar"][0]["ad"] == "id"
+        target = tmp_path / "rest.floem"
+        assert client.post("/document/save", headers=headers, json={"path": str(target)}).is_success
+        with ZipFile(target) as saved:
+            assert all(b"ornek-belirtec" not in saved.read(name) for name in saved.namelist())
+            assert "ayarlar:" not in saved.read("model.yaml").decode()

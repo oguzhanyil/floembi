@@ -52,22 +52,25 @@ def quote(name: str) -> str:
 
 def _friendly(e: pyodbc.Error, spec: ConnectionSpec, phase: str = "query") -> ConnectorError:
     raw = str(e)
+    detail = raw
+    if spec.password:
+        detail = raw.replace(spec.password.replace("}", "}}"), "***").replace(spec.password, "***")
     state = str(e.args[0]) if e.args else ""
     if "18456" in raw:
-        return ConnectorError(f"'{spec.user}' kullanıcısıyla oturum açılamadı: kullanıcı adı veya şifre hatalı", raw, "login_failed")
+        return ConnectorError(f"'{spec.user}' kullanıcısıyla oturum açılamadı: kullanıcı adı veya şifre hatalı", detail, "login_failed")
     if "4060" in raw:
-        return ConnectorError("Veritabanı açılamadı (yok ya da bu kullanıcının erişim yetkisi yok)", raw, "database_denied")
+        return ConnectorError("Veritabanı açılamadı (yok ya da bu kullanıcının erişim yetkisi yok)", detail, "database_denied")
     if "SSL" in raw or "certificate" in raw.lower():
-        return ConnectorError("Sunucu sertifikası doğrulanamadı ('Sunucu sertifikasına güven' seçeneğini deneyin)", raw, "tls")
+        return ConnectorError("Sunucu sertifikası doğrulanamadı ('Sunucu sertifikasına güven' seçeneğini deneyin)", detail, "tls")
     if odbc_unreachable(state, connecting=phase == "connect") or (phase == "connect" and "timeout" in raw.lower()):
-        return ConnectorError(f"'{spec.server}' sunucusuna ulaşılamadı (ad/port, ağ veya güvenlik duvarını kontrol edin)", raw, "unreachable")
+        return ConnectorError(f"'{spec.server}' sunucusuna ulaşılamadı (ad/port, ağ veya güvenlik duvarını kontrol edin)", detail, "unreachable")
     if state == "HYT00" or "timeout" in raw.lower():
-        return ConnectorError("Sorgu zaman aşımına uğradı", raw, "timeout")
+        return ConnectorError("Sorgu zaman aşımına uğradı", detail, "timeout")
     if "229" in raw or "permission" in raw.lower():
-        return ConnectorError("Bu işlem için yetkiniz yok", raw, "permission_denied")
+        return ConnectorError("Bu işlem için yetkiniz yok", detail, "permission_denied")
     if state.startswith("42"):
-        return ConnectorError("SQL hatası", raw, "sql_error")
-    return ConnectorError("SQL Server hatası", raw, "error")
+        return ConnectorError("SQL hatası", detail, "sql_error")
+    return ConnectorError("SQL Server hatası", detail, "error")
 
 
 class SqlServerConnector:
@@ -309,15 +312,6 @@ def _odbc_type(py_type) -> str:
 
 
 def make_connector(spec: ConnectionSpec):
-    if spec.kind == "sqlserver":
-        return SqlServerConnector(spec)
-    if spec.kind == "sqlite":
-        from .sqlite import SQLiteConnector
-        return SQLiteConnector(spec)
-    if spec.kind == "hana":
-        from .hana import HanaConnector
-        return HanaConnector(spec)
-    if spec.kind == "rest":
-        from .rest import RestConnector
-        return RestConnector(spec)
-    raise ConnectorError(f"Desteklenmeyen kaynak türü: {spec.kind}", code="invalid")
+    """Eski içe aktarma yolu; bağlayıcı seçimi kayıt sistemine aittir."""
+    from .registry import make_connector as create
+    return create(spec)

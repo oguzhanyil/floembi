@@ -1,6 +1,7 @@
 import { parseRef, type ColumnType, type ModelOp, type ModelTable, type Summarize } from "@floem/client";
 import { useEffect, useState } from "react";
 import { useDocument } from "../document";
+import { useConnectorCatalog } from "../api";
 import { FORMAT_PRESETS, SUMMARIZE_LABEL, TYPE_LABEL, TYPE_OPTIONS, isDate, isNumeric, nf, type Selection } from "./modelUtils";
 
 /** Enter ya da odak kaybında kaydeden metin kutusu; Esc ile geri alır. */
@@ -57,6 +58,7 @@ export function PropertiesPane({
   onNewMeasure: (table: string) => void;
 }) {
   const { doc, apply } = useDocument();
+  const catalog = useConnectorCatalog();
   if (!doc) return null;
   const model = doc.model;
   const table = (name: string): ModelTable | undefined => model.tablolar.find((t) => t.ad === name);
@@ -84,7 +86,7 @@ export function PropertiesPane({
           <Section title="Veri kaynakları">
             {model.veri_kaynaklari.map((k) => (
               <p key={k.id} className="small">
-                {{ sqlserver: "SQL Server", hana: "SAP HANA", sqlite: "SQLite", rest: "REST API" }[k.tur] ?? k.tur} · <strong>{k.sunucu}</strong>
+                {catalog.label(k.tur)} · <strong>{k.sunucu}</strong>
                 {k.veritabani && ` / ${k.veritabani}`}
                 <br />
                 <span className="muted">{k.kimlik === "windows" ? "Windows kimliği" : k.kullanici}</span>

@@ -12,7 +12,8 @@ from uuid import uuid4
 import duckdb
 import pyarrow as pa
 
-from ..importer.loader import qident
+from ..connectors.registry import is_file_connector
+from ..importer.loader import qident, schema_changes
 from ..model.schema import ModelTanimi, Tablo
 from ..transform import ADIM_ADI, StepError, build, dependencies, parse_steps
 
@@ -56,6 +57,7 @@ class SnapshotBuilder:
         self.model = model
         self.con = duckdb.connect(str(destination))
         self.tables = {t.ad: t for t in (model.tablolar if document_tables is None else document_tables) if t.sorgu}
+        self.file_sources = {s.id for s in model.veri_kaynaklari if is_file_connector(s.tur)}
         self.current: Tablo | None = None
         self.received: set[str] = set()
         self.batches = 0
@@ -78,6 +80,11 @@ class SnapshotBuilder:
             target = _physical(t, bool(t.sorgu.adimlar))
             try:
                 if self.batches == 0:
+                    if t.sorgu.kaynak in self.file_sources:
+                        changes = schema_changes(self.con, target, "__gateway_batch")
+                        if changes:
+                            raise RefreshError("Dosya şeması değişti", stage="Şema doğrulama", table=t.ad,
+                                               detail="\n".join(changes))
                     self.con.execute(f"CREATE OR REPLACE TABLE {target} AS SELECT * FROM __gateway_batch")
                 elif batch.num_rows:
                     self.con.execute(f"INSERT INTO {target} SELECT * FROM __gateway_batch")

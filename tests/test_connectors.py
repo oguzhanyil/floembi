@@ -10,7 +10,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from floem_bi.connectors import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ResultSet, ensure_read_only
+from floem_bi.connectors import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ResultSet, SourceRef, ensure_read_only, make_connector
 from floem_bi.desktop_service import create_app
 from floem_bi.desktop_service.connections import ConnectionStore
 
@@ -135,17 +135,18 @@ MSSQL = os.environ.get("FLOEM_TEST_MSSQL_SERVER")
 
 @pytest.mark.skipif(not MSSQL, reason="FLOEM_TEST_MSSQL_SERVER verilmedi")
 def test_real_sqlserver_roundtrip():
-    from floem_bi.connectors.sqlserver import SqlServerConnector
-
     spec = ConnectionSpec(
         "sqlserver", MSSQL, os.environ.get("FLOEM_TEST_MSSQL_DATABASE"),
         auth=os.environ.get("FLOEM_TEST_MSSQL_AUTH", "sql"),
         user=os.environ.get("FLOEM_TEST_MSSQL_USER"), password=os.environ.get("FLOEM_TEST_MSSQL_PASSWORD"),
     )
-    c = SqlServerConnector(spec)
+    c = make_connector(spec)
     assert c.test()["version"]
     rs = c.run_query(None, "SELECT TOP 3 name, create_date FROM sys.objects", limit=2)
     assert len(rs.rows) <= 2
+    assert len(c.preview(spec.database or "master", "sys", "objects", limit=1).rows) == 1
+    with c.extract(SourceRef(spec.database, sql="SELECT 7 AS id")) as extraction:
+        assert extraction.fetch(1)[0][0] == 7
     with pytest.raises(ConnectorError):
         c.run_query(None, "DELETE FROM sys.objects")
 

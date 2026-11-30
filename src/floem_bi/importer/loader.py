@@ -32,6 +32,18 @@ def qident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def schema_changes(cur, previous: str, incoming: str) -> list[str]:
+    """İki fiziksel tablonun sütun adlarını ve DuckDB türlerini karşılaştırır."""
+    def describe(table):
+        return {r[0]: r[1] for r in cur.execute(f"DESCRIBE SELECT * FROM {table}").fetchall()}
+
+    old, new = describe(previous), describe(incoming)
+    changes = [f"Eksik alan: {col}" for col in old if col not in new]
+    changes.extend(f"Yeni alan: {col}" for col in new if col not in old)
+    changes.extend(f"{col}: {old[col]} → {typ}" for col, typ in new.items() if col in old and old[col] != typ)
+    return changes
+
+
 def load(
     cur: duckdb.DuckDBPyConnection,
     extraction: Extraction,

@@ -50,11 +50,27 @@ class TabloKaynak(_Base):
 class VeriKaynagi(_Base):
     """Kaynak sunucu (Power BI'daki veri kaynağı ayarları). Şifre burada tutulmaz."""
     id: str
-    tur: Literal["sqlserver", "sqlite", "hana", "rest"] = "sqlserver"
-    sunucu: str
+    tur: str = "sqlserver"
+    sunucu: str = ""
     veritabani: str | None = None
     kimlik: Literal["sql", "windows", "none", "bearer"] = "sql"
     kullanici: str | None = None
+    ayarlar: dict[str, str | bool | int | float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _public_settings(self):
+        if self.ayarlar:
+            from ..connectors.base import ConnectorError
+            from ..connectors.registry import get_connector_type
+
+            try:
+                definition = get_connector_type(self.tur)
+                validated = definition.parse_settings(self.ayarlar, self.sunucu, self.veritabani, None)
+            except ConnectorError as exc:
+                raise ValueError(exc.message) from None
+            if definition.reference_settings(validated) != self.ayarlar:
+                raise ValueError("Belgedeki kaynak ayarları geçersiz")
+        return self
 
 
 class TabloSorgu(_Base):

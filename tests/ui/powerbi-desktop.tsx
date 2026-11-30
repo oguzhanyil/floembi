@@ -10,6 +10,7 @@ window.confirm = () => true;
 window.floem = {
   getConfig: async () => ({ baseUrl: `${location.origin}/api`, token: "powerbi-ui-fixture", version: "qa", dev: true, startView: null }),
   openFileDialog: async () => state.nextPath,
+  pickSourceFile: async kind => "C:/Veri/ornek." + kind,
   saveFileDialog: async () => state.fixture.saved,
   setDocState: (value) => { state.docState = value; },
   closeNow: () => undefined,

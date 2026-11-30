@@ -1,6 +1,6 @@
 import type { Connection, ImportItem, QueryResult } from "@floem/client";
 import { useEffect, useRef, useState } from "react";
-import { toUiError, useClient, type UiError } from "../api";
+import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { ErrorBox } from "./ErrorBox";
 import { ResultGrid, resultSummary } from "./ResultGrid";
 import { SqlEditor, type SqlEditorHandle } from "./SqlEditor";
@@ -26,7 +26,8 @@ export function SqlView({
   onImport?: (connectionId: string, database: string | undefined, sql: string, name: string) => Promise<boolean>;
 }) {
   const client = useClient();
-  const sqlConnections = connections.filter((c) => c.kind !== "rest");
+  const { types } = useConnectorCatalog();
+  const sqlConnections = connections.filter(c => types?.some(t => t.kind === c.kind && t.capabilities.sql_import));
   const conn = sqlConnections.find(c => c.id === source?.id) ?? sqlConnections[0];
   const connId = conn?.id ?? "";
   const selected = source?.id === connId ? source : null;

@@ -14,6 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..connectors import ConnectionSpec, ConnectorError
+from ..connectors.registry import get_connector_type
 
 KEYRING_SERVICE = "FloemBI"
 
@@ -30,6 +31,7 @@ class ConnectionStore:
         self.use_keyring = use_keyring
         self._lock = threading.Lock()
         self._specs: dict[str, ConnectionSpec] = {}
+        self._unavailable: dict[str, dict] = {}
         self._load()
 
     def _load(self) -> None:
@@ -37,12 +39,25 @@ class ConnectionStore:
             return
         data = json.loads(self.file.read_text(encoding="utf-8"))
         for cid, d in data.items():
-            self._specs[cid] = ConnectionSpec(**d)
+            fields = {k: v for k, v in d.items() if k != "password"}
+            # Önceki serviste SQLite bağlantısı genel SQL kimlik varsayılanıyla kaydedilebiliyordu.
+            if fields.get("kind") == "sqlite" and "settings" not in fields:
+                fields["auth"] = "none"
+            try:
+                get_connector_type(fields["kind"])
+                self._specs[cid] = ConnectionSpec(**fields)
+            except ConnectorError as exc:
+                if exc.code != "unsupported_connector":
+                    raise
+                # Tanınmayan kaydı kullanmadan koru; diğer bağlantılar açılabilmeli.
+                self._unavailable[cid] = fields
 
     def _persist(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
-        data = {cid: s.public() for cid, s in self._specs.items()}
-        self.file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        data = {**self._unavailable, **{cid: s.public() for cid, s in self._specs.items()}}
+        temporary = self.file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(self.file)
 
     def _secret(self, cid: str) -> str | None:
         if not self.use_keyring:
@@ -68,6 +83,8 @@ class ConnectionStore:
     def get(self, cid: str) -> ConnectionSpec:
         spec = self._specs.get(cid)
         if spec is None:
+            if cid in self._unavailable:
+                raise ConnectorError("Bu kayıtlı bağlantının kaynak türü desteklenmiyor", code="unsupported_connector")
             raise ConnectorError("Bağlantı bulunamadı", code="not_found")
         if spec.auth in ("sql", "bearer") and not spec.password:
             spec.password = self._secret(cid)
@@ -76,14 +93,19 @@ class ConnectionStore:
         return spec
 
     def find(self, server: str, database: str | None, auth: str, user: str | None,
-             *, kind: str | None = None, preferred_id: str | None = None) -> str | None:
+             *, kind: str | None = None, preferred_id: str | None = None, settings: dict | None = None) -> str | None:
         """Kaydedilen kaynağı yerel kimlik bilgisiyle eşler; SQL Server sorgusu veritabanını ayrıca belirtir."""
         norm = lambda v: (v or "").strip().lower()
+        expected_auth = "none" if kind == "sqlite" else auth
+        definition = get_connector_type(kind) if kind else None
         matches = []
         for cid, spec in self._specs.items():
             if kind and spec.kind != kind:
                 continue
-            if (norm(spec.server), spec.auth, norm(spec.user)) != (norm(server), auth, norm(user)):
+            if definition and definition.reference_settings(spec.settings) != (settings or {}):
+                continue
+            address = os.path.normcase if definition and definition.family == "file" else norm
+            if (address(spec.server), spec.auth, norm(spec.user)) != (address(server), expected_auth, norm(user)):
                 continue
             same_database = norm(spec.database) in ("", norm(database))
             if same_database or kind == "sqlserver":
@@ -96,6 +118,7 @@ class ConnectionStore:
     def remove(self, cid: str) -> None:
         with self._lock:
             self._specs.pop(cid, None)
+            self._unavailable.pop(cid, None)
             self._persist()
         if self.use_keyring:
             import keyring

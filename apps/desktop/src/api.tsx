@@ -1,4 +1,4 @@
-import { DesktopClient, FloemApiError } from "@floem/client";
+import { DesktopClient, FloemApiError, type ConnectorType } from "@floem/client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 const ClientContext = createContext<DesktopClient | null>(null);
@@ -38,4 +38,21 @@ export interface UiError {
 export function toUiError(e: unknown): UiError {
   if (e instanceof FloemApiError) return { message: e.message, detail: e.detail, code: e.code };
   return { message: "Beklenmeyen hata", detail: String(e) };
+}
+
+export function useConnectorCatalog() {
+  const client = useClient();
+  const [types, setTypes] = useState<ConnectorType[] | null>(null);
+  const [error, setError] = useState<UiError | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setTypes(null);
+    setError(null);
+    client.listConnectorTypes().then(result => { if (active) setTypes(result); })
+      .catch(err => { if (active) setError(toUiError(err)); });
+    return () => { active = false; };
+  }, [client, attempt]);
+  return { types, error, retry: () => setAttempt(n => n + 1),
+    label: (kind: string) => types?.find(type => type.kind === kind)?.label ?? kind };
 }

@@ -43,7 +43,7 @@ class _Extraction:
 class SQLiteConnector:
     def __init__(self, spec: ConnectionSpec):
         self.spec = spec
-        path = Path(spec.server).expanduser().resolve()
+        path = Path(spec.settings["path"]).expanduser().resolve()
         if not path.is_file():
             raise ConnectorError("SQLite dosyası bulunamadı", code="not_found")
         self.path = path

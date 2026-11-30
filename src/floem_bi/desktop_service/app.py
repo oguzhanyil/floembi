@@ -15,15 +15,17 @@ import shutil
 import threading
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError, BaseModel, ConfigDict, Field, model_validator
 
 from ..connectors import ConnectionSpec, ConnectorError, ResultSet, SourceRef, json_value
-from ..connectors.sqlserver import make_connector
+from ..connectors.registry import connector_types, get_connector_type, make_connector
 from ..document import APP_VERSION, Document, DocumentError, FloemFileError, ImportItem, Job, JobConflict, JobRunner, JobTable, OpsIn
 from ..model.schema import TabloSorgu, VeriKaynagi
 from ..model.semantic import ModelError
@@ -44,13 +46,15 @@ from ..paginated.service import run as run_paginated
 
 
 class ConnectionIn(BaseModel):
-    kind: Literal["sqlserver", "sqlite", "hana", "rest"] = "sqlserver"
-    server: str = Field(min_length=1)
+    model_config = ConfigDict(extra="forbid")
+    kind: str = "sqlserver"
+    server: str = ""
     database: str | None = None
-    auth: Literal["sql", "windows", "none", "bearer"] = "sql"
+    auth: str | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
     user: str | None = None
     password: str | None = None
-    trust_server_certificate: bool = True
+    trust_server_certificate: bool | None = None
     remember_password: bool = True
 
 
@@ -189,6 +193,12 @@ def _result(rs: ResultSet) -> dict:
     }
 
 
+def _source_reference(cid: str, spec: ConnectionSpec, database: str | None = None) -> VeriKaynagi:
+    definition = get_connector_type(spec.kind)
+    return VeriKaynagi(id=cid, tur=spec.kind, sunucu=spec.server, veritabani=database or spec.database,
+                       kimlik=spec.auth, kullanici=spec.user, ayarlar=definition.reference_settings(spec.settings))
+
+
 def create_app(
     token: str,
     store: ConnectionStore | None = None,
@@ -256,6 +266,13 @@ def create_app(
     async def _connector_error(_: Request, e: ConnectorError):
         return _err(400, e.code, e.message, e.detail)
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, error: RequestValidationError):
+        if request.url.path == "/connections":
+            # FastAPI'nin varsayılan 422 yanıtı geçersiz girişin değerini de içerir.
+            return _err(422, "invalid_settings", "Bağlantı alanlarını ve kimlik bilgilerini kontrol edin")
+        return await request_validation_exception_handler(request, error)
+
     @app.exception_handler(DocumentError)
     async def _document_error(_: Request, e: DocumentError):
         return _err(400, e.code, e.message, e.detail)
@@ -284,11 +301,11 @@ def create_app(
         k = next((x for x in (document or doc()).tanim.veri_kaynaklari if x.id == kaynak_id), None)
         if k is None:
             return connector_factory(store.get(kaynak_id))
-        cid = store.find(k.sunucu, k.veritabani, k.kimlik, k.kullanici, kind=k.tur, preferred_id=kaynak_id)
+        cid = store.find(k.sunucu, k.veritabani, k.kimlik, k.kullanici, kind=k.tur, preferred_id=kaynak_id, settings=k.ayarlar)
         if cid is None:
             raise ConnectorError(
                 f"'{k.sunucu}' kaynağı için bu bilgisayarda kayıtlı bağlantı yok. "
-                "Veri al → SQL Server ile bu sunucuya bir kez bağlanın, sonra yeniden yenileyin.",
+                f"Veri al → {get_connector_type(k.tur).label} ile kaynağa bağlanıp yeniden yenileyin.",
                 code="credentials_required",
             )
         return connector_factory(store.get(cid))
@@ -298,11 +315,15 @@ def create_app(
         return {"ok": True}
 
     # -------------------------------------------------------- bağlantılar
+    @app.get("/connector-types", dependencies=[Depends(auth)])
+    def list_connector_types():
+        return connector_types()
+
     @app.post("/connections", dependencies=[Depends(auth)])
     def add_connection(c: ConnectionIn):
         spec = ConnectionSpec(
             kind=c.kind, server=c.server.strip(), database=(c.database or None), auth=c.auth,
-            user=c.user, password=c.password if c.auth in ("sql", "bearer") else None,
+            user=c.user, password=c.password, settings=c.settings,
             trust_server_certificate=c.trust_server_certificate,
         )
         conn = connector_factory(spec)
@@ -573,10 +594,7 @@ def create_app(
             for it in body.items
         ]
         names = d.plan_names(items)
-        kaynak = VeriKaynagi(
-            id=body.connection_id, tur=spec.kind, sunucu=spec.server, veritabani=spec.database,
-            kimlik=spec.auth, kullanici=spec.user,
-        )
+        kaynak = _source_reference(body.connection_id, spec)
         job = Job("import", d.id, [JobTable(n, it.source.label()) for n, it in zip(names, items)])
         runner.start(job, lambda j: d.run_import(j, conn, kaynak, items, names, detect_on_import=body.detect_on_import))
         return job.to_dict()
@@ -610,8 +628,7 @@ def create_app(
         targets = [t for t in d.refresh_targets() if t.sorgu.kaynak == source.id]
         if not targets:
             raise DocumentError("Bu kaynağa bağlı tablo yok", code="nothing_to_refresh")
-        selected = VeriKaynagi(id=source.id, tur=spec.kind, sunucu=spec.server, veritabani=database or spec.database,
-                              kimlik=spec.auth, kullanici=spec.user)
+        selected = _source_reference(source.id, spec, database)
         job = Job("refresh", d.id, [JobTable(t.ad, database or t.sorgu.veritabani or spec.server) for t in targets])
         conn = connector_factory(spec)
         runner.start(job, lambda j: d.run_refresh(j, lambda _: conn, targets, binding=selected, keep_databases=database is None))
@@ -627,8 +644,7 @@ def create_app(
         current = next((s for s in sources if target.sorgu and s.id == target.sorgu.kaynak), None)
         if body.connection_id:
             spec = store.get(body.connection_id)
-            source = VeriKaynagi(id=body.connection_id, tur=spec.kind, sunucu=spec.server, veritabani=spec.database,
-                                 kimlik=spec.auth, kullanici=spec.user)
+            source = _source_reference(body.connection_id, spec)
             if any(s.id == source.id and s != source for s in sources):
                 source = source.model_copy(update={"id": str(uuid.uuid4())})
             conn = connector_factory(spec)
@@ -639,7 +655,8 @@ def create_app(
             raise DocumentError("Tablo için bir bağlantı seçin")
         sql = (body.sql or "").strip() or None
         table = (body.table or "").strip() or None
-        if bool(sql) == bool(table) or (source.tur == "rest" and sql):
+        definition = get_connector_type(source.tur)
+        if bool(sql) == bool(table) or (not definition.capabilities.sql_import and sql):
             raise DocumentError("Kaynak türüne uygun bir tablo veya SQL sorgusu girin")
         database = (body.database or "").strip() or source.veritabani
         schema = (body.schema_name or "").strip() or None
@@ -647,6 +664,8 @@ def create_app(
             database = source.veritabani
         if source.tur == "rest":
             schema, table = "api", "Kayıtlar"
+        if definition.family == "file":
+            database, schema, table = conn.database, conn.schema, conn.table
         if source.tur == "hana" and source.veritabani and database != source.veritabani:
             raise DocumentError("Hedef şema için kayıtlı bir SAP HANA bağlantısı seçin")
         query = TabloSorgu(kaynak=source.id, veritabani=database,
@@ -724,7 +743,10 @@ def create_app(
             raise DocumentError("Yayımlamadan önce belgenin SQL Server bağlantısını seçin ve verileri yükleyin",
                                 code="credentials_required")
         for k in d.tanim.veri_kaynaklari:
-            if k.id not in used or k.tur != "sqlserver":
+            if k.id not in used or not get_connector_type(k.tur).capabilities.gateway_refresh:
+                continue
+            if get_connector_type(k.tur).gateway_binding == "file_path":
+                sources.append({"file_mapping_required": True, "source_key": k.id})
                 continue
             database = k.veritabani or next((t.sorgu.veritabani for t in d.tanim.tablolar
                                                if t.sorgu and t.sorgu.kaynak == k.id and t.sorgu.veritabani), "")
@@ -737,7 +759,7 @@ def create_app(
                     except ConnectorError as e:
                         if e.code != "not_found":
                             raise
-                        cid = store.find(k.sunucu, database, k.kimlik, k.kullanici, kind=k.tur, preferred_id=k.id)
+                        cid = store.find(k.sunucu, database, k.kimlik, k.kullanici, kind=k.tur, preferred_id=k.id, settings=k.ayarlar)
                         spec = store.get(cid) if cid else None
                     item["password"] = spec.password if spec else None
                 except ConnectorError:

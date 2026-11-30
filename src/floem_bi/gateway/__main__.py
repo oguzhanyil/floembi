@@ -12,6 +12,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,8 +24,9 @@ from websockets.exceptions import WebSocketException
 
 from ..connectors import ConnectionSpec, SourceRef
 from ..connectors.base import ConnectorError
-from ..connectors.sqlserver import make_connector
+from ..connectors.registry import get_connector_type, make_connector
 from ..importer.types import arrow_batches, arrow_type, unique_names
+from .file_access import open_allowed_file, read_roots
 
 KEY_SERVICE = "Floemway"
 LEGACY_KEY_SERVICE = "FloemBI Gateway"
@@ -82,8 +84,8 @@ def _arrow_bytes(batch: pa.Table) -> bytes:
     return sink.getvalue()
 
 
-def extract_job(job: dict, key: PrivateKey, send) -> None:
-    """SQL okumaları iş parçacığında; Arrow parçaları aynı WebSocket üzerinden akar."""
+def extract_job(job: dict, key: PrivateKey, send, roots_config: Path | None = None) -> None:
+    """Kayıtlı bağlayıcı kaynakları okur, Arrow parçaları aynı WebSocket üzerinden akar."""
     run_id = job["run_id"]
     table_name = None
     stage = "Bağlantı"
@@ -93,14 +95,23 @@ def extract_job(job: dict, key: PrivateKey, send) -> None:
         for table in job["tables"]:
             table_name = table["name"]
             source = table["source"]
-            password = SealedBox(key).decrypt(bytes.fromhex(source["password_enc"])).decode("utf-8")
-            spec = ConnectionSpec(kind="sqlserver", server=source["server"], database=source["database"],
-                                  auth="sql", user=source["username"], password=password)
+            definition = get_connector_type(source.get("kind", "sqlserver"))
+            password = ""
+            stage = definition.label + " bağlantısı"
+            if definition.gateway_binding == "file_path":
+                spec = ConnectionSpec(kind=definition.kind, settings=source["settings"],
+                                      file_opener=partial(open_allowed_file, roots=read_roots(roots_config)))
+            elif definition.gateway_binding == "sql_password":
+                password = SealedBox(key).decrypt(bytes.fromhex(source["password_enc"])).decode("utf-8")
+                spec = ConnectionSpec(kind=definition.kind, server=source["server"], database=source["database"],
+                                      auth="sql", user=source["username"], password=password)
+            else:
+                raise ConnectorError("Floemway bu kaynak türünü yenileyemiyor", code="unsupported_gateway_source")
             connector = make_connector(spec)
             query = table["query"]
-            ref = SourceRef(query.get("veritabani") or source["database"], query.get("sema"),
+            ref = SourceRef(query.get("veritabani") or spec.database, query.get("sema"),
                             query.get("tablo"), query.get("sql"))
-            stage = "SQL Server bağlantısı ve sorgu"
+            stage = "SQL Server bağlantısı ve sorgu" if definition.gateway_binding == "sql_password" else definition.label + " okuma"
             send({"type": "table_start", "run_id": run_id, "name": table_name})
             with connector.extract(ref, timeout=300) as extraction:
                 names = unique_names([c.name for c in extraction.columns])
@@ -128,7 +139,7 @@ def extract_job(job: dict, key: PrivateKey, send) -> None:
         send(packet)
 
 
-async def run(server: str, gateway_id: int, key: PrivateKey) -> None:
+async def run(server: str, gateway_id: int, key: PrivateKey, roots_config: Path | None = None) -> None:
     ws_url = _websocket_url(server)
     while True:
         try:
@@ -162,7 +173,7 @@ async def run(server: str, gateway_id: int, key: PrivateKey) -> None:
                                 await send_async({"type": "error", "run_id": msg["run_id"], "stage": "Kuyruk",
                                                   "message": "Floemway üzerinde başka bir yenileme sürüyor", "detail": ""})
                             else:
-                                active = asyncio.create_task(asyncio.to_thread(extract_job, msg, key, send))
+                                active = asyncio.create_task(asyncio.to_thread(extract_job, msg, key, send, roots_config))
                 finally:
                     beat.cancel()
                     if active:
@@ -184,6 +195,7 @@ def main() -> None:
     args = parser.parse_args()
     default_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "FloemBI"
     config = args.config or default_dir / f"gateway-{args.id or 1}.json"
+    roots_config = config.with_name("file-roots.json")
     try:
         if args.copy_to_service or args.service:
             from .service_identity import read_identity, store_identity
@@ -200,6 +212,7 @@ def main() -> None:
                 print("Floemway kaydı hizmete aktarıldı.")
                 return
             server, gateway_id, key = read_identity(private)
+            roots_config = private.with_name("file-roots.json")
         elif args.token:
             if not args.server or not args.id:
                 parser.error("İlk kayıt için --server ve --id gerekir")
@@ -208,7 +221,7 @@ def main() -> None:
         else:
             server, gateway_id, key = load(config)
         print(f"Floemway {gateway_id} bağlanıyor: {server}", flush=True)
-        asyncio.run(run(server, gateway_id, key))
+        asyncio.run(run(server, gateway_id, key, roots_config))
     except (ValueError, OSError, urllib.error.URLError, keyring.errors.KeyringError) as e:
         parser.exit(1, f"Floemway başlatılamadı: {e}\n")
 
