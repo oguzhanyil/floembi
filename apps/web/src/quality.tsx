@@ -144,7 +144,9 @@ function RunHistory({ id, revision }: { id: string; revision: number }) {
         {detail.finished_at && ` · Bitiş ${date(detail.finished_at)}`}</p>
       {detail.error && <p role="status">{detail.error}</p>}
       <ul>{detail.tables.map(t => <li key={t.table}>{t.table} · {t.rows === null ? "Satır sayısı doğrulanamadı" : `${t.rows.toLocaleString("tr-TR")} satır`} · {t.source ?? "Anlık görüntü"}
-        {t.connection_id && ` · Bağlantı ${t.connection_id}`}{t.selection === "query" ? " (özel sorgu)" : ""}{t.steps.length > 0 && ` · ${t.steps.join(" → ")}`}</li>)}</ul>
+        {t.connection_id && ` · Bağlantı ${t.connection_id}`}{t.selection === "query" ? " (özel sorgu)" : ""}{t.steps.length > 0 && ` · ${t.steps.join(" → ")}`}
+        {t.python_runs?.map((run,i)=><p key={i}>Python {run.runtime.python} · PyArrow {run.runtime.pyarrow} · Kod <code title={run.sha256}>{run.sha256.slice(0,12)}</code>
+          {" · "}{run.duration_ms} ms · Girdi {run.input_rows} satır · Çıktı {run.output_rows} satır{run.error && " · "+run.error}</p>)}</li>)}</ul>
       <p>Kural sürümü v{detail.rule_version} · {detail.results.length} denetim sonucu</p>
       {!detail.tables.length && <p>Doğrulanmış tablo bilgisi henüz yok.</p>}
       {detail.results.map((r, i) => <details key={i}><summary>{r.rule.description} · {severity(r.rule)} · {r.passed ? "Geçti" : "Başarısız"}</summary>

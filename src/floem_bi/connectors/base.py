@@ -7,6 +7,7 @@ kullanır. Bağlayıcı yalnızca okur: SQL penceresine gelen sorgular
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
@@ -180,3 +181,13 @@ def json_value(v: Any) -> Any:
         b = bytes(v)
         return "0x" + b[:32].hex().upper() + ("…" if len(b) > 32 else "")
     return str(v)
+
+
+def preview_value(value):
+    """Hazırlama önizlemesinde JSON sayı hassasiyetini ve hücre uzunluğunu korur."""
+    if isinstance(value, int) and abs(value) >= 2**53:
+        return str(value)
+    if isinstance(value, Decimal) or isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    value = json_value(value)
+    return value[:1024] + "…" if isinstance(value, str) and len(value) > 1024 else value

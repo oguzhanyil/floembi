@@ -15,6 +15,7 @@ import shutil
 import threading
 import tempfile
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -31,6 +32,8 @@ from ..document import APP_VERSION, Document, DocumentError, FloemFileError, Imp
 from ..model.schema import TabloSorgu, VeriKaynagi
 from ..model.semantic import ModelError
 from ..transform import parse_steps
+from ..transform import python as python_step
+from ..transform.steps import ArrowField
 from ..report import QueryError, VisualQuery
 from .connections import ConnectionStore
 from .publish import PublishClient
@@ -98,6 +101,7 @@ class ImportIn(BaseModel):
 
 
 class TransformIn(BaseModel):
+    operation_id: uuid.UUID | None = None
     table: str
     adimlar: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     upto: int | None = Field(default=None, ge=0)          # yalnızca önizleme: bu adıma kadar
@@ -108,7 +112,13 @@ class RefreshIn(BaseModel):
     tables: list[str] | None = None
 
 
+class PythonDraftIn(TransformIn):
+    code: str = Field(min_length=1, max_length=16000)
+    output_schema: list[ArrowField] | None = Field(None, min_length=1, max_length=256)
+
+
 class TransformBatchIn(BaseModel):
+    operation_id: uuid.UUID | None = None
     changes: list[TransformIn] = Field(min_length=1)
 
 
@@ -248,6 +258,22 @@ def create_app(
     app.state.runner = runner
     app.state.holder = holder
     loading_lock = threading.Lock()
+    transform_lock = threading.Lock()
+    transform_operations: dict[uuid.UUID, threading.Event] = {}
+
+    @contextmanager
+    def transform_operation(key):
+        event = threading.Event()
+        with transform_lock:
+            if key in transform_operations:
+                raise JobConflict("Dönüşüm kimliği zaten kullanımda.")
+            if key:
+                transform_operations[key] = event
+        try:
+            yield event.is_set
+        finally:
+            with transform_lock:
+                transform_operations.pop(key, None)
 
     def doc() -> Document:
         return holder["doc"]
@@ -274,6 +300,8 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
+        if "transform" in request.url.path.split("/"):
+            return _err(422, "transform_invalid", "Dönüşüm isteğinin alanlarını kontrol edin.")
         if "semantic-publications" in request.url.path.split("/"):
             return _err(422, "invalid_publication", "Modeli, rapor adını ve veri sürümü seçimini kontrol edin.")
         if request.url.path.rstrip("/").endswith("/prepared"):
@@ -553,6 +581,8 @@ def create_app(
         return doc().column_values(table, column)
 
     def _steps(body: TransformIn) -> list[dict]:
+        if any(s.get("tur") == "python_donusumu" for s in body.adimlar):
+            python_step.runtime()
         try:
             parse_steps(body.adimlar)
         except ValidationError as e:
@@ -564,19 +594,49 @@ def create_app(
             ) from e
         return body.adimlar
 
+    @app.exception_handler(python_step.PythonStepError)
+    async def python_error(_: Request, exc):
+        if isinstance(exc, python_step.PythonContractError):
+            return _err(400, "python_invalid", str(exc))
+        return _err(403, "python_unavailable", str(exc))
+
+    @app.get("/document/transform/python", dependencies=[Depends(auth)])
+    def python_capability():
+        try:
+            python_step.verify_installation()
+            return {"available": True, "reason": ""}
+        except python_step.PythonStepError as exc:
+            return {"available": False, "reason": str(exc)}
+
+    @app.post("/document/transform/python/draft", dependencies=[Depends(auth)])
+    def python_draft(body: PythonDraftIn):
+        with transform_operation(body.operation_id) as cancelled:
+            return doc().python_draft(body.table, _steps(body), body.code, body.output_schema, cancelled)
+
     @app.post("/document/transform/preview", dependencies=[Depends(auth)])
     def transform_preview(body: TransformIn):
-        return doc().transform_preview(body.table, _steps(body), body.upto, body.limit)
+        with transform_operation(body.operation_id) as cancelled:
+            return doc().transform_preview(body.table, _steps(body), body.upto, body.limit, cancelled=cancelled)
+
+    @app.delete("/document/transform/operations/{operation_id}", dependencies=[Depends(auth)])
+    def cancel_transform(operation_id: uuid.UUID):
+        with transform_lock:
+            event = transform_operations.get(operation_id)
+            if event:
+                event.set()
+            return {"cancelled": event is not None}
 
     @app.post("/document/transform/apply", dependencies=[Depends(auth)])
     def transform_apply(body: TransformIn):
-        result = doc().apply_steps(body.table, _steps(body))
+        with transform_operation(body.operation_id) as cancelled:
+            result = doc().apply_step_batch([(body.table, _steps(body))], cancelled=cancelled)
         return {**result, "document": doc().state()}
 
     @app.post("/document/{document_id}/transform/apply-batch", dependencies=[Depends(auth)])
     def transform_apply_batch(document_id: str, body: TransformBatchIn):
         current = print_document(document_id)
-        result = current.apply_step_batch([(item.table, _steps(item)) for item in body.changes])
+        with transform_operation(body.operation_id) as cancelled:
+            result = current.apply_step_batch([(item.table, _steps(item)) for item in body.changes], cancelled=cancelled)
         return {**result, "document": current.state()}
 
     @app.post("/document/dax/validate", dependencies=[Depends(auth)])

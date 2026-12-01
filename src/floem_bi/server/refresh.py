@@ -7,6 +7,7 @@ bütün tablolar ve Floem Query adımları bitmeden değiştirilmez.
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import duckdb
@@ -30,17 +31,39 @@ def _physical(t: Tablo, raw: bool = False) -> str:
 
 
 class SnapshotBuilder:
-    def __init__(self, source: Path, destination: Path, model: ModelTanimi, *, document_tables=None):
+    def __init__(self, source: Path | None, destination: Path, model: ModelTanimi, *, document_tables=None,
+                 raw_layout=None, static_parts=None, python_auth=None, python_audit=None):
+        self.python_auth = python_auth
+        self.python_audit = python_audit
         destination.parent.mkdir(parents=True, exist_ok=True)
         # Windows'ta açık DuckDB dosyası fiziksel olarak kopyalanamaz. Mantıksal kopya,
         # rapor sorguları eski veritabanını açık tutarken de çalışır.
-        original = duckdb.connect(str(source))
+        original = duckdb.connect(str(source)) if source else duckdb.connect()
+        self.cancelled = Event()
+        self.raw_baselines = {}
         try:
+            self.sql_schemas = {
+                t.ad: [(r[0], r[1]) for r in original.execute(f"DESCRIBE SELECT * FROM {_physical(t)}").fetchall()]
+                for t in (model.tablolar if document_tables is None else document_tables)
+                if source and raw_layout is None and t.sorgu and any(s.get("tur") == "sql_donusumu" for s in t.sorgu.adimlar)
+            }
             catalog = original.execute("SELECT current_database()").fetchone()[0]
             stage = "__refresh_" + uuid4().hex
             original.execute(f"ATTACH ? AS {stage}", [str(destination)])
             try:
-                if document_tables is None:
+                if source is None:
+                    original.execute(f"CREATE SCHEMA {stage}.veri")
+                elif raw_layout is not None:
+                    # Yalnız girdi şeması kopyalanır. Sabit tablolar hazırlanmış sürümden gelir.
+                    for t in model.tablolar:
+                        original.execute(f"CREATE SCHEMA IF NOT EXISTS {stage}.{qident(t.kaynak.katman)}")
+                        if t.sorgu:
+                            raw = self.raw_baselines[t.ad] = _physical(t, raw_layout[t.ad])
+                            original.execute(f"CREATE TABLE {stage}.{raw} AS SELECT * FROM {qident(catalog)}.{raw} LIMIT 0")
+                        else:
+                            original.execute(f"CREATE TABLE {stage}.{_physical(t)} AS SELECT * FROM read_parquet(?)",
+                                             [str(static_parts[t.ad])])
+                elif document_tables is None:
                     original.execute(f"COPY FROM DATABASE {qident(catalog)} TO {stage}")
                 else:
                     for table in document_tables:
@@ -82,7 +105,7 @@ class SnapshotBuilder:
             try:
                 if self.batches == 0:
                     if t.sorgu.kaynak in self.schema_labels:
-                        changes = schema_changes(self.con, target, "__gateway_batch")
+                        changes = schema_changes(self.con, self.raw_baselines.get(t.ad, target), "__gateway_batch")
                         if changes:
                             raise RefreshError(f"{self.schema_labels[t.sorgu.kaynak]} şeması değişti", stage="Şema doğrulama", table=t.ad,
                                                detail="\n".join(changes))
@@ -131,15 +154,20 @@ class SnapshotBuilder:
                 steps = parse_steps(t.sorgu.adimlar)
                 others = {x.ad.lower(): _physical(x) for x in self.model.tablolar if x.ad != t.ad}
                 try:
-                    result = build(self.con, _physical(t, True), steps, others)
+                    audit = self.python_audit.setdefault(t.ad, []) if self.python_audit is not None else None
+                    result = build(self.con, _physical(t, True), steps, others, cancelled=self.cancelled.is_set,
+                                   python_auth=self.python_auth, python_audit=audit)
+                    if t.ad in self.sql_schemas and result.columns != self.sql_schemas[t.ad]:
+                        raise RefreshError("SQL dönüşümünün çıktı şeması değişti.", stage="Şema doğrulama", table=t.ad)
                     self.con.execute(f"CREATE OR REPLACE TABLE {_physical(t)} AS {result.sql}")
                 except StepError as e:
                     label = ADIM_ADI.get(getattr(steps[e.index], "tur", ""), "")
                     stage = f"Floem Query adım {e.index + 1}" + (f" ({label})" if label else "")
-                    raise RefreshError(e.message, stage=stage, table=t.ad, detail=e.detail) from e
+                    raise RefreshError(e.message, stage=stage, table=t.ad,
+                                       detail="" if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps) else e.detail) from None
                 except duckdb.Error as e:
                     raise RefreshError("Floem Query adımı uygulanamadı", stage="Dönüştürme", table=t.ad,
-                                       detail=str(e)) from e
+                                       detail="" if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps) else str(e)) from None
             actual = {r[0].lower() for r in self.con.execute(f"DESCRIBE SELECT * FROM {_physical(t)}").fetchall()}
             missing = [(c.kaynak or c.ad) for c in t.sutunlar if c.ifade is None and (c.kaynak or c.ad).lower() not in actual]
             if missing:

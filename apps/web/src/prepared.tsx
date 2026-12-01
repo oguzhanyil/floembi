@@ -31,6 +31,7 @@ export function PreparedPage({ id }: { id: string }) {
       <p>Son deneme · {dataset.last_run ? `#${dataset.last_run.id} · ${statusLabel[dataset.last_run.status]}` : "Kayıt yok"}</p>
       {dataset.refreshed_at && <p>Son başarılı yenileme {date(dataset.refreshed_at)}</p>}
       <button onClick={() => setRevision(n => n + 1)}>Durumu yenile</button>
+      {dataset.version > 0 && <RefreshPrepared key={id} id={id} revision={revision} onDone={() => setRevision(n => n + 1)} />}
       {!!dataset.models?.length && <section><h2>Bağlı anlam modelleri ve raporlar</h2><ul>{dataset.models.map(m =>
         <li key={m.id}><strong>{m.name}</strong> · Model v{m.version} · Veri v{m.binding.data_version}
           {m.binding.policy === "fixed" ? " (sabit)" : " (en yeni uyumlu)"}
@@ -45,6 +46,35 @@ export function PreparedPage({ id }: { id: string }) {
         onRemove={() => setRevision(n => n + 1)} /></>}
     </>}
   </main>;
+}
+
+function RefreshPrepared({ id, revision, onDone }: { id: string; revision: number; onDone(): void }) {
+  const { client, guard } = useSession();
+  const [options, setOptions] = useState<{ id: string; name: string }[]>([]);
+  const [source, setSource] = useState("");
+  const [operation, setOperation] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    guard(client.preparedRefreshSources(id)).then(rows => {
+      if (active) { setOptions(rows); setSource(old => rows.some(r => r.id === old) ? old : ""); }
+    }).catch(e => { if (active) setError(message(e)); });
+    return () => { active = false; };
+  }, [id, client, guard, revision]);
+  async function refresh() {
+    const token = crypto.randomUUID();
+    setOperation(token); setError("");
+    try { await guard(client.refreshPrepared(id, source, token)); }
+    catch (e) { setError(message(e)); }
+    finally { setOperation(""); onDone(); }
+  }
+  return <>{error && <p role="alert">{error}</p>}{options.length > 0 && <section>
+    <label>Floemway kaynağı <select disabled={!!operation} value={source} onChange={e => setSource(e.target.value)}>
+      <option value="">Kaynak seçin</option>{options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select></label>
+    <button disabled={!!operation || !source} onClick={() => void refresh()}>{operation ? "Yenileniyor…" : "Şimdi yenile"}</button>
+    {operation && <button onClick={() => void guard(client.stopPreparedRefresh(id, operation)).catch(e => setError(message(e)))}>Yenilemeyi durdur</button>}
+  </section>}</>;
 }
 
 function VersionView({ id, number, current, onRemove }: { id: string; number: number; current: boolean; onRemove(): void }) {

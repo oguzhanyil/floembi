@@ -15,6 +15,8 @@ from sqlglot import exp
 from ..importer.loader import qident
 from ..importer.types import DUCKDB_TYPE
 from . import steps as S
+from .sql import PreparationSqlError, materialize
+from . import python as python_step
 
 TRY_TYPES = {**DUCKDB_TYPE, "decimal": "DECIMAL(38,6)"}
 
@@ -253,7 +255,8 @@ def _friendly(e: duckdb.Error) -> str:
     return "Adım uygulanamadı"
 
 
-def build(cur, source: str, steps: list, tables: dict[str, str], upto: int | None = None) -> Built:
+def build(cur, source: str, steps: list, tables: dict[str, str], upto: int | None = None, *,
+          cancelled=None, preview_rows=None, schema_only=False, python_auth=None, python_audit=None) -> Built:
     """`source`: tam nitelikli ham tablo. `tables`: model tablosu adı (küçük harf) → fiziksel tablo."""
 
     def describe(sql: str) -> list[tuple[str, str]]:
@@ -261,9 +264,27 @@ def build(cur, source: str, steps: list, tables: dict[str, str], upto: int | Non
 
     ctes = [("s0", f"SELECT * FROM {source}")]
     cols = _Cols(describe(_with(ctes, "s0")))
-    for i, step in enumerate(steps[:upto] if upto is not None else steps):
-        body = render(step, i, f"s{i}", cols, tables, describe)
-        ctes.append((f"s{i + 1}", body))
+    active = steps[:upto] if upto is not None else steps
+    prior_output = None
+    for i, step in enumerate(active):
+        if isinstance(step, (S.SqlDonusumu, S.PythonDonusumu)):
+            try:
+                limit = 0 if schema_only else preview_rows if i == len(active) - 1 else None
+                source_sql = _with(ctes, f"s{i}")
+                if isinstance(step, S.PythonDonusumu):
+                    output = python_step.materialize(cur, source_sql, step, authorize=python_auth,
+                                                     audit=python_audit, cancelled=cancelled, empty=schema_only)
+                else:
+                    output = materialize(cur, source_sql, step.sql, cancelled=cancelled, preview_rows=limit)
+            except (PreparationSqlError, python_step.PythonStepError) as exc:
+                raise StepError(i, str(exc)) from None
+            if prior_output:
+                cur.execute(f"DROP TABLE {prior_output}")
+            prior_output = output
+            ctes = [(f"s{i + 1}", f"SELECT * FROM {output}")]
+        else:
+            body = render(step, i, f"s{i}", cols, tables, describe)
+            ctes.append((f"s{i + 1}", body))
         try:
             cols = _Cols(describe(_with(ctes, f"s{i + 1}")))
         except duckdb.Error as e:

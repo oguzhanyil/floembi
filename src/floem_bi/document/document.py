@@ -17,6 +17,7 @@ import shutil
 import threading
 import uuid
 import zipfile
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -24,11 +25,13 @@ from typing import Callable
 import duckdb
 
 from ..connectors import Connector, ConnectorError, SourceRef, json_value
+from ..connectors.base import preview_value
 from ..connectors.registry import is_file_connector
 from ..importer.loader import Cancelled, LoadResult, load, qident, schema_changes, unique_names
 from ..importer.relationships import detect
 from ..importer.types import DUCKDB_TYPE, NUMERIC_TIPS, model_tip, tip_from_duckdb
 from ..transform import ADIM_ADI, StepError, build, dependencies, parse_steps
+from ..transform import python as python_step
 from ..model.schema import (
     Iliski, ModelBilgisi, ModelTanimi, Sutun, Tablo, TabloKaynak, TabloSorgu, VeriKaynagi, parse_column_ref,
 )
@@ -77,7 +80,8 @@ def raw_name(t: Tablo) -> str:
 def _step_error(t: Tablo, steps: list, e: StepError) -> DocumentError:
     label = ADIM_ADI.get(getattr(steps[e.index], "tur", ""), "") if e.index < len(steps) else ""
     where = f"Adım {e.index + 1}" + (f" ({label})" if label else "")
-    err = DocumentError(f"{t.ad} → {where}: {e.message}", e.detail, code="transform_step")
+    detail = "" if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps) else e.detail
+    err = DocumentError(f"{t.ad} → {where}: {e.message}", detail, code="transform_step")
     err.step = e.index
     return err
 
@@ -702,8 +706,22 @@ class Document:
             if o.sorgu and o.sorgu.adimlar:
                 todo += list(dependencies(parse_steps(o.sorgu.adimlar)))
 
+    def python_draft(self, table, preceding, code, output_schema, cancelled):
+        python_step.runtime()
+        with self.lock, closing(self.con.cursor()) as cur:
+            target = self._transform_table(table)
+            steps = parse_steps(preceding)
+            try:
+                result = build(cur, self._source_of(cur, target), steps, self._table_map(self.tanim, exclude=target),
+                               schema_only=True, cancelled=cancelled, python_auth=python_step.runtime)
+                with cur.sql(f"SELECT * FROM ({result.sql}) LIMIT 0").to_arrow_reader(1) as reader:
+                    schema = python_step.protocol.fields(reader.schema)
+            except StepError as exc:
+                raise _step_error(target, steps, exc) from None
+            return python_step.draft(code, schema, output_schema)
+
     def transform_preview(self, table: str, raw_steps: list[dict], upto: int | None = None,
-                          limit: int = PREVIEW_LIMIT) -> dict:
+                          limit: int = PREVIEW_LIMIT, *, cancelled=None) -> dict:
         """Power Query düzenleyicisindeki önizleme: adımlar `upto`'ya kadar uygulanmış ilk satırlar.
 
         Bir adım hatalıysa ondan önceki son geçerli sonuç ve hata birlikte döner (düzenleyici
@@ -719,11 +737,13 @@ class Document:
                 n = len(steps) if upto is None else max(0, min(upto, len(steps)))
                 error = None
                 try:
-                    built = build(cur, source, steps, tables, n)
+                    built = build(cur, source, steps, tables, n, cancelled=cancelled, preview_rows=limit + 1, python_auth=python_step.runtime)
                 except StepError as e:
                     de = _step_error(t, steps, e)
                     error = {"step": e.index, "message": de.message, "detail": de.detail}
-                    built = build(cur, source, steps, tables, e.index)
+                    if steps[e.index].tur in {"sql_donusumu","python_donusumu"}:
+                        return {"columns": [], "rows": [], "truncated": False, "applied": e.index, "error": error}
+                    built = build(cur, source, steps, tables, e.index, cancelled=cancelled, preview_rows=limit + 1, python_auth=python_step.runtime)
                 try:
                     rows = cur.execute(f"SELECT * FROM ({built.sql}) LIMIT {int(limit) + 1}").fetchall()
                 except duckdb.Error as e:          # yalnızca veri okunurken ortaya çıkan hatalar
@@ -732,20 +752,22 @@ class Document:
                     return {
                         "columns": [{"name": c, "type": tip_from_duckdb(ty)} for c, ty in built.columns],
                         "rows": [], "truncated": False, "applied": n,
-                        "error": {"step": step, "message": msg, "detail": str(e).split("\n")[0]},
+                        "error": {"step": step, "message": msg,
+                                  "detail": "" if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps[:n]) else str(e).split("\n")[0]},
                     }
             finally:
                 cur.close()
+            encode = preview_value if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps[:n]) else json_value
             return {
                 "columns": [{"name": c, "type": tip_from_duckdb(ty)} for c, ty in built.columns],
-                "rows": [[json_value(v) for v in r] for r in rows[:limit]],
+                "rows": [[encode(v) for v in r] for r in rows[:limit]],
                 "truncated": len(rows) > limit,
                 "applied": n if error is None else error["step"],
                 "error": error,
             }
 
     def _rebuild(self, cur, tanim: ModelTanimi, t: Tablo, stage: str, warnings: list[str],
-                 old_steps: list | None = None, references: OpContext | None = None) -> None:
+                 old_steps: list | None = None, references: OpContext | None = None, *, cancelled=None) -> None:
         """Ham tablodan adımlarla son tabloyu yeniden kurar ve model sütunlarını eşitler.
 
         `old_steps` verilirse (düzenleyiciden "Uygula"), adımlarla tipi değişen sütunların model
@@ -753,21 +775,31 @@ class Document:
         steps = parse_steps(t.sorgu.adimlar)
         tables = self._table_map(tanim, exclude=t)
         try:
-            built = build(cur, _q(raw_name(t)), steps, tables)
+            built = build(cur, _q(raw_name(t)), steps, tables, cancelled=cancelled, python_auth=python_step.runtime)
         except StepError as e:
             raise _step_error(t, steps, e) from e
         cols = [(c, tip_from_duckdb(ty)) for c, ty in built.columns]
         adopt: set[str] = set()
         if old_steps is not None:
             try:
-                old = {c.lower(): tip_from_duckdb(ty) for c, ty in build(cur, _q(raw_name(t)), old_steps, tables).columns}
+                old = {c.lower(): tip_from_duckdb(ty) for c, ty in build(
+                    cur, _q(raw_name(t)), old_steps, tables, schema_only=True, cancelled=cancelled, python_auth=python_step.runtime).columns}
             except StepError:
                 old = {}
             self._carry_renames(references, t, old_steps, steps, [c for c, _ in cols])
             for name, tip in cols:
                 if old.get(name.lower()) not in (None, tip):
                     adopt.add(name.lower())
-        cur.execute(f"CREATE TABLE {_q(stage)} AS {built.sql}")
+        try:
+            cur.execute(f"CREATE TABLE {_q(stage)} AS {built.sql}")
+        except duckdb.Error:
+            if any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps):
+                raise DocumentError("Dönüşümü izleyen adımlar uygulanamadı. Sütun tiplerini kontrol edin.") from None
+            raise
+        if old_steps is None and any(s.tur in {"sql_donusumu","python_donusumu"} for s in steps):
+            drift = schema_changes(cur, _q(t.kaynak.tablo), _q(stage))
+            if drift:
+                raise DocumentError("Dönüşümün çıktı şeması değişti.", "\n".join(drift), "schema_changed")
         _sync_columns(tanim, t, [(n, tip, False) for n, tip in cols], _q(stage), cur, warnings, adopt)
         cur.execute(f"DROP TABLE IF EXISTS {_q(t.kaynak.tablo)}")
         cur.execute(f"ALTER TABLE {_q(stage)} RENAME TO {qident(t.kaynak.tablo)}")
@@ -810,7 +842,7 @@ class Document:
     def apply_steps(self, table: str, raw_steps: list[dict]) -> dict:
         return self.apply_step_batch([(table, raw_steps)])
 
-    def apply_step_batch(self, changes: list[tuple[str, list[dict]]]) -> dict:
+    def apply_step_batch(self, changes: list[tuple[str, list[dict]]], *, cancelled=None) -> dict:
         """Düzenleyicideki bütün tabloları son bağımlılık sırasıyla tek işlemde uygular."""
         with self.lock:
             tanim = self.tanim.model_copy(deep=True)
@@ -825,6 +857,8 @@ class Document:
                 if t.ad in previous:
                     raise DocumentError(f"{t.ad} birden çok kez seçildi", code="transform_invalid")
                 previous[t.ad] = parse_steps(t.sorgu.adimlar)
+                if any(s.tur == "python_donusumu" for s in previous[t.ad]):
+                    python_step.permission()
                 t.sorgu.adimlar = [step.model_dump() for step in parse_steps(raw_steps)]
                 changed.append(t)
             order = _topo(changed + self._dependents(tanim, {t.ad.lower() for t in changed}))
@@ -836,17 +870,18 @@ class Document:
                     for index, t in enumerate(order):
                         stage = f"{STAGE_PREFIX}tr{index}_{t.kaynak.tablo}"
                         if t.ad not in previous:
-                            self._rebuild(cur, tanim, t, stage, warnings)
+                            self._rebuild(cur, tanim, t, stage, warnings, cancelled=cancelled)
                             continue
                         has_raw = raw_name(t).lower() in self._physical_tables(cur)
                         if t.sorgu.adimlar:
                             if not has_raw:
                                 cur.execute(f"ALTER TABLE {_q(t.kaynak.tablo)} RENAME TO {qident(raw_name(t))}")
-                            self._rebuild(cur, tanim, t, stage, warnings, previous[t.ad], references)
+                            self._rebuild(cur, tanim, t, stage, warnings, previous[t.ad], references, cancelled=cancelled)
                         elif has_raw:
                             try:
                                 before = {c.lower(): tip_from_duckdb(ty) for c, ty in build(
-                                    cur, _q(raw_name(t)), previous[t.ad], self._table_map(tanim, exclude=t)).columns}
+                                    cur, _q(raw_name(t)), previous[t.ad], self._table_map(tanim, exclude=t),
+                                    schema_only=True, cancelled=cancelled, python_auth=python_step.runtime).columns}
                             except StepError:
                                 before = {}
                             cur.execute(f"DROP TABLE IF EXISTS {_q(t.kaynak.tablo)}")
@@ -857,6 +892,8 @@ class Document:
                             _sync_columns(tanim, t, [(n, tip, False) for n, tip in raw_cols], _q(t.kaynak.tablo), cur,
                                           warnings, {n.lower() for n, tip in raw_cols if before.get(n.lower()) not in (None, tip)})
                     self.validate(tanim)
+                    if cancelled and cancelled():
+                        raise DocumentError("Dönüşüm iptal edildi.")
                     cur.execute("DROP TABLE IF EXISTS floem.tarih_map")
                     cur.execute("COMMIT")
                 except BaseException:
@@ -943,7 +980,8 @@ class Document:
                     refreshed = {t.ad.lower() for t in targets}
                     order = _topo(transformed + [d for d in self._dependents(tanim, refreshed) if d not in transformed])
                     for k, t in enumerate(order):
-                        self._rebuild(cur, tanim, t, f"{STAGE_PREFIX}tr{k}_{t.kaynak.tablo}", warnings)
+                        self._rebuild(cur, tanim, t, f"{STAGE_PREFIX}tr{k}_{t.kaynak.tablo}", warnings,
+                                      cancelled=job.cancelled)
                     self.validate(tanim)
                     self._check_alive(job)
                     cur.execute("DROP TABLE IF EXISTS floem.tarih_map")   # tarihler değişmiş olabilir

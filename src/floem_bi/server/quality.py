@@ -76,13 +76,16 @@ def run_view(row, *, details=False):
     return result
 
 
-def source_summary(tables):
+def source_summary(tables, python_audit=None):
     summary = []
     for table in tables:
         source = table["source"] or {}
         plan = PlannedTable(table=table["name"], source=source.get("kind"), connection_id=source.get("connection_id"),
                             selection=source.get("selection"), steps=[step["tur"] for step in table["steps"]])
-        summary.append(plan.summary(table["rows"]))
+        item = plan.summary(table["rows"])
+        if python_audit and table["name"] in python_audit:
+            item["python_runs"] = python_audit[table["name"]]
+        summary.append(item)
     return summary
 
 

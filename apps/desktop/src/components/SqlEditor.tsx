@@ -7,17 +7,29 @@ export interface SqlEditorHandle {
   focus(): void;
 }
 
-export const SqlEditor = forwardRef<SqlEditorHandle, { initial: string; onRun: () => void; language?: string }>(
-  function SqlEditor({ initial, onRun, language = "sql" }, ref) {
+interface EditorProps {
+  initial: string;
+  onRun: () => void;
+  language?: string;
+  onChange?: (text: string) => void;
+  readOnly?: boolean;
+  ariaLabel?: string;
+}
+
+export const SqlEditor = forwardRef<SqlEditorHandle, EditorProps>(
+  function SqlEditor({ initial, onRun, onChange, readOnly, ariaLabel, language = "sql" }, ref) {
     const host = useRef<HTMLDivElement>(null);
     const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
     const runRef = useRef(onRun);
     runRef.current = onRun;
+    const changeRef = useRef(onChange);
+    changeRef.current = onChange;
 
     useEffect(() => {
       const ed = monaco.editor.create(host.current!, {
         value: initial,
         language,
+        ariaLabel,
         placeholder: "SELECT … FROM … WHERE …",
         automaticLayout: true,
         minimap: { enabled: false },
@@ -29,10 +41,13 @@ export const SqlEditor = forwardRef<SqlEditorHandle, { initial: string; onRun: (
       });
       ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current());
       ed.addCommand(monaco.KeyCode.F5, () => runRef.current());
+      ed.onDidChangeModelContent(() => changeRef.current?.(ed.getValue()));
       editor.current = ed;
       return () => ed.dispose();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => { editor.current?.updateOptions({ readOnly: !!readOnly }); }, [readOnly]);
 
     useImperativeHandle(ref, () => ({
       getRunnableText() {

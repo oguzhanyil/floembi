@@ -265,3 +265,16 @@ def test_desktop_publish_gateway_file_refresh(tmp_path, kind, live_server):
         bind(mapped)
         refresh("succeeded")
         assert snapshot() == (3, 12)
+
+        sql_step = {"tur": "sql_donusumu", "sql": "SELECT adet * 2 AS sonuc FROM input"}
+        desk.post("/document/transform/apply", json={"table": "Satis", "adimlar": [sql_step]}).raise_for_status()
+        desk.post("/document/save", json={"path": doc}).raise_for_status()
+        standalone = desk.post("/publish/workspaces/1/prepared", json={"name": "Hazır satışlar"})
+        standalone.raise_for_status()
+        prepared = "/api/prepared-datasets/" + standalone.json()["prepared_id"]
+        assert web.get(prepared + "/versions/1/tables/0/preview").json()["rows"] == [[2]]
+        # Mevcut birleşik modelin tarifinde SQL yok; aynı eşleme yeni hazırlama tarifini çalıştırır.
+        option, = web.get(prepared + "/refresh-sources").json()
+        refreshed = web.post(prepared + "/refresh", params={"source": option["id"]}, timeout=20)
+        assert refreshed.is_success, refreshed.text
+        assert web.get(prepared + "/versions/2/tables/0/preview").json()["rows"] == [[24]]

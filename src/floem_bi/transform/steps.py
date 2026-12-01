@@ -6,9 +6,10 @@ veriye sırayla yeniden uygulanır. Her adımın `tur` alanı Türkçe bir anaht
 
 from __future__ import annotations
 
+import hashlib
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Scalar = str | int | float | bool | None
 Tip = Literal["int64", "decimal", "double", "string", "date", "datetime", "bool"]
@@ -89,6 +90,43 @@ class OzelSutun(_S):
     ifade: str = Field(min_length=1, max_length=4000)
 
 
+class SqlDonusumu(_S):
+    tur: Literal["sql_donusumu"]
+    surum: Literal[1] = 1
+    sql: str = Field(min_length=1, max_length=16000)
+
+
+class ArrowField(_S):
+    name: str = Field(min_length=1, max_length=200)
+    type: str = Field(pattern=r"^(?:bool|string|u?int(?:8|16|32|64)|float|double|date32\[day\]|timestamp\[(?:s|ms|us|ns)\]|decimal128\([1-9][0-9]?, [0-9]{1,2}\))$")
+
+
+class PythonRuntime(_S):
+    image: str = Field(pattern=r"^sha256:[a-f0-9]{64}$")
+    python: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    pyarrow: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+
+
+class PythonDonusumu(_S):
+    tur: Literal["python_donusumu"]
+    surum: Literal[1]
+    code: str = Field(min_length=1, max_length=16000)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    runtime: PythonRuntime
+    input_schema: list[ArrowField] = Field(min_length=1, max_length=256)
+    output_schema: list[ArrowField] = Field(min_length=1, max_length=256)
+
+    @model_validator(mode="after")
+    def validate_contract(self):
+        if hashlib.sha256(self.code.encode()).hexdigest() != self.sha256:
+            raise ValueError("Python kod özeti uyuşmuyor.")
+        for schema in (self.input_schema, self.output_schema):
+            names = {f.name.strip().casefold() for f in schema if f.name.strip() and "\x00" not in f.name}
+            if len(names) != len(schema):
+                raise ValueError("Şemada dolu, benzersiz sütun adları gerekir.")
+        return self
+
+
 class YinelenenleriKaldir(_S):
     tur: Literal["yinelenenleri_kaldir"]
     sutunlar: list[str] = Field(default_factory=list)   # boş: tüm sütunlar
@@ -134,7 +172,7 @@ class SorguEkle(_S):
 Adim = Annotated[
     Union[
         YenidenAdlandir, SutunKaldir, SutunSec, TipDegistir, SatirFiltrele, DegerDegistir, Metin, SutunBol,
-        SutunBirlestir, OzelSutun, YinelenenleriKaldir, Grupla, TersOzet, SorguBirlestir, SorguEkle,
+        SutunBirlestir, OzelSutun, SqlDonusumu, PythonDonusumu, YinelenenleriKaldir, Grupla, TersOzet, SorguBirlestir, SorguEkle,
     ],
     Field(discriminator="tur"),
 ]
@@ -145,6 +183,8 @@ class Adimlar(BaseModel):
 
 
 ADIM_ADI = {
+    "python_donusumu": "Python dönüşümü",
+    "sql_donusumu": "SQL dönüşümü",
     "yeniden_adlandir": "Sütunu yeniden adlandır",
     "sutun_kaldir": "Sütunları kaldır",
     "sutun_sec": "Diğer sütunları kaldır",

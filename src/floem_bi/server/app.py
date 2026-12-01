@@ -43,7 +43,7 @@ from pathlib import Path, PureWindowsPath, PurePosixPath
 from typing import Literal
 
 import yaml
-from fastapi import Depends, FastAPI, File, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Header, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -73,7 +73,10 @@ from ..report import QueryError, Report, VisualQuery, run_visual_query
 from . import db
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .prepared import PreparedCatalog, prepared_retention
-from ..prepared import PreparedAttempt, PreparedTarget
+from ..prepared import PreparedAttempt, PreparedTarget, write_snapshot
+from ..staging import temporary_stage
+from . import prepared_refresh, quality
+from ..transform import python as python_step
 from ..model.publication import ModelTarget
 from .semantic_binding import binding_info, match_tables, publish_definition
 from .mail import (
@@ -527,6 +530,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     gateway_sockets: dict[int, tuple[WebSocket, asyncio.Lock]] = {}
     active_refreshes: dict[int, ActiveRefresh] = {}
     document_transfers: dict[int, DocumentTransfer] = {}
+    prepared_jobs = {}
     gateway_lock = threading.Lock()
 
     @app.exception_handler(ApiError)
@@ -1087,6 +1091,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 del gateway_sockets[task.gateway_id]
         if task.timeout and task.timeout is not asyncio.current_task():
             task.timeout.cancel()
+        if task.builder:
+            task.builder.cancelled.set()
         try:
             async with task.io:
                 with engine.begin() as c:
@@ -1216,17 +1222,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 await reject_run(rid, "Zamanlanmış yenileme başlatılamadı", "Sunucu")
                 logging.getLogger(__name__).exception("Zamanlanmış iş %s başlatılamadı", rid)
 
-    async def enqueue_refresh(dsid: int, uid: int, run_id: int | None = None):
-        scheduled = run_id is not None
-        with engine.connect() as c:
-            ds = managed_dataset(c, dsid, uid)
-            model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
-            bindings = {r.source_key: r.gateway_source_id for r in c.execute(select(db.dataset_source_bindings).where(
-                db.dataset_source_bindings.c.dataset_id == dsid)).all()}
-            sources = {r.id: r for r in c.execute(select(db.gateway_sources).where(
-                db.gateway_sources.c.workspace_id == ds.workspace_id)).all()}
-            files = file_bindings(c, ds)
-            apis = rest_bindings(c, ds, model)
+    def refresh_sources(c, ds, model):
+        bindings = {r.source_key: r.gateway_source_id for r in c.execute(select(db.dataset_source_bindings).where(
+            db.dataset_source_bindings.c.dataset_id == ds.id)).all()}
+        sources = {r.id: r for r in c.execute(select(db.gateway_sources).where(
+            db.gateway_sources.c.workspace_id == ds.workspace_id)).all()}
+        files = file_bindings(c, ds)
+        apis = rest_bindings(c, ds, model)
         tables = [t for t in model.tablolar if t.sorgu]
         source_keys = {t.sorgu.kaynak for t in tables}
         model_sources = {s.id: s for s in model.veri_kaynaklari}
@@ -1262,6 +1264,14 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             error = "Veri kaynağı Floemway bağlantısıyla eşleştirilmedi"
         elif len(gateways) > 1:
             error = "Bir anlam modeli için aynı Floemway üzerindeki bağlantıları seçin"
+        return tables, job_sources, gateway_id, error
+
+    async def enqueue_refresh(dsid: int, uid: int, run_id: int | None = None):
+        scheduled = run_id is not None
+        with engine.connect() as c:
+            ds = managed_dataset(c, dsid, uid)
+            model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
+            tables, job_sources, gateway_id, error = refresh_sources(c, ds, model)
         with engine.begin() as c:
             if run_id is None:
                 run_id = c.execute(db.refresh_runs.insert().values(
@@ -1294,7 +1304,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             return await reject_run(run_id, "Floemway bağlantısı değişti; yeniden deneyin", "Kuyruk")
         payload = {"type": "refresh", "run_id": run_id, "tables": []}
         for table in tables:
-            payload["tables"].append({"name": table.ad, "query": table.sorgu.model_dump(),
+            payload["tables"].append({"name": table.ad, "query": table.sorgu.model_dump(exclude={"adimlar"}),
                                       "source": job_sources[table.sorgu.kaynak]})
         try:
             socket, send_lock = connected
@@ -1685,6 +1695,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         upload = stage / "upload.floem"
         try:
             content = floemfile.read(upload, stage / "data.duckdb")
+            if any(t.sorgu and any(s.get("tur") == "python_donusumu" for s in t.sorgu.adimlar) for t in content.tanim.tablolar):
+                raise ApiError(400, "python_prepared_only", "Python tarifini hazırlanmış veri kümesi olarak yayımlayıp raporu bu kümeye bağlayın.")
             SemanticModel(content.tanim)
             report_def = Report.model_validate(content.report or {"version": 1, "pages": []})
             report_def.paginated = content.paginated if content.paginated.reports else None
@@ -1806,6 +1818,125 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             run = prepared.begin_run(c, wid, user, target, key, [t.summary() for t in body.tables])
             return {"id": key, "run_id": run.id, "prepared_id": run.dataset_id}
 
+    def prepared_inputs(c, key, user):
+        asset = prepared.asset(c, key, user)
+        if role_in(c, user["id"], asset.workspace_id) not in ("admin", "member"):
+            raise FORBIDDEN("Floemway kaynağını kullanmak için Yönetici ya da Üye olmalısınız.")
+        recipes = prepared_refresh.version_recipes(prepared.version(c, key, asset.version))
+        return asset, recipes, prepared_refresh.plans(c, asset, recipes, refresh_sources)
+
+    @app.get("/api/prepared-datasets/{key}/refresh-sources")
+    def prepared_refresh_sources(key: UUID, user: dict = Depends(current_user)):
+        with engine.connect() as c:
+            asset = prepared.asset(c, key.hex, user)
+            if not asset.version or role_in(c, user["id"], asset.workspace_id) not in ("admin", "member"):
+                return []
+            _, _, options = prepared_inputs(c, key.hex, user)
+            return [{"id": id_, "name": name} for id_, name, _ in options]
+
+    @app.delete("/api/prepared-datasets/{key}/executions/{operation}")
+    def stop_prepared_refresh(key: UUID, operation: UUID, user: dict = Depends(current_user)):
+        with gateway_lock:
+            active = prepared_jobs.get((key, operation))
+        with engine.begin() as c:
+            asset = prepared.asset(c, key.hex, user)
+            if not active:
+                raise NOT_FOUND("Etkin Floemway yenilemesi")
+            rid, job = active
+            row = c.execute(select(db.prepared_runs).where(db.prepared_runs.c.id == rid,
+                            db.prepared_runs.c.dataset_id == asset.id)).first()
+            if not row or row.status != "running":
+                raise NOT_FOUND("Etkin yenileme")
+            if row.user_id != user["id"] and role_in(c, user["id"], asset.workspace_id) != "admin":
+                raise FORBIDDEN()
+            if lock_upload(c, asset.workspace_id, {"id": row.user_id}, row.upload_id).result:
+                raise NOT_FOUND("Etkin yenileme")
+            prepared.fail_run(c, row.upload_id, ApiError(409, "cancelled", "Veri hazırlama işlemi iptal edildi."))
+        job.cancelled.set()
+        if job.builder:
+            job.builder.cancelled.set()
+        job.finished.get_loop().call_soon_threadsafe(job.fail, "Veri hazırlama işlemi iptal edildi.")
+        return {"cancelled": True}
+
+    @app.post("/api/prepared-datasets/{key}/refresh")
+    async def refresh_prepared(key: UUID, source: str = Query(max_length=64), operation: UUID | None = None,
+                               user: dict = Depends(current_user)):
+        import duckdb
+        with engine.begin() as c:
+            asset, recipes, options = prepared_inputs(c, key.hex, user)
+            plan = next((p for ident, _, p in options if ident == source), None)
+            if not plan:
+                raise ApiError(409, "source_changed", "Güncel tarifle eşleşen bir Floemway kaynağı seçin.")
+            target = PreparedTarget(dataset_id=key, name=asset.name, description=asset.description)
+            ticket = uuid4().hex
+            c.execute(uploads.insert().values(id=ticket, workspace_id=asset.workspace_id, user_id=user["id"], size=0))
+            summary = quality.source_summary([{**recipe.model_dump(), "rows": None} for recipe in recipes.values()])
+            run = prepared.begin_run(c, asset.workspace_id, user, target, ticket, summary)
+        job = builder = None
+        python_audit = {}
+        operation = operation or uuid4()
+        try:
+            if any(s.tur == "python_donusumu" for r in recipes.values() for s in r.steps):
+                try:
+                    python_step.runtime(user["id"])
+                except python_step.PythonStepError as exc:
+                    raise ApiError(403, "python_unavailable", str(exc)) from None
+            prepared_refresh.validate_expressions(recipes)
+            with gateway_lock:
+                connected = gateway_sockets.get(plan.gateway)
+                if not connected:
+                    raise ApiError(409, "gateway_offline", "Floemway çevrimdışı.")
+                if plan.gateway in active_refreshes or plan.gateway in document_transfers:
+                    raise ApiError(409, "gateway_busy", "Floemway başka bir yenileme üzerinde çalışıyor.")
+                if (key, operation) in prepared_jobs:
+                    raise ApiError(409, "operation_busy", "Bu yenileme kimliği zaten kullanımda.")
+                socket, send_lock = connected
+                job = DocumentTransfer(socket, preparation=True)
+                document_transfers[plan.gateway] = job
+                prepared_jobs[key, operation] = (run.id, job)
+            with temporary_stage(settings.data_dir) as stage:
+                def create_builder():
+                    with publish_lock, engine.connect() as c:
+                        previous = prepared.version(c, asset.id, asset.version)
+                        parts = {t["name"]: prepared.root / previous.storage_key / f"{i}.parquet"
+                                 for i, t in enumerate(json.loads(previous.tables_json)) if t["source"] is None}
+                        return SnapshotBuilder(plan.snapshot, stage / "data.duckdb", plan.model,
+                                               raw_layout=plan.raw_layout, static_parts=parts,
+                                               python_auth=lambda: python_step.runtime(user["id"]), python_audit=python_audit)
+                builder = await asyncio.to_thread(create_builder)
+                try:
+                    failure = await job.request(builder, plan.items(), send_lock)
+                    if failure:
+                        raise ApiError(409, "transform_failed", failure)
+                    def deliver_prepared():
+                        with duckdb.connect(str(builder.path), read_only=True) as con:
+                            write_snapshot(con, plan.model, stage / "prepared.zip", replay_sql=False, saved_recipes=recipes)
+                        return prepared.publish(asset.workspace_id, user, stage, target, run, lock_upload,
+                                                cached_upload_result, bound_model_changed, base_version=asset.version,
+                                                python_audit=python_audit)
+                    return await asyncio.to_thread(deliver_prepared)
+                finally:
+                    builder.cancelled.set()
+                    async with job.lock:
+                        await asyncio.to_thread(builder.close)
+        except (Exception, asyncio.CancelledError) as exc:
+            error = exc if isinstance(exc, ApiError) else ApiError(409, "refresh_failed", "Floemway hazırlaması tamamlanamadı.")
+            with engine.begin() as c:
+                lock_upload(c, asset.workspace_id, user, ticket)
+                attempted = quality.source_summary([{**r.model_dump(), "rows": None} for r in recipes.values()], python_audit)
+                prepared.fail_run(c, ticket, error, attempted)
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise error from None
+        finally:
+            if job:
+                if job.reset_connection:
+                    with suppress(Exception):
+                        await socket.close(code=4001)
+                with gateway_lock:
+                    document_transfers.pop(plan.gateway, None)
+                    prepared_jobs.pop((key, operation), None)
+
     def write_part(wid, user, key, offset, data):
         with engine.begin() as c:
             session = lock_upload(c, wid, user, key)
@@ -1848,9 +1979,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def complete_upload(wid, uid, user, target=None):
         require_publish(wid, user)
         path = upload_dir / f"{uid.hex}.part"
-        with tempfile.TemporaryDirectory(dir=upload_dir.parent) as directory:
-            stage = Path(directory)
-            incoming = stage / ("prepared.zip" if target is not None else "upload.floem")
+        with temporary_stage(upload_dir.parent) as stage, ExitStack() as opened:
+            archive = None
             with engine.begin() as c:
                 session = lock_upload(c, wid, user, uid.hex)
                 if session.result:
@@ -1863,10 +1993,16 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     error = ApiError(409, "upload_incomplete", "Dosyanın tüm parçaları henüz yüklenmedi")
                 else:
                     try:
-                        try:
-                            os.link(path, incoming)
-                        except OSError:
-                            shutil.copyfile(path, incoming)
+                        if target is not None:
+                            # Açık tanıtıcı kilit altında tamamlanan yüklemeyi sabitler.
+                            # Windows'ta aynı dosyaya ikinci bir silinmeyi bekleyen bağ yaratma.
+                            archive = opened.enter_context(path.open("rb"))
+                        else:
+                            incoming = stage / "upload.floem"
+                            try:
+                                os.link(path, incoming)
+                            except OSError:
+                                shutil.copyfile(path, incoming)
                     except OSError:
                         if run is None:
                             raise
@@ -1878,8 +2014,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 if target is None:
                     result = publish_staged(wid, user, stage, uid.hex)
                 else:
-                    result = prepared.publish(wid, user, stage, target, run, lock_upload, cached_upload_result, bound_model_changed)
+                    result = prepared.publish(wid, user, stage, target, run, lock_upload, cached_upload_result,
+                                              bound_model_changed, archive=archive)
             except ApiError:
+                opened.close()
                 if run is not None:
                     with engine.connect() as c:
                         terminal = c.scalar(select(uploads.c.result).where(uploads.c.id == uid.hex))
@@ -2050,7 +2188,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             for t in tables:
                 if t.sorgu:
                     s = sources[t.sorgu.kaynak]
-                    items.append({"name": t.ad, "query": t.sorgu.model_dump(),
+                    items.append({"name": t.ad, "query": t.sorgu.model_dump(exclude={"adimlar"}),
                                   "source": {"server": s.server, "database": s.database,
                                              "username": s.username, "password_enc": s.password_enc}})
             if probe and local_probe:

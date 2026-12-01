@@ -75,3 +75,7 @@
 .pq-aggs input, .pq-aggs select { width: 100%; }
 .pq-merge { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pq-chain-warn { margin: 8px 10px; }
+.pq-sql { width: min(760px, 90vw); }
+.pq-sql .code-editor { height: 10rem; }
+.pq-sql-result { max-height: 32vh; overflow: auto; }
+.pq-python-code { display: block; width: 100%; margin: 6px 0 12px; padding: 8px; font: 14px/1.45 Consolas, monospace; }

@@ -1,6 +1,8 @@
 import type { FilterOp, Scalar, StepType, TransformStep } from "@floem/client";
 
 export const STEP_LABEL: Record<TransformStep["tur"], string> = {
+  python_donusumu: "Python dönüşümü",
+  sql_donusumu: "SQL dönüşümü",
   yeniden_adlandir: "Yeniden adlandırılan sütun",
   sutun_kaldir: "Kaldırılan sütunlar",
   sutun_sec: "Diğer sütunlar kaldırıldı",
@@ -80,6 +82,10 @@ function v(x: Scalar) {
 /** Adım listesinde araç ipucu: adımın ne yaptığı */
 export function describeStep(s: TransformStep): string {
   switch (s.tur) {
+    case "python_donusumu":
+      return `Arrow parçaları · Python ${s.runtime.python} · ${s.sha256.slice(0, 12)}`;
+    case "sql_donusumu":
+      return "Önceki adımı input tablosundan sorgular";
     case "yeniden_adlandir":
       return `${s.sutun} → ${s.yeni_ad}`;
     case "sutun_kaldir":

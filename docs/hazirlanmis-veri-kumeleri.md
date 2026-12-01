@@ -4,7 +4,7 @@
 
 Çalışma alanındaki her hazırlanmış veri kümesinin kalıcı bir UUID'si, sahibi, adı, açıklaması ve güncel sürüm numarası vardır. Bir tüketici belirli bir çıktıyı `(veri kümesi UUID, sürüm numarası)` çiftiyle adresler. Yeniden yayında kullanıcı hedefi kimliğiyle seçer. Aynı adlı bir rapor veya anlam modeli bu seçimi etkilemez.
 
-Desktop, Floem Query'nin uyguladığı son tablo sonuçlarını belge kilidi altında Parquet olarak dışa aktarır. Yayın paketi her tablo için bağlantı referansını ve sıralı dönüşüm adımlarını taşır. Bağlantı kasası, bağlantı adresleri, özel SQL metni ve ara tablolar pakete girmez. Sunucu şemayı ve satır sayısını gönderilen veriden doğrular. Her sürümün verisi, kaynak bilgisi ve dönüşüm geçmişi birlikte saklanır.
+Desktop, Floem Query'nin uyguladığı son tablo sonuçlarını belge kilidi altında Parquet olarak dışa aktarır. Yayın paketi her tablo için bağlantı referansını ve sıralı dönüşüm adımlarını taşır. Hazırlama SQL'i bu tarifte saklanır. Kaynakta çalışan özel SQL, bağlantı kasası, bağlantı adresleri ve ara tablolar Desktop'ta kalır. Sunucu şemayı ve satır sayısını gönderilen veriden doğrular. Her sürümün verisi, kaynak bilgisi ve dönüşüm geçmişi birlikte saklanır.
 
 Sunucu doğrulanan dosyaları benzersiz bir konuma taşır. Sürüm satırı ve güncel sürüm işaretçisi tek veritabanı işleminde görünür olur. Son başarılı veri kümesi yenilemesi bu yayının tamamlanma zamanıdır. Bu alan kaynak sistemin sorgulanma zamanını ölçmez. Geçmiş sürümler açıkça temizlenebilir. Güncel sürüm ve en az bir sabitleme referansı olan sürüm korunur.
 
@@ -16,9 +16,47 @@ Desktop'ta Floem Query adımlarını uygulayın. **Yayımla → Yayın türü �
 
 Varsayılan olarak bütün başarılı sürümler saklanır. Sunucuda `FLOEM_PREPARED_KEEP_VERSIONS=3` seçilirse bir sonraki başarılı yayından itibaren son üç sürüm ve daha eski bütün sabitlenmiş sürümler korunur. Sıfır otomatik temizlemeyi kapatır. Sürümü elle sabitlemek veya sabitlemeyi kaldırmak yalnızca `manual` referansını etkiler. Gelecekte bir deney aynı sürüme kendi referansını ekleyebilir. Bir çalışma alanı güncel hazırlanmış veri içerdiği sürece silme isteği 409 döndürür.
 
-Katalog `prepared_datasets`, `prepared_versions` ve `prepared_pins` tablolarında, Parquet dosyaları sunucu veri dizininin `prepared` alt klasöründedir. Yedekleme bu ikisini birlikte kapsamalıdır. Sürümü okumak için `GET /api/prepared-datasets/{uuid}/versions/{sürüm}` kullanılır. İlk aşamada küme Desktop'tan yeni bir anlık görüntü yayımlandığında güncellenir.
+Katalog `prepared_datasets`, `prepared_versions` ve `prepared_pins` tablolarında, Parquet dosyaları sunucu veri dizininin `prepared` alt klasöründedir. Yedekleme bu ikisini birlikte kapsamalıdır. Sürümü okumak için `GET /api/prepared-datasets/{uuid}/versions/{sürüm}` kullanılır. Desktop yayını veya başarılı Floemway yenilemesi bir sonraki sürümü oluşturur.
 
 ## Kalite kurallarıyla yayın
+
+Python içeren bir tabloda Desktop ilk Python adımına kadar hazırlanmış girdiyi aktarır. Sunucu bu adımdan sonraki tarifi ayrı işçiyle yeniden yürütüp kaliteyi nihai çıktı üzerinde denetler. Kurulum koşulları, uzman yetkisi, sürüm sözleşmesi ve kabul testi [Floem Query’de Python dönüşümü](floem-query-python.md) kılavuzundadır.
+
+### Floem Query'de SQL dönüşümü
+
+1. Desktop'ta **Verileri dönüştür** ekranında tabloyu ve **Uygulanan adımlar** listesinden ekleme noktasını seçin. **SQL dönüşümü** editörünü açın. `input` seçilen adıma kadar hazırlanmış tablodur. Örneğin önce birim fiyat sütununu yeniden adlandırdıysanız yeni adını kullanın.
+2. Sorguyu yazın. Örneğin aşağıdaki sorgu her ürün satırına tutar hesaplar.
+
+   ```sql
+   SELECT Urun, Miktar * Fiyat AS Tutar
+   FROM input
+   WHERE Miktar > 0
+   ```
+
+3. **Doğrula ve önizle** sonuç sütunlarını, tiplerini ve ilk 50 satırı gösterir. **Uygula** adımı tarife ekler. Ardından örneğin `Tutar` üzerinde görsel filtre ekleyebilirsiniz. Mevcut SQL adımını **Düzenle** ile açın. **Kapat ve uygula** tüm değişiklikleri belgeye tek işlemde işler. **Kaydet** ile tarif ve anlık görüntü birlikte `.floem` dosyasına yazılır.
+4. **Yayımla → Yalnız veri kümesini yayımla** ile hedefi seçin. Desktop, SQL içeren tarifi son içe alınan ham veride tekrar çalıştırır ve çıktı şemasını denetler. Kaynaktaki son değişiklikleri almak için önce Desktop'ta bağlantıyı yenileyin veya web'de Floemway kullanın. Sunucu çıktı üzerinde o deneme için ayrılmış kalite kurallarını çalıştırır. Sonuçlar **Çalışma geçmişi** bölümünde yer alır.
+
+SQL, Floem'in yerel hazırlama motorundaki DuckDB oturumunda çalışır. **Veri al** penceresindeki özel kaynak SQL'i ayrı bir adımdır ve kaynak bağlayıcısına aittir. Hazırlama sorgusunu yalnız veri yayımlama yetkisi olan ekip üyeleri sürüm tarifinde görebilir. Tarif değişikliği, yeni hazırlama yayınıyla yeni sürüme girer.
+
+Tek bir `SELECT ... FROM input` kullanın. Sütun seçimi, aritmetik, karşılaştırma, `CASE`, `CAST`, `WHERE`, `DISTINCT`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT` ve `SUM`, `AVG`, `MIN`, `MAX`, `COUNT` gibi temel fonksiyonlar desteklenir. Genel amaçlı SQL betikleri, CTE, alt sorgu ve tablo fonksiyonları desteklenmez. Başka bir hazırlanmış tabloyla birleştirmek için görsel **Sorguları birleştir** adımını kullanın. Çıktıdaki sütun adlarını benzersiz verin. Tarih, zaman damgası, sayı, metin ve mantıksal sütunlar kullanılabilir.
+
+Her SQL adımının süre sınırı 30 saniye, DuckDB bellek bütçesi 256 MiB'dir. Tam çıktının sınırı 2 milyon satır, 256 sütun ve Arrow biçiminde 256 MiB'dir. Önizlemede son SQL adımının sonucu istenen satır sayısıyla sınırlanır. Bir ara SQL adımı sonraki bir filtre veya toplama işlemini besliyorsa ara sonuç kendi tam çıktı sınırlarıyla hesaplanır. Editörde çalışan sorgu **Sorguyu durdur**, belgeye uygulama ise **İşlemi durdur** ile iptal edilebilir.
+
+Yerel API'de `POST /document/transform/preview` tablo adını, sıralı `adimlar` listesini ve önizleme satır sınırını alır. SQL adımının biçimi `{"tur":"sql_donusumu","surum":1,"sql":"SELECT * FROM input"}` şeklindedir. Uygulama için `POST /document/{document_id}/transform/apply-batch` kullanılır. Her iki isteğe bir UUID ile `operation_id` eklenebilir. `DELETE /document/transform/operations/{operation_id}` bu işlemi iptal eder. Bu uçlar Desktop oturum belirtecini gerektirir.
+
+DuckDB'nin tam sayı toplamlarında ürettiği `HUGEINT` sonucu yayıma `DECIMAL(38,0)` olarak aktarılır. Bu aralığı aşan sonuçta adım hata verir. Önizleme, tarayıcıda basamak kaybı olabilecek sayıları metin olarak gösterir. Tablodaki değer sayısal tipini korur.
+
+### Hazırlanmış veri kümesini Floemway ile yenileme
+
+Web'de hazırlanmış veri kümesini açın. Çalışma alanı yöneticisi veya üyesi **Floemway kaynağı** listesinden eşlemeyi seçip **Şimdi yenile** düğmesine basabilir.
+
+- Tek SQL Server bağlantısından tablo veya görünüm seçerek hazırlanmış kümeler için çalışma alanındaki kayıtlı SQL Server kaynağını doğrudan seçebilirsiniz. Sunucu ve veritabanı adını kontrol edin.
+- Dosya, REST, özel kaynak SQL'i veya birden çok kaynak kullanan tariflerde, çalışma alanındaki birleşik bir yayında önceden yapılandırılmış Floemway eşlemesi seçilebilir. Gerekli tablolar ve kaynak seçimleri eşleştiğinde yenileme, hazırlanmış sürümün kendi tarifini çalıştırır. Örneğin mevcut dosya eşlemesini kullanarak hazırlanmış veriye bir SQL adımı ekleyebilirsiniz. Dosya yolu ve API kimliği eşlemeden alınır. Eski bir hazırlanmış sürümde kaynak seçiminin imzası bulunmuyorsa Desktop'tan bir kez yeni sürüm yayımlayın.
+- Floemway kaynaktan satırları okur. Hazırlama SQL'i sunucunun geçici DuckDB verisinde çalışır. Kalite denetimi geçerse hazırlanmış kümenin sürümü ilerler. Kaynak eşlemesi için seçilen birleşik raporun verisi bu işlemden bağımsızdır.
+
+**Yenilemeyi durdur** etkin denemeyi iptal eder. Zaman aşımı, geçersiz SQL, çıktı şeması değişimi ve kritik kalite hatası geçmişe işlenir. Son sağlam sürüm okunabilir kalır. Başarıda sabit bağ seçilen sürümde kalır, en yeni uyumlu bağ yeni çıktıyı kullanır. İki yayın çakışırsa eski tarifle başlayan Floemway yenilemesi daha yeni sürümün üzerine yazamaz.
+
+### Kalite kurallarını tanımlama
 
 1. Web çalışma alanında hazırlanmış veri kümesini açın. **Kalite kuralları → Kural ekle** altında bir tür seçin. Tablonun, gerekiyorsa sütunun adını girin. Örneğin `Satış` tablosundaki `BelgeNo` alanının benzersiz olması için tabloyu, sütunu ve **Benzersiz olmalı** türünü seçin.
 2. İhlalin ne anlama geldiğini açıklamaya yazın. **Kritik** seçerseniz ihlal yayını durdurur. **Uyarı** seçerseniz ihlal geçmişe işlenir ve yeni veri sürümü **Uyarılı** olarak yayımlanır. **Kuralı kaydet** ile kural kümesinin yeni sürümü oluşur. **Düzenle** ve **Kaldır** da kural kümesini sürümler.

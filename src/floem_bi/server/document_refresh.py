@@ -3,6 +3,7 @@
 import asyncio
 import json
 import secrets
+import threading
 from hashlib import sha256
 from pathlib import Path
 
@@ -50,7 +51,7 @@ class DocumentConnectionUnavailable(Exception):
 
 
 class DocumentTransfer:
-    def __init__(self, socket):
+    def __init__(self, socket, *, preparation=False):
         self.socket = socket
         self.builder = None
         self.finished = asyncio.get_running_loop().create_future()
@@ -58,12 +59,16 @@ class DocumentTransfer:
         self.reset_connection = False
         self.disconnected = False
         self.id = None
+        self.cancelled = threading.Event()
+        self.preparation = preparation
 
     async def request(self, builder, items, send_lock):
         self.builder = builder
         self.id = -secrets.randbits(52) - 1
         self.finished = asyncio.get_running_loop().create_future()
         async with send_lock:
+            if self.cancelled.is_set():
+                return "Hazırlama iptal edildi."
             if self.disconnected:
                 raise DocumentConnectionUnavailable()
             self.reset_connection = True
@@ -110,9 +115,12 @@ class DocumentTransfer:
                         else:
                             self.fail("Floemway belge kaynağını okuyamadı.")
                     elif kind == "done":
-                        await asyncio.to_thread(self.builder.finish)
                         self.reset_connection = False
+                        await asyncio.to_thread(self.builder.finish)
                         if not self.finished.done():
                             self.finished.set_result(None)
+            except RefreshError as exc:
+                self.fail(f"{exc.table or 'Veri kümesi'} · {exc.stage} · {exc.message}" if self.preparation
+                          else "Floemway belge verisini tamamlayamadı.")
             except Exception:
                 self.fail("Floemway belge verisini tamamlayamadı.")

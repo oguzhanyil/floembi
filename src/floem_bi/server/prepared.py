@@ -1,19 +1,18 @@
 """Çalışma alanı hazırlanmış veri kataloğu ve değiştirilemez sürümleri."""
 
 import json
-import math
 import os
 import shutil
-from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pyarrow.parquet as pq
 from fastapi import Depends, Query
 from sqlalchemy import select
 
-from ..connectors.base import json_value
+from ..connectors.base import preview_value
 from ..prepared import PreparedFileError, validate_snapshot
 from ..transform.steps import ADIM_ADI
+from ..transform import python as python_step
 from . import db, quality
 from .auth import CAN_PUBLISH
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
@@ -21,6 +20,14 @@ from .semantic_binding import advance_models, binding_info
 
 assets, versions, pins = db.prepared_datasets, db.prepared_versions, db.prepared_pins
 runs = db.prepared_runs
+
+
+def require_python_author(tables, user):
+    if any(s["tur"] == "python_donusumu" for t in tables for s in t["steps"]):
+        try:
+            python_step.permission(user["id"])
+        except python_step.PythonStepError as exc:
+            raise ApiError(403, "python_unavailable", str(exc)) from None
 
 
 def prepared_retention():
@@ -31,15 +38,6 @@ def prepared_retention():
     except ValueError:
         pass
     raise ValueError("FLOEM_PREPARED_KEEP_VERSIONS sıfır veya pozitif bir tam sayı olmalıdır.")
-
-
-def preview_value(value):
-    if isinstance(value, int) and abs(value) >= 2**53:
-        return str(value)  # Tarayıcıdaki JSON sayısında kimlik basamaklarını koru.
-    if isinstance(value, Decimal) or isinstance(value, float) and not math.isfinite(value):
-        return str(value)
-    value = json_value(value)
-    return value[:1024] + "…" if isinstance(value, str) and len(value) > 1024 else value
 
 
 class PreparedCatalog:
@@ -123,6 +121,8 @@ class PreparedCatalog:
     def fail_run(c, upload_id, error, tables=(), results=()):
         run = c.execute(select(runs).where(runs.c.upload_id == upload_id)).first()
         if run is None or run.status != "running":
+            if run and run.status == "failed" and any(t.get("python_runs") for t in tables):
+                c.execute(runs.update().where(runs.c.id == run.id).values(tables_json=json.dumps(tables)))
             return
         c.execute(runs.update().where(runs.c.id == run.id).values(status="failed", finished_at=db.now(),
                   error=error.message, tables_json=json.dumps(tables) if tables else run.tables_json,
@@ -132,24 +132,40 @@ class PreparedCatalog:
         c.execute(db.publish_uploads.update().where(db.publish_uploads.c.id == upload_id)
                   .values(result=json.dumps({"prepared_id": run.dataset_id, "failure": failure})))
 
-    def publish(self, wid, user, stage, target, run, lock_upload, cached_result, notify_dataset):
+    def publish(self, wid, user, stage, target, run, lock_upload, cached_result, notify_dataset, *, base_version=None,
+                python_audit=None, archive=None):
         key, upload_id = run.dataset_id, run.upload_id
         validated = stage / "validated"
         storage_key = uuid4().hex
         location = self.root / storage_key
         expired, summary, results = [], [], []
         tables = []
+        if python_audit is None:
+            python_audit = {}
         moved = False
         try:
+            if target.dataset_id:
+                with self.engine.connect() as c:
+                    asset = self.asset(c,key,user)
+                    if asset.version:
+                        require_python_author(json.loads(self.version(c,key,asset.version).tables_json),user)
             validated.mkdir()
             try:
-                validate_snapshot(stage / "prepared.zip", validated, observed=tables)
+                validate_snapshot(archive if archive is not None else stage / "prepared.zip", validated, observed=tables,
+                                  python_auth=lambda: python_step.runtime(user["id"]),
+                                  python_audit=python_audit, refreshed=base_version is not None)
+            except python_step.PythonStepError as exc:
+                raise ApiError(403, "python_unavailable", str(exc)) from None
             except PreparedFileError as exc:
                 raise ApiError(400, "prepared_invalid", str(exc)) from exc
             finally:
-                summary = quality.source_summary(tables)
+                summary = quality.source_summary(tables, python_audit)
             with self.engine.connect() as c:
                 rules = quality.rule_set(c, key, run.rule_version)["rules"]
+                if base_version is not None:
+                    previous = json.loads(self.version(c, key, base_version).tables_json)
+                    if {t["name"]: t["columns"] for t in tables} != {t["name"]: t["columns"] for t in previous}:
+                        raise ApiError(409, "schema_changed", "Yenilemenin çıktı şeması yayımlanan sürümle uyuşmuyor.")
             results = quality.check_rules(validated, tables, rules)
             failed = [r for r in results if not r["passed"]]
             if any(r.get("execution_error") for r in failed):
@@ -168,6 +184,19 @@ class PreparedCatalog:
                         return cached_result(session, True)
                     now = db.now()
                     row = self.asset(c, key, user, lock=True)
+                    if base_version is not None and row.version != base_version:
+                        raise ApiError(409, "version_changed", "Yenileme sırasında veri kümesine yeni bir sürüm yayımlandı.")
+                    previous_tables = json.loads(self.version(c,key,row.version).tables_json) if row.version else []
+                    require_python_author([*previous_tables,*tables],user)
+                    if row.version and base_version is None and any(
+                        s["tur"] in {"sql_donusumu","python_donusumu"} for t in tables for s in t["steps"]
+                    ):
+                        previous = {t["name"]: t for t in previous_tables}
+                        for t in tables:
+                            old = previous.get(t["name"])
+                            if (old and any(s["tur"] in {"sql_donusumu","python_donusumu"} for s in t["steps"])
+                                    and old["steps"] == t["steps"] and old["columns"] != t["columns"]):
+                                raise ApiError(409, "schema_changed", f"{t['name']} için aynı tarifin çıktı şeması değişti.")
                     number = row.version + 1
                     c.execute(assets.update().where(assets.c.id == key).values(version=number,
                               name=target.name, description=target.description, refreshed_at=now))

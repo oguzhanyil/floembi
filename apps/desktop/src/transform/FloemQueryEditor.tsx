@@ -1,9 +1,11 @@
-import type { StepType, TransformPreview, TransformStep } from "@floem/client";
+import type { PythonStep, StepType, TransformPreview, TransformStep } from "@floem/client";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { ErrorBox } from "../components/ErrorBox";
 import { useDocument } from "../document";
 import { StepDialog, type DialogKind } from "./StepDialog";
+import { SqlStepDialog } from "./SqlStepDialog";
+import { PythonStepDialog } from "./PythonStepDialog";
 import { STEP_LABEL, TYPE_LABEL, describeStep, freeName, typeBadge } from "./steps";
 import "./pq.css";
 
@@ -47,6 +49,9 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
   const [error, setError] = useState<UiError | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
+  const [sqlEditor, setSqlEditor] = useState<{ index: number; edit: boolean; sql: string } | null>(null);
+  const [pythonEditor, setPythonEditor] = useState<{index:number; initial?:PythonStep} | null>(null);
+  const [applyId, setApplyId] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [applying, setApplying] = useState(false);
   const [warnings, setWarnings] = useState<string[] | null>(null);
@@ -63,9 +68,11 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
   useEffect(() => {
     if (!current) return;
     const id = ++request.current;
+    const operation = list.slice(0, pos).some(s => s.tur === "sql_donusumu" || s.tur === "python_donusumu") ? crypto.randomUUID() : undefined;
+    let finished = false;
     setLoading(true);
     client
-      .transformPreview(current, list, pos)
+      .transformPreview(current, list, pos, 1000, operation)
       .then((p) => {
         if (id !== request.current) return;
         setPreview(p);
@@ -73,7 +80,8 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
         setSelected((sel) => sel.filter((s) => p.columns.some((c) => c.name === s)));
       })
       .catch((e) => id === request.current && setError(toUiError(e)))
-      .finally(() => id === request.current && setLoading(false));
+      .finally(() => { finished = true; if (id === request.current) setLoading(false); });
+    return () => { if (operation && !finished) void client.cancelTransform(operation).catch(() => {}); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, current, JSON.stringify(list), pos]);
 
@@ -83,12 +91,16 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
       return;
     }
     let live = true;
+    const operation = list.some(s => s.tur === "sql_donusumu" || s.tur === "python_donusumu") ? crypto.randomUUID() : undefined;
+    let finished = false;
     client
-      .transformPreview(current, list, null, 1)
+      .transformPreview(current, list, null, 1, operation)
       .then((p) => live && setChainError(p.error))
-      .catch(() => live && setChainError(null));
+      .catch(() => live && setChainError(null))
+      .finally(() => { finished = true; });
     return () => {
       live = false;
+      if (operation && !finished) void client.cancelTransform(operation).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, current, JSON.stringify(list), pos]);
@@ -150,7 +162,9 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
     setError(null);
     try {
       await flushPaged();
-      const result = await client.applyStepBatch(doc.id, changed.map(t => ({ table: t.ad, adimlar: steps[t.ad] ?? [] })));
+      const operation = crypto.randomUUID();
+      setApplyId(operation);
+      const result = await client.applyStepBatch(doc.id, changed.map(t => ({ table: t.ad, adimlar: steps[t.ad] ?? [] })), operation);
       setDoc(result.document);
       if (result.warnings.length) setWarnings(result.warnings);
       else onClose();
@@ -158,6 +172,7 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
       setError(toUiError(e));
     } finally {
       setApplying(false);
+      setApplyId(null);
     }
   }
 
@@ -177,11 +192,12 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
   );
 
   return (
-    <div className="pq" role="dialog" aria-label="Floem Query düzenleyicisi" onKeyDown={(e) => e.key === "Escape" && !dialog && cancel()}>
+    <div className="pq" role="dialog" aria-label="Floem Query düzenleyicisi" onKeyDown={(e) => e.key === "Escape" && !dialog && !sqlEditor && !pythonEditor && !applying && cancel()}>
       <header className="pq-title">
         <strong>Verileri dönüştür</strong>
         <span className="muted">Floem Query düzenleyicisi</span>
         <span className="pq-title-actions">
+          {applyId && <button onClick={() => void client.cancelTransform(applyId).catch(e => setError(toUiError(e)))}>İşlemi durdur</button>}
           <button onClick={cancel} disabled={applying}>
             İptal
           </button>
@@ -233,6 +249,8 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
         </div>
         <div className="ribbon-group">
           {ribbonButton("Özel sütun", "ƒ", () => setDialog("custom"), !names.length)}
+          {ribbonButton("SQL dönüşümü", "SQL", () => setSqlEditor({ index: pos, edit: false, sql: "SELECT *\nFROM input" }), applying)}
+          {ribbonButton("Python dönüşümü", "Py", () => setPythonEditor({index:pos}), applying)}
           <span className="ribbon-label">Sütun ekle</span>
         </div>
         <div className="ribbon-group">
@@ -267,7 +285,7 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
             <div className="pq-step-error">
               <strong>⚠ {stepError.message}</strong>
               {stepError.detail && <span className="muted"> — {stepError.detail}</span>}
-              <div className="small muted">Önizleme, hatalı adımdan önceki son geçerli sonucu gösteriyor. Adımı silin ya da öncesine dönüp düzeltin.</div>
+              <div className="small muted">Uygulanan adımlardan hatalı adımı seçip düzeltin veya kaldırın.</div>
             </div>
           )}
           <div className={`grid-wrap ${loading ? "pq-loading" : ""}`}>
@@ -361,6 +379,10 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
                     {STEP_LABEL[s.tur]}
                   </span>
                   <span className="pq-step-desc">{describeStep(s)}</span>
+                  {s.tur === "sql_donusumu" && <button className="link" aria-label="SQL dönüşümünü düzenle"
+                    onClick={e => { e.stopPropagation(); setSqlEditor({ index: i, edit: true, sql: s.sql }); }}>Düzenle</button>}
+                  {s.tur === "python_donusumu" && <button className="link" aria-label="Python dönüşümünü düzenle"
+                    onClick={e => { e.stopPropagation(); setPythonEditor({index:i, initial:s}); }}>Düzenle</button>}
                   <button
                     className="link pq-step-del"
                     onClick={(e) => {
@@ -434,6 +456,19 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
         </div>
       )}
 
+      {pythonEditor && <PythonStepDialog table={current} preceding={list.slice(0,pythonEditor.index)} initial={pythonEditor.initial}
+        onClose={()=>setPythonEditor(null)} onApply={step=>{
+          const {index,initial}=pythonEditor;
+          setSteps({...steps,[current]:[...list.slice(0,index),step,...list.slice(index+(initial ? 1 : 0))]});
+          setPosition({...position,[current]:index+1}); setPythonEditor(null);
+        }} />}
+      {sqlEditor && <SqlStepDialog table={current} preceding={list.slice(0, sqlEditor.index)} initial={sqlEditor.sql}
+        onClose={() => setSqlEditor(null)} onApply={step => {
+          const { index, edit } = sqlEditor;
+          setSteps({ ...steps, [current]: [...list.slice(0, index), step, ...list.slice(index + (edit ? 1 : 0))] });
+          setPosition({ ...position, [current]: index + 1 });
+          setSqlEditor(null);
+        }} />}
       {dialog && preview && (
         <StepDialog
           kind={dialog}

@@ -14,6 +14,20 @@ try {
     window.floem = { getConfig: async () => ({ baseUrl: desktop, token }), setDocState() {}, onSaveAndClose() {} };
   }, fixture);
   await desktop.goto(fixture.desktop + "/ui/");
+  await desktop.getByTitle(/Floem Query düzenleyicisi/).first().click();
+  const editor = desktop.getByRole("dialog", { name: "Floem Query düzenleyicisi" });
+  await editor.getByRole("button", { name: /SQL dönüşümü/ }).click();
+  const sql = desktop.getByRole("dialog", { name: "SQL dönüşümü", exact: true });
+  const code = sql.getByRole("textbox", { name: /DuckDB sorgusu/ });
+  await code.focus();
+  await desktop.keyboard.press("Control+a");
+  await desktop.keyboard.insertText("SELECT *, SlpCode * 10 AS Puan FROM input");
+  await sql.getByRole("button", { name: "Doğrula ve önizle" }).click();
+  await sql.getByRole("cell", { name: "20", exact: true }).waitFor();
+  await sql.getByRole("button", { name: "Uygula", exact: true }).click();
+  await editor.getByRole("button", { name: "Kapat ve uygula" }).click();
+  await editor.getByRole("button", { name: "Tamam", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
   await desktop.getByRole("button", { name: /Yayımla/ }).first().click();
   const dialog = desktop.getByRole("dialog");
   await dialog.getByLabel("Yayın türü").selectOption("prepared");
@@ -71,6 +85,7 @@ try {
   await web.getByRole("button", { name: "Sabitlemeyi kaldır" }).waitFor();
   await web.getByRole("button", { name: "İlk 25 satırı önizle" }).click();
   await web.getByRole("cell", { name: "Anadolu Gıda" }).waitFor();
+  await web.getByRole("cell", { name: "20", exact: true }).waitFor();
   assert.equal(await web.getByRole("button", { name: "Sürümü temizle" }).count(), 0);
 
   await web.getByRole("button", { name: "Kural ekle" }).click();

@@ -1,0 +1,5 @@
+**
+!src/
+!src/floem_bi/
+!src/floem_bi/transform/
+!src/floem_bi/transform/arrow_worker.py

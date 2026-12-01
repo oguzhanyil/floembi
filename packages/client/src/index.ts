@@ -283,7 +283,15 @@ export type FilterOp =
 export type Scalar = string | number | boolean | null;
 export type AggOp = "toplam" | "ortalama" | "en_kucuk" | "en_buyuk" | "say" | "farkli_say";
 
+export interface ArrowField { name: string; type: string }
+export interface PythonStep {
+  tur: "python_donusumu"; surum: 1; code: string; sha256: string;
+  runtime: { image: string; python: string; pyarrow: string };
+  input_schema: ArrowField[]; output_schema: ArrowField[];
+}
 export type TransformStep =
+  | PythonStep
+  | { tur: "sql_donusumu"; surum?: 1; sql: string }
   | { tur: "yeniden_adlandir"; sutun: string; yeni_ad: string }
   | { tur: "sutun_kaldir"; sutunlar: string[] }
   | { tur: "sutun_sec"; sutunlar: string[] }
@@ -843,7 +851,11 @@ export interface DocumentClient {
   detectRelationships(documentId: string, tables: string[]): Promise<{ added: number; warnings: string[] }>;
   relationshipProfile(kimden: string, kime: string): Promise<RelationshipProfile>;
   validateDax(expression: string): Promise<{ ok: boolean; errors: DaxDiagnostic[] }>;
-  transformPreview(table: string, steps: TransformStep[], upto?: number | null, limit?: number): Promise<TransformPreview>;
+  transformPreview(table: string, steps: TransformStep[], upto?: number | null, limit?: number, operationId?: string): Promise<TransformPreview>;
+  pythonCapability(): Promise<{available: boolean; reason: string}>;
+  pythonDraft(table: string, steps: TransformStep[], code: string, output: ArrowField[] | null, id: string): Promise<PythonStep>;
+  cancelTransform(operationId: string): Promise<{ cancelled: boolean }>;
+  applyStepBatch(id: string, changes: { table: string; adimlar: TransformStep[] }[], operationId?: string): Promise<{ warnings: string[]; document: DocumentState }>;
   tableRows(table: string, req: DataViewRequest): Promise<DataViewRows>;
   columnValues(table: string, column: string): Promise<{ values: unknown[]; truncated: boolean }>;
   applySteps(table: string, steps: TransformStep[]): Promise<{ warnings: string[]; document: DocumentState }>;
@@ -942,17 +954,26 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
       "GET", `/document/tables/${encodeURIComponent(table)}/values`, undefined, { column },
     );
   }
-  transformPreview(table: string, steps: TransformStep[], upto: number | null = null, limit = 1000) {
-    return this.doc.request<TransformPreview>("POST", "/document/transform/preview", { table, adimlar: steps, upto, limit });
+  transformPreview(table: string, steps: TransformStep[], upto: number | null = null, limit = 1000, operation_id?: string) {
+    return this.doc.request<TransformPreview>("POST", "/document/transform/preview", { table, adimlar: steps, upto, limit, operation_id });
+  }
+  pythonCapability() {
+    return this.doc.request<{available: boolean; reason: string}>("GET", "/document/transform/python");
+  }
+  pythonDraft(table: string, steps: TransformStep[], code: string, output: ArrowField[] | null, operation_id: string) {
+    return this.doc.request<PythonStep>("POST", "/document/transform/python/draft", {table, adimlar: steps, code, output_schema: output, operation_id});
+  }
+  cancelTransform(operation: string) {
+    return this.doc.request<{ cancelled: boolean }>("DELETE", `/document/transform/operations/${operation}`);
   }
   applySteps(table: string, steps: TransformStep[]) {
     return this.doc.request<{ warnings: string[]; document: DocumentState }>("POST", "/document/transform/apply", {
       table, adimlar: steps,
     });
   }
-  applyStepBatch(id: string, changes: { table: string; adimlar: TransformStep[] }[]) {
+  applyStepBatch(id: string, changes: { table: string; adimlar: TransformStep[] }[], operation_id?: string) {
     return this.doc.request<{ warnings: string[]; document: DocumentState }>("POST",
-      `/document/${encodeURIComponent(id)}/transform/apply-batch`, { changes });
+      `/document/${encodeURIComponent(id)}/transform/apply-batch`, { changes, operation_id });
   }
   detectRelationships(documentId: string, tables: string[]) {
     return this.doc.request<{ added: number; warnings: string[] }>("POST", `/document/${documentId}/relationships/detect`, { tables });
@@ -1104,7 +1125,8 @@ export interface PreparedRun {
   started_at: string; finished_at: string | null; rule_version: number; data_version: number | null; error: string;
 }
 export interface PreparedRunDetail extends PreparedRun {
-  tables: { table: string; rows: number | null; source: string | null; connection_id: string | null; selection: string | null; steps: string[] }[];
+  tables: { table: string; rows: number | null; source: string | null; connection_id: string | null; selection: string | null; steps: string[];
+    python_runs?: {sha256:string; runtime:PythonStep["runtime"]; duration_ms:number; input_rows:number; output_rows:number; error?:string}[] }[];
   results: { rule: QualityRule; violations: number | null; observed_rows?: number; passed: boolean;
     message: string; execution_error?: boolean; samples: { row: number; value: string | null }[] }[];
 }
@@ -1477,6 +1499,15 @@ export class WebClient {
       versions: { version: number; published_at: string }[];
       models?: { id: number; name: string; version: number; binding: SemanticBinding; reports: { id: number; name: string }[] }[] }>(
       "GET", `/api/prepared-datasets/${id}`);
+  }
+  preparedRefreshSources(id: string) {
+    return this.http.request<{ id: string; name: string }[]>("GET", `/api/prepared-datasets/${id}/refresh-sources`);
+  }
+  refreshPrepared(id: string, source: string, operation: string) {
+    return this.http.request<Omit<PreparedPublishResult, "url">>("POST", `/api/prepared-datasets/${id}/refresh`, undefined, { source, operation });
+  }
+  stopPreparedRefresh(id: string, operation: string) {
+    return this.http.request("DELETE", `/api/prepared-datasets/${id}/executions/${operation}`);
   }
   qualityRules(id: string) {
     return this.http.request<QualityRuleSet>("GET", `/api/prepared-datasets/${id}/quality-rules`);
