@@ -8,13 +8,22 @@ import { InboxPage, ShareDialog } from "./share";
 import { InvitePage, MailSettingsPage, UsersPage } from "./admin";
 import { SecurityPage } from "./security";
 import { PreparedPage } from "./prepared";
+import { ModelLauncher, ModelSecurityGrant } from "./ModelLauncher";
 import { AppSetupPage, AppTiles, AppViewerPage, AppsPage } from "./apps";
 import type { AppListItem } from "@floem/client";
 import { PagedViewer, ReportViewer } from "@floem/report";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, SessionProvider, navigate, useLive, usePath, useSession } from "./session";
 
+const EmbedViewer = lazy(() => import("./EmbedViewer"));
+const ReportEditor = lazy(() => import("./ReportEditor"));
+const Explore = lazy(() => import("./Explore"));
+const Forecasts = lazy(() => import("./Forecasts"));
+const DeveloperAccess = lazy(() => import("./DeveloperAccess"));
+const ModelEditor = lazy(() => import("./ModelEditor"));
+
 export function App() {
+  if (window.location.pathname.startsWith("/embed/")) return <Suspense fallback="Rapor yükleniyor…"><EmbedViewer /></Suspense>;
   return (
     <SessionProvider>
       <Router />
@@ -61,7 +70,12 @@ function Router() {
   if (!user) return <Login />;
   let page = <Home />;
   let m: RegExpExecArray | null;
-  if ((m = /^\/reports\/(\d+)/.exec(path))) page = <ReportPage id={Number(m[1])} key={m[1]} />;
+  if ((m = /^\/report-drafts\/([a-f0-9]{32})$/.exec(path))) page = <Suspense fallback="Editör yükleniyor…"><ReportEditor id={m[1]} key={m[1]} /></Suspense>;
+  else if ((m = /^\/model-drafts\/([a-f0-9]{32})$/.exec(path))) page = <Suspense fallback="Model yükleniyor…"><ModelEditor id={m[1]} key={m[1]} /></Suspense>;
+  else if ((m = /^\/reports\/(\d+)/.exec(path))) page = <ReportPage id={Number(m[1])} key={m[1]} />;
+  else if ((m = /^\/workspaces\/(\d+)\/explore(?:\/(\d+)(?:\/(\d+))?)?$/.exec(path))) page = <Suspense fallback="Keşfet yükleniyor…"><Explore key={path} wid={Number(m[1])} initial={Number(m[2]) || undefined} report={Number(m[3]) || undefined} /></Suspense>;
+  else if ((m = /^\/workspaces\/(\d+)\/forecasts$/.exec(path))) page = <Suspense fallback="FLoemML yükleniyor…"><Forecasts wid={Number(m[1])} key={m[1]} /></Suspense>;
+  else if ((m = /^\/workspaces\/(\d+)\/developer$/.exec(path))) page = <Suspense fallback="Servis erişimi yükleniyor…"><DeveloperAccess wid={Number(m[1])} key={m[1]} /></Suspense>;
   else if (path === "/apps") page = <AppsPage />;
   else if ((m = /^\/prepared-datasets\/([a-f0-9]{32})$/.exec(path))) page = <PreparedPage id={m[1]} key={m[1]} />;
   else if ((m = /^\/apps\/(\d+)(?:\/(\d+))?$/.exec(path))) {
@@ -252,6 +266,11 @@ function Home() {
 
 // ------------------------------------------------------------------ çalışma alanı
 function WorkspacePage({ id }: { id: number }) {
+  const [creatingReport, setCreatingReport] = useState(false);
+  const [creatingModel, setCreatingModel] = useState(false);
+  const [model, setModel] = useState(0);
+  const [name, setName] = useState("");
+  const [creatingDraft, setCreatingDraft] = useState(false);
   const { client, guard, isAdmin, reload } = useSession();
   const [data, setData] = useState<WorkspaceContent | null>(null);
   const [error, setError] = useState<UiError | null>(null);
@@ -293,7 +312,14 @@ function WorkspacePage({ id }: { id: number }) {
     <div className="page-wrap">
       <div className="ws-head">
         <h1>{data.workspace.name}</h1>
+        <Link to={`/workspaces/${id}/explore`} className="button">Keşfet</Link>
+        {data.can_forecast && <Link to={`/workspaces/${id}/forecasts`} className="button">FLoemML</Link>}
+        {data.workspace.role !== "viewer" && data.datasets.length > 0 && <button onClick={() => {
+          setModel(data.datasets[0].id); setCreatingReport(x => !x);
+        }}>Rapor oluştur</button>}
+        {data.workspace.role !== "viewer" && data.prepared_datasets?.some(a => a.version > 0) && <button onClick={() => setCreatingModel(x => !x)}>Model oluştur</button>}
         {canManage && <Link to={`/workspaces/${id}/gateways`} className="button">Floemway</Link>}
+        {data.workspace.role === "admin" && <Link to={`/workspaces/${id}/developer`} className="button">Geliştirici API’si</Link>}
         <span className="spacer" />
         {isAdmin && (
           <button className="link danger" onClick={() => void removeWorkspace(data.workspace.name)} disabled={deleting}>
@@ -315,6 +341,19 @@ function WorkspacePage({ id }: { id: number }) {
           {data.app.outdated && <span className="warn-text"> · raporlarda yayımlanmamış değişiklik var</span>}</>}
       </p>
       {error && <ErrorPanel error={error} />}
+      {creatingModel && <ModelLauncher content={data} />}
+      {data.workspace.role === "admin" && !!data.prepared_datasets?.length && <ModelSecurityGrant wid={id} />}
+      {!!data.model_drafts?.length && <section><h2>Model taslakları</h2><ul>{data.model_drafts.map(d => <li key={d.id}><Link to={`/model-drafts/${d.id}`}>{d.name}</Link></li>)}</ul></section>}
+      {creatingReport && <form className="draft-create" onSubmit={async e => {
+        e.preventDefault(); setCreatingDraft(true);
+        try { const d = await guard(client.createReportDraft(id, model, name.trim())); navigate(`/report-drafts/${d.id}`); }
+        catch (err) { setError(toUiError(err)); } finally { setCreatingDraft(false); }
+      }}><label>Anlam modeli<select value={model} onChange={e => setModel(Number(e.target.value))}>
+        {data.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · v{d.version}</option>)}</select></label>
+        <label>Rapor adı<input required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label>
+        <button className="primary" disabled={creatingDraft || !name.trim()}>Taslak oluştur</button></form>}
+      {!!data.report_drafts?.length && <section><h2>Rapor taslakları</h2><ul>{data.report_drafts.map(d =>
+        <li key={d.id}><Link to={`/report-drafts/${d.id}`}>{d.name}</Link>{!d.report_id && " · Henüz yayımlanmadı"}</li>)}</ul></section>}
       {items.length === 0 ? (
         <div className="empty">
           <p>Bu çalışma alanında henüz içerik yok.</p>
@@ -330,13 +369,16 @@ function WorkspacePage({ id }: { id: number }) {
               <tr
                 key={`${it.kind}-${it.id}`}
                 className={it.kind !== "Anlam modeli" || canManage ? "" : "static"}
-                onClick={e => { if (!(e.target as Element).closest("a")) open(it); }}
+                onClick={e => { if (!(e.target as Element).closest("a,button,select")) open(it); }}
                 title={it.kind === "Anlam modeli" && canManage ? "Anlam modeli ayarları" : undefined}
               >
                 <td>
                   <span className={it.kind === "Rapor" ? "ico-report" : "ico-dataset"} aria-hidden /> {it.kind === "Hazırlanmış veri kümesi"
                     ? <Link to={`/prepared-datasets/${it.id}`}>{it.name}</Link> : it.name}
                   {it.kind === "Anlam modeli" && canManage && <span className="muted small">{it.binding ? " · Güvenlik" : " · Yenileme ve güvenlik"}</span>}
+                  {it.kind === "Anlam modeli" && it.binding && data.workspace.role !== "viewer" && <button className="link" onClick={() => {
+                    void guard(client.editModelDraft(it.id)).then(d => navigate(`/model-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
+                  }}>Modeli düzenle</button>}
                   {it.kind === "Anlam modeli" && it.gateway_source_count > 0 &&
                     <span className={it.gateway_ready ? "ok-text small" : "warn-text small"}>
                       {it.gateway_ready ? " · Floemway hazır" : " · Floemway bağlantısı bekliyor"}
@@ -347,6 +389,13 @@ function WorkspacePage({ id }: { id: number }) {
                 <td>{it.published_at ? when(it.published_at) : "Henüz yayımlanmadı"}</td>
                 <td>{it.version || "—"}</td>
                 <td>{it.kind === "Rapor" && data.datasets.find(d => d.id === it.dataset_id)?.name}
+                  {it.kind === "Rapor" && data.datasets.some(d => d.id === it.dataset_id && d.binding) && <>
+                    <span> · {it.pinned_model_version ? `Sabit model v${it.pinned_model_version}` : "En yeni uyumlu model"}</span>
+                    {data.can_secure_models && <button className="link" onClick={async () => {
+                      try { const version = data.datasets.find(d => d.id === it.dataset_id)!.version;
+                        await guard(client.reportModelPolicy(it.id, !it.pinned_model_version, version, it.pinned_model_version));
+                        setData(await guard(client.content(id))); } catch(e) { setError(toUiError(e)); }
+                    }}>{it.pinned_model_version ? "Güncel modele geçir" : "Model sürümünü sabitle"}</button>}</>}
                   {it.kind === "Anlam modeli" && it.binding && <>
                     {data.workspace.role !== "viewer" && <Link to={`/prepared-datasets/${it.binding.prepared_id}`}>
                       {data.prepared_datasets?.find(p => p.id === it.binding?.prepared_id)?.name ?? "Hazırlanmış veri"}
@@ -721,18 +770,23 @@ function ReportPage({ id }: { id: number }) {
           </span>
         )}
         <span className="role">{report.role_label}</span>
+        {report.can_explore && <Link to={`/workspaces/${report.workspace.id}/explore/${report.dataset.id}/${id}`} className="button">Keşfet</Link>}
+        {["admin", "member", "contributor"].includes(report.role) && <button onClick={() => {
+          void guard(client.editReport(id)).then(d => navigate(`/report-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
+        }}>Düzenle</button>}
         <button onClick={load} title="Raporu ve veriyi yeniden yükle">⟳ Yenile</button>
         {report.can_share && (
           <button className="primary" onClick={() => setSharing(true)} title="Raporu e-postayla paylaş">
-            ⤴ Paylaş
+            Paylaşım ve gömme
           </button>
         )}
       </div>
       {sharing && <ShareDialog report={report} onClose={() => setSharing(false)} />}
+      {report.data_role_required && <p role="status">Verileri görmek için model yöneticisinin size bir veri rolü ataması gerekiyor.</p>}
       <div className="report-body">
         {Boolean(report.definition.paginated?.reports.length) && <button onClick={() => setPaged(!paged)}>{paged ? "Rapor tuvaline dön" : "Sayfalı raporları aç"}</button>}
         {paged && report.definition.paginated ? <PagedViewer key={report.id} dataRev={rev} library={report.definition.paginated} runner={pagedRunner}/> :
-          <ReportViewer report={report.definition} run={run} workflow={workflow} dataRev={`${report.dataset.version}:${rev}`} />}
+          <ReportViewer report={report.definition} run={run} workflow={report.can_explore ? workflow : undefined} dataRev={`${report.dataset.version}:${rev}`} />}
       </div>
     </div>
   );

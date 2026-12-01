@@ -103,6 +103,18 @@ def web(tmp_path):
         yield server, admin, reader, rid, target
 
 
+@pytest.fixture
+def workspace_viewer(web):
+    from floem_bi.server import db
+    server, _, reader, rid, _ = web
+    # Harici rapor izni senaryo önerisi yazma yetkisi vermez.
+    body = proposal(server, reader, rid)
+    assert server.post(f"/api/reports/{rid}/scenario-proposals", headers=reader, json=body).status_code == 403
+    with server.app.state.db.begin() as c:
+        c.execute(db.members.insert().values(workspace_id=1, user_id=2, role="viewer"))
+    return web
+
+
 def proposal(server, headers, rid, key="f15-sample-request-001", filters=SCOPE, values=None):
     result = server.post(f"/api/reports/{rid}/query", headers=headers, json={"scenario": {"id": "sales.margin", "values": values or {"discount": 10}}, "filters": filters})
     assert result.status_code == 200, result.text
@@ -110,9 +122,9 @@ def proposal(server, headers, rid, key="f15-sample-request-001", filters=SCOPE, 
     return {"scenarioId": receipt["id"], "values": receipt["values"], "filters": filters, "version": receipt["version"], "snapshot": receipt["snapshot"], "requestKey": key, "note": "Örnek öneri"}
 
 
-def test_proposal_auth_idempotence_decision_and_immutable_history(web):
+def test_proposal_auth_idempotence_decision_and_immutable_history(workspace_viewer):
     from floem_bi.server import db
-    server, admin, reader, rid, _ = web
+    server, admin, reader, rid, _ = workspace_viewer
     path = f"/api/reports/{rid}/scenario-proposals"
     body = proposal(server, reader, rid, filters=SCOPE[1:])
     assert server.post(path, json=body).status_code == 401
@@ -137,10 +149,10 @@ def test_proposal_auth_idempotence_decision_and_immutable_history(web):
         assert len(c.execute(db.scenario_events.select()).all()) == 2
 
 
-def test_stale_snapshot_and_scope_cannot_create_or_approve(web):
+def test_stale_snapshot_and_scope_cannot_create_or_approve(workspace_viewer):
     from floem_bi.server import db
     from test_server import publish
-    server, admin, reader, rid, target = web
+    server, admin, reader, rid, target = workspace_viewer
     path = f"/api/reports/{rid}/scenario-proposals"
     body = proposal(server, reader, rid)
     created = server.post(path, headers=reader, json=body).json()["proposal"]
@@ -181,10 +193,10 @@ def test_saved_file_no_overwrite_and_frozen_app_definition(web, tmp_path):
     assert created.status_code == 200, created.text
 
 
-def test_concurrent_retries_commit_one_proposal_and_event(web):
+def test_concurrent_retries_commit_one_proposal_and_event(workspace_viewer):
     from concurrent.futures import ThreadPoolExecutor
     from floem_bi.server import db
-    server, _, reader, rid, _ = web
+    server, _, reader, rid, _ = workspace_viewer
     body = proposal(server, reader, rid)
     with ThreadPoolExecutor(max_workers=3) as pool:
         responses = list(pool.map(lambda _: server.post(f"/api/reports/{rid}/scenario-proposals", headers=reader, json=body), range(3)))
@@ -195,9 +207,9 @@ def test_concurrent_retries_commit_one_proposal_and_event(web):
         assert len(c.execute(db.scenario_proposals.select()).all()) == len(c.execute(db.scenario_events.select()).all()) == 1
 
 
-def test_viewer_history_is_own_and_current_scope_managers_retain_history(web):
+def test_viewer_history_is_own_and_current_scope_managers_retain_history(workspace_viewer):
     from test_server import publish
-    server, admin, reader, rid, target = web
+    server, admin, reader, rid, target = workspace_viewer
     path = f"/api/reports/{rid}/scenario-proposals"
     for headers in [reader, admin]:
         body = proposal(server, headers, rid)

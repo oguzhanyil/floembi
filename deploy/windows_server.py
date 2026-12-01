@@ -141,4 +141,8 @@ if __name__ == "__main__":
     # PyInstaller alt süreçlerin ana komutu yeniden başlatmasını önler.
     from multiprocessing import freeze_support
     freeze_support()
-    main()
+    if sys.argv[1:] == ["--floemml-worker"]:
+        from floem_bi.forecast_worker import main as run_forecast
+        run_forecast()
+    else:
+        main()

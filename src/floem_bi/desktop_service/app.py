@@ -172,6 +172,7 @@ class PublishWorkspaceIn(BaseModel):
 
 
 class PublishIn(BaseModel):
+    expected_report_version: int | None = Field(None, ge=0)
     workspace_id: int
     gateway_id: int | None = None
 
@@ -780,6 +781,10 @@ def create_app(
     def publish_create_workspace(body: PublishWorkspaceIn):
         return publisher.create_workspace(body.name)
 
+    @app.get("/publish/workspaces/{wid}/report-targets", dependencies=[Depends(auth)])
+    def report_targets(wid: int):
+        return publisher.gateway_settings_request("GET", f"/api/workspaces/{wid}/content")["reports"]
+
     @app.get("/publish/gateways/{workspace_id}", dependencies=[Depends(auth)])
     def publish_gateways(workspace_id: int):
         return publisher.gateways(workspace_id)
@@ -842,7 +847,10 @@ def create_app(
         current = doc()
         with current.lock:
             model = publication_model(current.tanim, target.model_name)
-            body = {"target": target.model_dump(mode="json"), "semantic_model": model.model_dump(mode="json")}
+            target_json = target.model_dump(mode="json")
+            if target.expected_report_version is None:
+                target_json.pop("expected_report_version")  # Eski sunucular ek alanları reddeder.
+            body = {"target": target_json, "semantic_model": model.model_dump(mode="json")}
             if not validate_only:
                 report = dict(current.content.report or {"version": 1, "pages": []})
                 if current.content.paginated.reports:
@@ -893,7 +901,7 @@ def create_app(
                 except ConnectorError:
                     pass
             sources.append(item)
-        return publisher.publish(body.workspace_id, d.path, body.gateway_id, sources)
+        return publisher.publish(body.workspace_id, d.path, body.gateway_id, sources, body.expected_report_version)
 
     @app.get("/jobs/{job_id}", dependencies=[Depends(auth)])
     def get_job(job_id: str):

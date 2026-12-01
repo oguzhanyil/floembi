@@ -1,4 +1,4 @@
-import type { DesktopClient, SemanticMatch, SemanticTarget } from "@floem/client";
+import { FloemApiError, type DesktopClient, type SemanticMatch, type SemanticTarget } from "@floem/client";
 import { useEffect, useState } from "react";
 import { useClient } from "../api";
 
@@ -10,6 +10,7 @@ export function SemanticPublishForm({ wid, name, revision, busy, onBusy, onError
   const [catalog, setCatalog] = useState<Awaited<ReturnType<DesktopClient["semanticSources"]>>>();
   const [key, setKey] = useState("");
   const [modelId, setModelId] = useState(0);
+  const [conflict, setConflict] = useState("");
   const [update, setUpdate] = useState(false);
   const [modelName, setModelName] = useState(name);
   const [reportName, setReportName] = useState(name);
@@ -46,18 +47,28 @@ export function SemanticPublishForm({ wid, name, revision, busy, onBusy, onError
     onBusy(true);
     try {
       if (checked) {
-        const result = await client.publishSemantic(wid, target);
+        const result = await client.publishSemantic(wid, { ...target, expected_report_version: checked.report_version });
         onDone({ url: result.url, name: reportName, version: result.report_version });
       } else {
         setMatch({ signature, result: await client.validateSemantic(wid, target) });
       }
-    } catch (e) { setMatch(undefined); onError(e); }
+    } catch (e) {
+      setMatch(undefined);
+      if (e instanceof FloemApiError && e.code === "model_changed") setConflict([e.message, e.detail].filter(Boolean).join("\n"));
+      else onError(e);
+    }
     finally { onBusy(false); }
   }
   if (!catalog) return <p>Hazırlanmış veri kümeleri yükleniyor…</p>;
   if (!catalog.sources.length) return <p>Önce bu çalışma alanına hazırlanmış bir veri kümesi yayımlayın.</p>;
   return <fieldset className="form" disabled={busy}>
     <legend>Model ve veri bağı</legend>
+    {conflict && <div role="alert"><pre>{conflict}</pre>
+      <button onClick={async () => {
+        onBusy(true);
+        try { setCatalog(await client.semanticSources(wid)); setMatch(undefined); setUpdate(false); setConflict(""); }
+        catch (e) { onError(e); } finally { onBusy(false); }
+      }}>Güncel model sürümünü yükle</button></div>}
     <label>Hazırlanmış veri kümesi<select value={key} onChange={e => {
       setKey(e.target.value); setModelId(0); setUpdate(false); setFixed(0); setPolicy("latest_compatible");
     }}>{catalog.sources.map(s => <option key={s.id} value={s.id}>{s.name} · {s.id.slice(0, 8)}</option>)}</select></label>
@@ -80,10 +91,12 @@ export function SemanticPublishForm({ wid, name, revision, busy, onBusy, onError
       {versions.map(n => <option key={n} value={n}>v{n}</option>)}</select></label>}
     <label>Rapor adı<input required maxLength={200} value={reportName} onChange={e => setReportName(e.target.value)} /></label>
     {checked && <div role="status"><strong>Veri v{checked.data_version} ile uyumlu</strong>
+      {Boolean(checked.report_version) && <p>Bu yayın mevcut raporun v{checked.report_version} sürümünü değiştirecek.</p>}
       {checked.issue && <p>{checked.issue}</p>}
+      {checked.model_diff && <details open><summary>Yayımlanacak model değişiklikleri</summary><pre>{checked.model_diff}</pre></details>}
       {checked.tables.map(t => <details key={t.table}><summary>{t.table} · {t.columns.length} sütun</summary>
         <p>{t.source} · {t.columns.join(", ")}</p></details>)}</div>}
-    <button className="primary" disabled={!key || !target.model_name || !target.report_name ||
+    <button className="primary" disabled={!!conflict || !key || !target.model_name || !target.report_name ||
       (policy === "fixed" && action !== "reuse" && !selectedVersion)} onClick={() => void submit()}>
       {checked ? "Bağlı raporu yayımla" : "Tablo ve sütun eşleşmesini doğrula"}
     </button>

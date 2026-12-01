@@ -11,7 +11,7 @@ from ..model import ModelError, SemanticModel
 from ..model.publication import ModelTarget, publication_model
 from ..model.schema import ModelTanimi
 from ..report import Report
-from . import db
+from . import db, report_drafts, model_versions
 from .errors import ApiError, NOT_FOUND
 
 bindings, versions = db.semantic_bindings, db.prepared_versions
@@ -37,7 +37,7 @@ def match_tables(model, tables):
     if not model.tablolar:
         issues.append("Modelde veri tablosu yok.")
     for table in model.tablolar:
-        found = available.get(table.ad.casefold())
+        found = available.get(table.kaynak.tablo.casefold())
         if found is None:
             issues.append(f"{table.ad} tablosu eksik.")
             continue
@@ -79,6 +79,13 @@ def advance_models(c, key, number, tables):
             values["data_version"] = number
             changed.append((row.model_id, row.version))
         c.execute(bindings.update().where(bindings.c.model_id == row.model_id).values(**values))
+    pins, history = db.report_model_pins, db.model_versions
+    for row in c.execute(select(pins, history.c.model_yaml).join(history).where(
+            pins.c.prepared_id == key, pins.c.policy == "latest_compatible")):
+        _, issue = match_tables(model_versions.definition(row.model_yaml), tables)
+        if not issue:
+            model_versions.protect_data(c, key, f"report-model:{row.report_id}", number)
+            c.execute(pins.update().where(pins.c.report_id == row.report_id).values(data_version=number))
     return changed
 
 
@@ -105,13 +112,27 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
         if existing is None:
             raise NOT_FOUND("Seçilen kümeye bağlı anlam modeli")
         if existing.version != target.expected_version:
-            raise ApiError(409, "model_changed", "Model tanımı değişti. Modeli yeniden seçin.")
+            h = db.model_versions
+            base = c.scalar(select(h.c.model_yaml).where(h.c.model_id == existing.id, h.c.version == target.expected_version))
+            local = dump_model(publication_model(source_model, existing.name))
+            diff = model_versions.diff_models(base or local, existing.model_yaml,
+                                             f"v{target.expected_version}" if base else "Desktop", f"v{existing.version}")
+            raise ApiError(409, "model_changed", f"Model v{existing.version} yayımlandı. Güncel sürümü yükleyin.",
+                           diff or "Tanım aynı; yayın sürümü veya veri bağı değişti.")
         name = existing.name
     elif c.scalar(select(models.c.id).where(models.c.workspace_id == wid, models.c.name == name)):
         raise ApiError(409, "model_exists", "Bu adla bir anlam modeli var. Mevcut modeli seçin veya adı değiştirin.")
     model = publication_model(source_model, name)
+    if existing:
+        prior = model_versions.definition(existing.model_yaml)
+        physical = {t.ad.casefold(): t.kaynak.tablo for t in prior.tablolar}
+        for table in model.tablolar:
+            table.kaynak.tablo = physical.get(table.ad.casefold(), table.ad)
     try:
-        SemanticModel(model)
+        if existing and target.action == "update":
+            model_versions.validate_definition(model)
+        else:
+            SemanticModel(model)
     except ModelError as exc:
         raise ApiError(400, "model_invalid", "Anlam modeli geçersiz.", str(exc)) from exc
     policy = target.policy
@@ -140,9 +161,25 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
     if rp and (not existing or rp.dataset_id != existing.id):
         raise ApiError(409, "report_exists", "Bu rapor adı başka bir modele ait. Farklı bir rapor adı seçin.")
     result = {"data_version": number, "policy": policy, "issue": first_issue, "tables": matched}
+    result["report_version"] = rp.version if rp else 0
     if not commit:
+        if existing and target.action == "update":
+            result["model_diff"] = model_versions.diff_models(existing.model_yaml, dump_model(model),
+                                                              f"Yayın v{existing.version}", "Desktop")
         return result
+    report_drafts.check_desktop(c, rp, target.expected_report_version, wid, target.report_name)
+    if rp:
+        report_drafts.remember(c, rp, "desktop")
     if target.action != "reuse":
+        previous = model_versions.definition(existing.model_yaml) if existing else None
+        if model_versions.changed_roles(previous, model) and not model_versions.can_secure(c, wid, user["id"]):
+            raise ApiError(403, "model_security", "RLS model değişikliği için yetki gerekiyor.")
+        if existing:
+            model_versions.require_compatible(model_versions.impact(c, existing.id, model, previous,
+                replacement=(rp.id, report.model_dump(exclude_none=True)) if rp else None))
+            model_versions.remember(c, existing)
+        elif c.scalar(select(db.model_drafts.c.id).where(db.model_drafts.c.workspace_id == wid, db.model_drafts.c.name == name)):
+            raise ApiError(409, "model_conflict", "Bu adla bir web model taslağı var.")
         values = dict(model_yaml=dump_model(model), published_at=db.now(), published_by=user["id"])
         if existing:
             model_id, revision = existing.id, existing.version + 1
@@ -157,8 +194,13 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
         else:
             c.execute(bindings.insert().values(model_id=model_id, **link))
         protect(c, model_id, key, number)
+        model_versions.remember(c, c.execute(select(models).where(models.c.id == model_id)).one())
     else:
         model_id, revision = existing.id, existing.version
+    pin = model_versions.pin_for(c, model_id, rp.id) if rp else None
+    if existing:
+        effective = model_versions.definition(pin.model_yaml) if pin else model
+        model_versions.require_compatible({"issues": model_versions.report_issues(report.model_dump(exclude_none=True), effective)})
     fields = dict(definition=report.model_dump_json(exclude_none=True), published_by=user["id"], published_at=db.now())
     if rp:
         rid, rv = rp.id, rp.version + 1
@@ -167,4 +209,5 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
         rv = 1
         rid = c.execute(reports.insert().values(workspace_id=wid, dataset_id=model_id, name=target.report_name,
                                                 version=rv, **fields)).inserted_primary_key[0]
+    report_drafts.finish_desktop(c, rp, rid)
     return {**result, "dataset_id": model_id, "version": revision, "report_id": rid, "report_version": rv}

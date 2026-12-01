@@ -253,8 +253,8 @@ class Document:
             for op in ops:
                 op.apply(ctx)
             self.validate(ctx.tanim)
-            self._check_measures(ctx.tanim, ctx.measure_checks)
-            self._check_roles(ctx.tanim, ctx.role_checks)
+            self.check_measures(ctx.tanim, ctx.measure_checks)
+            self.check_roles(ctx.tanim, ctx.role_checks)
             if ctx.checks:
                 cur = self.con.cursor()
                 cur.execute("BEGIN TRANSACTION")
@@ -275,7 +275,7 @@ class Document:
             self._touch()
 
     @staticmethod
-    def _check_measures(tanim: ModelTanimi, names: list[str]) -> None:
+    def check_measures(tanim: ModelTanimi, names: list[str]) -> None:
         """Eklenen/düzenlenen ölçüler derlenebilmeli (söz dizimi, ad çözümleme, desteklenen fonksiyonlar)."""
         if not names:
             return
@@ -289,7 +289,7 @@ class Document:
                 raise ModelError(f"[{name}] {e.message}") from e
 
     @staticmethod
-    def _check_roles(tanim: ModelTanimi, names: list[str]) -> None:
+    def check_roles(tanim: ModelTanimi, names: list[str]) -> None:
         """RLS filtreleri tablonun satır bağlamında derlenebilmeli (ör. [Sehir] = "İstanbul")."""
         if not names:
             return

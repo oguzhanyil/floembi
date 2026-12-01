@@ -3,6 +3,7 @@ import {
 } from "@floem/client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { navigate, useSession } from "./session";
+import { IntegrationSettings } from "./IntegrationSettings";
 
 /** E-postadaki floembi.app bağlantısı: rapor, çalışma alanı ya da davet (aynı sunucudaysa uygulama içinde açılır) */
 function reportPath(html: string | null, text: string): string | null {
@@ -91,15 +92,16 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
 
   return (
     <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <form className="modal share-dialog" role="dialog" aria-label="Raporu paylaş" onSubmit={submit}>
+      <div className="modal share-dialog" role="dialog" aria-label="Paylaşım ve gömme">
         <header className="modal-head">
-          <h2>Raporu paylaş</h2>
+          <h2>Paylaşım ve gömme</h2>
           <span className="muted">{report.name}</span>
           <button type="button" className="link close" onClick={onClose} aria-label="Kapat">
             ✕
           </button>
         </header>
         <div className="modal-body">
+          <form id="share-recipients" onSubmit={submit}>
           <label>
             Alıcılar
             <input
@@ -125,7 +127,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
             </p>
           )}
           <p className="hint">
-            Alıcılar raporu ve verisini salt okunur görür; raporu düzenleyemez, yayımlayamaz, yenileyemez.
+            Paylaşım son yayımlanmış raporu (şu anda sürüm {report.version}) açar. Veriyi görmek için alıcıya modelde veri rolü atayın.
             floembi.app hesabı olmayan adreslere davet gider; hesabını açınca raporu görür.
           </p>
           {error && <div className="error-box">{error}</div>}
@@ -147,6 +149,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
               })}
             </ul>
           )}
+          </form>
           <h3>Erişimi olanlar</h3>
           {!access && <p className="muted">Yükleniyor…</p>}
           {access && (
@@ -161,7 +164,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
                 ))}
                 {access.shares.map((s) => (
                   <tr key={`s${s.id}`} className="static">
-                    <td>{s.name}<div className="muted small">{s.email}</div></td>
+                    <td>{s.name}<div className="muted small">{s.email} · Kullanıcı no {s.id}</div></td>
                     <td>
                       Paylaşıldı · {s.shared_by}
                       <div className="muted small">{when(s.shared_at)}</div>
@@ -190,16 +193,17 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
               </tbody>
             </table>
           )}
+          {report.role === "admin" && <IntegrationSettings rid={report.id} />}
         </div>
         <footer className="modal-foot">
           <button type="button" onClick={onClose}>
             Kapat
           </button>
-          <button className="primary" disabled={busy}>
+          <button type="submit" form="share-recipients" className="primary" disabled={busy}>
             {busy ? "Paylaşılıyor…" : "Paylaş"}
           </button>
         </footer>
-      </form>
+      </div>
     </div>
   );
 }

@@ -135,7 +135,7 @@ class PublishClient:
 
     # ------------------------------------------------------------------ yükleme
     def _upload_parts(self, endpoint: str, path: Path, size: int, prepared_target: dict | None = None,
-                      attempt: str | None = None) -> dict:
+                      attempt: str | None = None, expected_report_version: int | None = None) -> dict:
         try:
             session = self._call("POST", endpoint + "/uploads", {"size": size, **({"prepared_attempt": attempt} if attempt else {})})
         except DocumentError as e:
@@ -179,7 +179,8 @@ class PublishClient:
                 with suppress(DocumentError):
                     self._call("DELETE", url)
             raise
-        return retry("POST", "/complete")
+        suffix = f"?expected_report_version={expected_report_version}" if expected_report_version is not None else ""
+        return retry("POST", "/complete" + suffix)
 
     def prepared_targets(self, workspace_id: int) -> list[dict]:
         self._require()
@@ -248,7 +249,7 @@ class PublishClient:
         return result
 
     def publish(self, workspace_id: int, file_path: str, gateway_id: int | None = None,
-                sources: list[dict] | None = None) -> dict:
+                sources: list[dict] | None = None, expected_report_version: int | None = None) -> dict:
         self._require()
         path = Path(file_path)
         file_size = path.stat().st_size
@@ -299,12 +300,14 @@ class PublishClient:
         res = None
         if size > SINGLE_REQUEST_LIMIT:
             try:
-                res = self._upload_parts(endpoint, path, file_size)
+                res = self._upload_parts(endpoint, path, file_size, expected_report_version=expected_report_version)
             except DocumentError as e:
                 if e.code != "chunk_upload_unsupported" or urlparse(self.server_url).hostname == "bi.floemdata.com":
                     raise
                 # Tek istekte büyük dosya kabul eden önceki özel sunucularla uyumluluk.
         if res is None:
+            if expected_report_version is not None:
+                endpoint += f"?expected_report_version={expected_report_version}"
             res = self._call("POST", endpoint, data=body(),
                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Content-Length": str(size)},
                              timeout=UPLOAD_TIMEOUT)

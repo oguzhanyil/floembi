@@ -432,6 +432,21 @@ class SqlGenerator:
             sql += f" LIMIT {int(req.limit)}"
         return CompiledQuery(sql, self.dialect, groups + measures, plans[0].time_keys | plans[1].time_keys)
 
+    def dimension_paths(self, text: str, dimensions: list[ColKey]) -> set[tuple[str, ColKey]]:
+        """Bir ölçüde etkin kalan kırılımları kaynak tablolarıyla eşler (yayın etki analizi)."""
+        context = ir.Context.make(dimensions, {}, None)
+        try:
+            expression = self.compiler.expression(text, context)
+        except CompileError:
+            # Sanal tablo planı ayrı derlenir; ilişki bağımlılıkları slot olarak sunulmaz.
+            return set()
+        slots, nested = [], []
+        self._collect(expression, slots, nested)
+        while nested:
+            self._collect(nested.pop().inner, slots, nested)
+        return {(s.base, col) for s in slots for col in dimensions
+                if col in s.ctx.group and self.model.reachable(s.base, col.table, s.ctx.rels)}
+
     def _compile_slots(self, req: QueryRequest) -> CompiledQuery:
         group = list(dict.fromkeys(req.group_by))
         gidx = {g: i for i, g in enumerate(group)}

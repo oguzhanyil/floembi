@@ -1,0 +1,35 @@
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
+const [url, asset] = process.argv.slice(2);
+const browser = await chromium.launch({executablePath:process.env.FLOEM_TEST_BROWSER});
+try {
+  const page = await browser.newPage();
+  const label = name => page.getByLabel(name, {exact:true});
+  const button = name => page.getByRole("button", {name, exact:true});
+  await page.goto(url+"/workspaces/1");
+  await label("E-posta").fill("yonetici@floembi.test");
+  await label("Şifre").fill("Floem.Yonetici1");
+  await button("Oturum aç").click();
+  await page.getByRole("link",{name:"Geliştirici API’si"}).click();
+  await label("Servis adı").fill("Talep planlama");
+  await label("Satır erişimi").selectOption("equals");
+  await label("Veri rolünün adı").fill("Doğu mağazaları");
+  await label("Rol sütunu").selectOption("Bölge");
+  await label("Eşleşme değeri").fill("Doğu");
+  await button("Servis kimliği oluştur").click();
+  await label("Ham hazırlanmış satırları oku").check();
+  await button("Anahtar oluştur").click();
+  const token = await label("Anahtar yalnız bu kez gösterilir").inputValue();
+  const path = url+"/api/v1/organizations/default/workspaces/1/datasets/"+asset+"/versions/1/tables/0/rows";
+  const fetchPage = () => page.request.get(path, {headers:{Authorization:"Bearer "+token},params:{limit:1}});
+  const ok = await fetchPage();
+  assert.equal(ok.status(),200);
+  assert.deepEqual((await ok.json()).rows,[["2025-01-01","Doğu",1]]);
+  await page.reload();
+  await button("Anahtarı iptal et").waitFor();
+  assert.equal(await label("Anahtar yalnız bu kez gösterilir").count(),0);
+  await button("Anahtarı iptal et").click();
+  await page.getByText(/^İptal edildi · Bitiş/).waitFor();
+  assert.equal((await fetchPage()).status(),401);
+} finally { await browser.close(); }

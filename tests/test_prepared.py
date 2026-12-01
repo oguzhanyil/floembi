@@ -198,8 +198,13 @@ def test_existing_catalog_upgrade_keeps_report_access(server, floem_file):
     from floem_bi.server import create_server
 
     admin, viewer = login(server, YON), login(server, IZL)
+    from test_document import H
+    floem_file.post("/document/ops", headers=H, json={"ops": [{"op": "set_role", "name": "Okuma", "filters": []}]}).raise_for_status()
+    floem_file.post("/document/save", headers=H, json={}).raise_for_status()
     receipt = publish(server, admin, floem_file.path).json()
     report = f"/api/reports/{receipt['report_id']}"
+    server.post(f"/api/datasets/{receipt['dataset_id']}/security/members", headers=admin,
+                json={"role": "Okuma", "email": IZL[0]}).raise_for_status()
     server.post(report + "/share", headers=admin, json={"emails": [IZL[0]], "notify": False}).raise_for_status()
     query = {"values": [{"table": "INV1", "column": "LineTotal"}]}
     before = server.post(report + "/query", headers=viewer, json=query).json()["rows"]

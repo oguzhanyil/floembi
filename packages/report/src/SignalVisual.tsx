@@ -58,7 +58,7 @@ export function SignalVisual({ v, extra, revision, run }: { v: Visual; extra: Fi
       <span>{rule.label}</span><small>{({ gt: ">", ge: "≥", lt: "<", le: "≤" })[rule.operator]} {formatValue(rule.threshold, undefined)} {receipt.context.unit}</small>
     </div>)}{!receipt.alerts.length && <span>Bu ölçü için eşik kuralı tanımlı değil.</span>}</div>
     <div className={`v-signal-compare ${receipt.comparison.status}`} role="status"><strong>{compare}</strong>{receipt.comparison.reasons.map((r) => <p key={r}>{r}</p>)}</div>
-    <div className="v-signal-tools"><button type="button" onClick={download}>Ölçü kanıtını indir</button>
+    <div className="v-signal-tools">{v.format.exportData !== false && <button type="button" onClick={download}>Ölçü kanıtını indir</button>}
       <label className="v-signal-file">Kanıt karşılaştır<input type="file" accept=".json,application/json" aria-label="Ölçü kanıtı yükle" onChange={async (event) => {
         const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setImported(undefined);
         try { if (file.size > 65536) throw new Error("Ölçü kanıtı 64 KB sınırını aşıyor."); const next = readMetricEvidence(await file.text()); setImported({ scope, evidence: next }); setNotice(""); }

@@ -214,7 +214,8 @@ def test_delete_workspace_removes_published_content(server, floem_file):
     assert server.delete(f"/api/workspaces/{target}", headers=viewer).status_code == 403
     assert server.get(f"/api/reports/{report}", headers=viewer).status_code == 200
     query = {"values": [{"table": "INV1", "column": "LineTotal"}]}
-    assert server.post(f"/api/reports/{report}/query", headers=viewer, json=query).status_code == 200
+    assert server.post(f"/api/reports/{report}/query", headers=viewer, json=query).status_code == 403
+    assert server.post(f"/api/reports/{report}/query", headers=admin, json=query).status_code == 200
     assert server.delete(f"/api/workspaces/{target}", headers=admin).status_code == 200
     assert server.delete(f"/api/workspaces/{target}", headers=admin).status_code == 404
     assert server.get(f"/api/reports/{report}", headers=viewer).status_code == 404
@@ -312,9 +313,10 @@ def test_viewer_permissions(server, floem_file):
         c.execute(db.shares.insert().values(report_id=rid, user_id=2, shared_by=1))
     rep = server.get(f"/api/reports/{rid}", headers=hi).json()
     assert rep["role_label"] == "İzleyici"
-    d = server.post(f"/api/reports/{rid}/query", headers=hi,
-                    json={"values": [{"table": "INV1", "column": "LineTotal"}]}).json()
-    assert d["rows"] == [[272.75]]
+    assert rep["data_role_required"] and not rep["definition"]["pages"]
+    response = server.post(f"/api/reports/{rid}/query", headers=hi,
+                           json={"values": [{"table": "INV1", "column": "LineTotal"}]})
+    assert response.status_code == 403 and response.json()["error"]["code"] == "rls_no_role"
     assert publish(server, hi, floem_file.path).status_code == 403     # paylaşım yayımlama yetkisi vermez
 
 
@@ -929,13 +931,13 @@ def test_row_level_security(server, floem_file):
     assert len(server.post(f"/api/reports/{rid}/query", headers=hy, json=q).json()["rows"]) == 2
     assert server.get(f"/api/reports/{rid}", headers=hy).json()["rls_roles"] is None
 
-    # Rol modelden kalkıp yeniden yayımlanırsa atama etkisiz kalır ve "sahipsiz" listelenir; modelde rol yoksa kısıt yok
+    # Modelden kaldırılan son rol dış paylaşıma veri açmamalı.
     desk.post("/document/ops", headers=H, json={"ops": [{"op": "delete_role", "name": "Ege"}]})
     desk.post("/document/save", headers=H, json={})
     publish(server, hy, desk.path)
     sec = server.get(f"/api/datasets/{dsid}/security", headers=hy).json()
     assert sec["roles"] == [] and [o["role"] for o in sec["orphans"]] == ["Ege"]
-    assert len(server.post(f"/api/reports/{rid}/query", headers=hi, json=q).json()["rows"]) == 2
+    assert server.post(f"/api/reports/{rid}/query", headers=hi, json=q).status_code == 403
     mid = sec["orphans"][0]["id"]
     assert server.delete(f"/api/datasets/{dsid}/security/members/{mid}", headers=hy).json()["orphans"] == []
 

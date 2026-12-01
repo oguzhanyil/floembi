@@ -33,7 +33,13 @@ def test_quality_gate_versions_history_and_bound_reports(server):
     _, first = attempt(10)
     key = target["dataset_id"] = first.json()["prepared_id"]
     base = f"/api/prepared-datasets/{key}"
-    live = submit(server, admin, publication(key))
+    source = publication(key)
+    source["semantic_model"]["roller"] = [{"ad": "Rapor okuyucusu"}]
+    source["report"] = {"pages": [{"id": "p", "name": "Özet", "visuals": [
+        {"id": "toplam", "type": "card", "values": [{"measure": "Toplam"}]}]}]}
+    live = submit(server, admin, source)
+    server.post(f"/api/datasets/{live['dataset_id']}/security/members", headers=admin,
+                json={"role": "Rapor okuyucusu", "email": IZL[0]}).raise_for_status()
     fixed = submit(server, admin, publication(key, name="Sabit", report="Eski", policy="fixed", fixed_version=1))
     definitions = [rule("not_null", column="Tutar"), rule("unique", column="Kod"),
                    rule("range", column="Tutar", minimum="0", maximum="100"),

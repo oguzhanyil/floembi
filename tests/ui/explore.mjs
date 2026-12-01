@@ -1,0 +1,54 @@
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+
+const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
+const browser = await chromium.launch({ executablePath: process.env.FLOEM_TEST_BROWSER });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+page.setDefaultTimeout(10000);
+const errors = [];
+page.on("pageerror", e => errors.push(e.message));
+const [url, key] = process.argv.slice(2);
+const button = name => page.getByRole("button", { name, exact: true });
+try {
+  await page.goto(url + "/workspaces/1");
+  await page.getByLabel("E-posta", {exact:true}).fill("yonetici@floembi.test");
+  await page.getByLabel("Şifre", {exact:true}).fill("Floem.Yonetici1");
+  await button("Oturum aç").click();
+  await page.getByRole("link", {name:"Keşfet", exact:true}).click();
+  await page.getByLabel("Kırılımlar").selectOption({label:"Bölge[Ad]"});
+  await page.getByLabel("Ölçüler ve toplamlar").selectOption({label:"Satış · Toplam"});
+  await page.getByLabel("Filtre alanı").selectOption({label:"Bölge[Ad]"});
+  await page.getByLabel("Eşit olduğu değer").fill("Doğu");
+  await button("Filtre ekle").click();
+  const response = page.waitForResponse(r => r.url().endsWith("/query") && r.status() === 200);
+  await button("İncele").click();
+  assert.deepEqual((await (await response).json()).rows, [["Doğu",10]]);
+  await page.getByLabel("Görünüm", {exact:true}).selectOption("column");
+  await page.locator(".explore-grid canvas, .explore-grid svg").first().waitFor();
+  const file = page.waitForEvent("download");
+  await button("CSV indir").click();
+  assert.ok((await file).suggestedFilename().endsWith(".csv"));
+  await button("Görseli taslağa ekle").click();
+  await page.getByRole("link", {name:"Taslağı aç"}).click();
+  await button("Yayımla").click();
+  await page.waitForURL(/\/reports\/\d+$/);
+  await page.goto(url + "/prepared-datasets/" + key);
+  await page.getByText("Hazırlanmış veriyi sorgulama yetkisi", {exact:true}).click();
+  await page.getByLabel("Uzmanın e-postası").fill("yonetici@floembi.test");
+  await button("Yetki ver").click();
+  await page.getByText("SQL sorgulama yetkisi verildi.").waitFor();
+  await page.goto(url + "/workspaces/1/explore");
+  await button("Uzman SQL").click();
+  await page.getByLabel("Salt okunur SQL").fill('SELECT SUM("Tutar") AS "Toplam" FROM "Satış"');
+  await page.getByLabel("Sorgu adı").fill("Satış toplamı");
+  await button("Sorguyu kaydet").click();
+  await page.getByLabel("Kayıtlı sorgular").waitFor();
+  const raw = page.waitForResponse(r => r.url().endsWith("/preview") && r.status() === 200);
+  await button("İlk 50 satırı önizle").click();
+  assert.deepEqual((await (await raw).json()).rows, [[30]]);
+  await page.getByRole("cell", {name: "Tamamlandı", exact:true}).waitFor();
+  assert.deepEqual(errors, []);
+} catch (e) {
+  console.error("Sentetik kabul ekranı", errors, (await page.locator("main").last().innerText({timeout: 1000}).catch(() => "")).slice(0, 700));
+  throw e;
+} finally { await browser.close(); }

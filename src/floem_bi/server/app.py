@@ -70,7 +70,7 @@ from ..gateway.settings import GatewayCreateIn, GatewayNameIn, GatewaySourceEdit
 from ..model import ModelError, SemanticModel
 from ..model.schema import ModelTanimi
 from ..report import QueryError, Report, VisualQuery, run_visual_query
-from . import db
+from . import db, report_sharing
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .prepared import PreparedCatalog, prepared_retention
 from ..prepared import PreparedAttempt, PreparedTarget, write_snapshot
@@ -79,6 +79,7 @@ from . import prepared_refresh, quality
 from ..transform import python as python_step
 from ..model.publication import ModelTarget
 from .semantic_binding import binding_info, match_tables, publish_definition
+from . import developer_api, explore, report_drafts, model_drafts, model_versions, forecast_api
 from .mail import (
     SECURITY, Mail, MailError, MailSettings, SecretBox, SmtpSettings, access_mail, app_mail, invite_mail,
     load_mail_settings,
@@ -498,6 +499,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                         await asyncio.to_thread(expire_uploads)
                         next_upload_cleanup = time.monotonic() + 3600
                     await run_due()
+                    await asyncio.to_thread(forecast_jobs.dispatch)
                 except Exception:
                     logging.getLogger(__name__).exception("Zamanlanmış yenilemeler kontrol edilemedi")
                 await asyncio.sleep(settings.schedule_interval)
@@ -508,6 +510,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
+            await asyncio.to_thread(service_readers.close)
+            await asyncio.to_thread(forecast_jobs.close)
             engines.close()
             engine.dispose()
 
@@ -539,6 +543,16 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
+        if request.url.path.startswith("/api/v1/") or "developer" in request.url.path.split("/"):
+            return JSONResponse(status_code=422, content={"error": {"code": "developer_input",
+                                "message": "Sürüm, sayfalama veya servis erişim alanlarını kontrol edin.", "detail": ""}})
+        if "forecasts" in request.url.path.split("/"):
+            return JSONResponse(status_code=422, content={"error": {"code": "forecast_input",
+                                "message": "Veri sürümünü, alanları, model seçimini ve 1–60 dönemlik tahmin ufkunu kontrol edin.",
+                                "detail": ""}})
+        if request.url.path.startswith("/api/explore/"):
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_exploration",
+                                "message": "Sorgu, sürüm veya alan seçimi geçersiz.", "detail": ""}})
         if request.url.path.endswith(("/quality-rules", "/prepared-attempts")):
             return JSONResponse(status_code=422, content={"error": {"code": "invalid_definition",
                                 "message": "Kural alanlarını ve yayın hedefini kontrol edin.", "detail": ""}})
@@ -551,6 +565,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if request.url.path.rstrip("/").endswith("/source-bindings"):
             return JSONResponse(status_code=422, content={"error": {"code": "invalid_binding",
                                 "message": "Floemway eşleme alanlarını kontrol edin", "detail": ""}})
+        if request.url.path.startswith("/api/embed/") or "/integrations" in request.url.path:
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_embed", "message": "Gömme isteği geçersiz."}})
         return await request_validation_exception_handler(request, error)
 
     # -------------------------------------------------------------- e-posta altyapısı
@@ -641,7 +657,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
 
     # -------------------------------------------------------------- kimlik
-    def current_user(authorization: str = Header(default="")) -> dict:
+    def current_user(request: Request, authorization: str = Header(default="")) -> dict:
         token = authorization[7:] if authorization.lower().startswith("bearer ") else ""
         uid = read_token(token, settings.secret) if token else None
         if uid is None:
@@ -651,6 +667,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                             .where(db.users.c.id == uid, db.users.c.deleted_at.is_(None))).first()
         if row is None:
             raise ApiError(401, "unauthorized", "Kullanıcı bulunamadı")
+        if hasattr(request.state, "service_event"):
+            request.state.service_event["actor_id"] = uid
         return {**row._mapping, "is_admin": bool(row.is_admin)}
 
     def admin_user(user: dict = Depends(current_user)) -> dict:
@@ -665,6 +683,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     prepared = PreparedCatalog(engine, settings.data_dir, role_in, publish_lock, settings.prepared_keep_versions)
     prepared.register(app, current_user)
+    service_readers = developer_api.install(app, prepared, current_user, settings.secret)
 
     # -------------------------------------------------------------- H7 Gateway
     def source_database(model: ModelTanimi, source_id: str) -> str:
@@ -1463,18 +1482,26 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         role = role_in(c, user_id, report_row.workspace_id)
         if role:
             return role
-        shared = c.execute(select(db.shares.c.user_id).where(
-            and_(db.shares.c.report_id == report_row.id, db.shares.c.user_id == user_id))).first()
-        return "viewer" if shared else None
+        org = report_sharing.org_of(c, report_row.workspace_id)
+        shared = c.scalar(select(db.shares.c.user_id).where(db.shares.c.report_id == report_row.id,
+                          db.shares.c.user_id == user_id, db.shares.c.organization_id == org))
+        return "external" if shared and report_sharing.share_scope(c, user_id, org) else None
 
     def rls_roles(c, user: dict, ds, access_role: str, model_roles: list[str]) -> list[str] | None:
         """Kullanıcıya uygulanacak RLS rolleri; None = kısıtlama yok.
 
-        Power BI'daki gibi: RLS yalnızca İzleyicilere (ve raporu paylaşımla görenlere) uygulanır;
-        Yönetici, Üye ve Katkıda bulunan modeli düzenleyebildiği için tüm veriyi görür. Modelde rol
+        Birleşik/eski Desktop yayınlarında RLS izleyiciye uygulanır. Webden yayımlanmış
+        model sürümlerinde düzenleyici de raporu kendi RLS atamasıyla görüntüler. Modelde rol
         varsa ve izleyiciye hiçbir rol atanmamışsa veri gösterilmez."""
-        if access_role != "viewer" or not model_roles:
+        if not model_roles:
+            if access_role == "external":
+                raise ApiError(403, "rls_no_role", "Dış paylaşım için modelde bir veri rolü tanımlayıp kullanıcıya atayın.")
             return None
+        if access_role not in ("viewer", "external"):
+            history = db.model_versions
+            if ds.snapshot or not c.scalar(select(history.c.enforce_rls).where(
+                    history.c.model_id == ds.id, history.c.version == ds.version)):
+                return None
         by_lower = {r.lower(): r for r in model_roles}
         rows = c.execute(select(db.role_members.c.role).where(and_(
             db.role_members.c.dataset_id == ds.id, db.role_members.c.user_id == user["id"]))).all()
@@ -1607,11 +1634,22 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             app_sum = app_summary(c, wid)
             source_summaries = {d.id: source_status(c, d) for d in ds}
             prepared_items = prepared.listing(c, wid, role)
+            draft_items = [dict(r._mapping) for r in c.execute(select(
+                db.report_drafts.c.id, db.report_drafts.c.name, db.report_drafts.c.report_id
+            ).where(db.report_drafts.c.workspace_id == wid).order_by(db.report_drafts.c.name))] if role in CAN_PUBLISH else []
+            report_pins = dict(c.execute(select(db.report_model_pins.c.report_id, db.report_model_pins.c.version)
+                               .join(db.reports).where(db.reports.c.workspace_id == wid)).all())
+            secure_models = model_versions.can_secure(c, wid, user["id"])
+            can_forecast = any(forecast_api.rights(c, wid, user["id"], role).values())
+            md = db.model_drafts
+            model_items = [dict(r._mapping) for r in c.execute(select(md.c.id, md.c.name, md.c.model_id)
+                           .where(md.c.workspace_id == wid).order_by(md.c.name))] if role in CAN_PUBLISH else []
             linked = {row.model_id: binding_info(row) for row in c.execute(select(db.semantic_bindings)
                       .join(db.datasets).where(db.datasets.c.workspace_id == wid))}
         return {
             "workspace": {"id": ws.id, "name": ws.name, "role": role, "role_label": ROLE_LABEL[role]},
-            "prepared_datasets": prepared_items,
+            "prepared_datasets": prepared_items, "report_drafts": draft_items, "model_drafts": model_items,
+            "can_secure_models": secure_models, "can_forecast": can_forecast,
             "datasets": [{
                 "id": d.id, "name": d.name, "version": d.version, "size_bytes": d.size_bytes,
                 "published_at": iso(d.published_at), "published_by": names[d.published_by],
@@ -1621,6 +1659,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             } for d in ds],
             "reports": [{
                 "id": r.id, "name": r.name, "version": r.version, "dataset_id": r.dataset_id,
+                **({"pinned_model_version": report_pins[r.id]} if r.id in report_pins else {}),
                 "published_at": iso(r.published_at), "published_by": names[r.published_by],
             } for r in rp],
             "app": app_sum,
@@ -1632,16 +1671,16 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         with engine.connect() as c:
             rows = c.execute(
                 select(db.reports.c.id, db.reports.c.name, db.reports.c.published_at, db.reports.c.published_by,
-                       db.workspaces.c.name.label("workspace"), db.shares.c.shared_by)
+                       db.workspaces.c.name.label("workspace"), db.workspaces.c.organization_id, db.shares.c.shared_by)
                 .join(db.shares, db.shares.c.report_id == db.reports.c.id)
                 .join(db.workspaces, db.workspaces.c.id == db.reports.c.workspace_id)
-                .where(db.shares.c.user_id == user["id"])
+                .where(db.shares.c.user_id == user["id"], db.shares.c.organization_id == db.workspaces.c.organization_id)
                 .order_by(db.reports.c.name)
             ).all()
             return [{
                 "id": r.id, "name": r.name, "workspace": r.workspace, "published_at": iso(r.published_at),
                 "shared_by": user_name(c, r.shared_by),
-            } for r in rows]
+            } for r in rows if report_sharing.share_scope(c, user["id"], r.organization_id)]
 
     # -------------------------------------------------------------- yayımlama
     def require_publish(wid, user):
@@ -1653,7 +1692,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise FORBIDDEN("Bu çalışma alanında yayımlama yetkiniz yok (Yönetici, Üye ya da Katkıda bulunan olmalısınız)")
 
     @app.post("/api/workspaces/{wid}/publish")
-    def publish(wid: int, file: UploadFile = File(...), user: dict = Depends(current_user)):
+    def publish(wid: int, file: UploadFile = File(...), expected_report_version: int | None = Query(None, ge=0),
+                user: dict = Depends(current_user)):
         require_publish(wid, user)
         tmp_root = settings.data_dir / "tmp"
         tmp_root.mkdir(exist_ok=True)
@@ -1667,7 +1707,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     if size > MAX_UPLOAD:
                         raise ApiError(413, "too_large", "Dosya 2 GB sınırını aşıyor")
                     out.write(chunk)
-            return publish_staged(wid, user, stage)
+            return publish_staged(wid, user, stage, expected=expected_report_version)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
@@ -1683,6 +1723,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if body.report is None:
             raise ApiError(400, "missing_report", "Rapor tanımı gerekli.")
         with publish_lock, engine.begin() as c:
+            if c.dialect.name == "sqlite":
+                c.exec_driver_sql("BEGIN IMMEDIATE")
             if not c.scalar(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()):
                 raise NOT_FOUND("Çalışma alanı")
             result = publish_definition(c, prepared, wid, user, body.target, body.semantic_model, body.report)
@@ -1691,7 +1733,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         notify_report(result["report_id"], result["report_version"], result["dataset_id"], result["version"])
         return result
 
-    def publish_staged(wid, user, stage, upload_id=None):
+    def publish_staged(wid, user, stage, upload_id=None, expected=None):
         upload = stage / "upload.floem"
         try:
             content = floemfile.read(upload, stage / "data.duckdb")
@@ -1712,6 +1754,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         data_size = (stage / "data.duckdb").stat().st_size
 
         with publish_lock, engine.begin() as c:
+            if c.dialect.name == "sqlite":
+                c.exec_driver_sql("BEGIN IMMEDIATE")
             if c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()).first() is None:
                 raise NOT_FOUND("Çalışma alanı")
             if role_in(c, user["id"], wid) not in CAN_PUBLISH:
@@ -1728,6 +1772,9 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                                                  db.reports.c.name == name)).first()
             if previous_report and (not ds or previous_report.dataset_id != ds.id):
                 raise ApiError(409, "report_exists", "Bu rapor adı başka bir modele ait.")
+            report_drafts.check_desktop(c, previous_report, expected, wid, name)
+            if previous_report:
+                report_drafts.remember(c, previous_report, "desktop")
             version = (ds.version + 1) if ds else 1
             if ds:
                 ds_id = ds.id
@@ -1756,6 +1803,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 rid = c.execute(db.reports.insert().values(
                     workspace_id=wid, dataset_id=ds_id, name=name, version=1, definition=definition,
                     published_by=user["id"])).inserted_primary_key[0]
+            report_drafts.finish_desktop(c, previous_report, rid)
             result = {
                 "dataset_id": ds_id, "report_id": rid, "name": name, "version": version, "report_version": rversion,
                 "replaced": ds is not None, "url": f"{settings.public_url}/reports/{rid}",
@@ -1969,14 +2017,15 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return await run_in_threadpool(write_part, wid, user, uid.hex, offset, data)
 
     @app.post("/api/workspaces/{wid}/publish/uploads/{uid}/complete")
-    def finish_upload(wid: int, uid: UUID, user: dict = Depends(current_user)):
-        return complete_upload(wid, uid, user)
+    def finish_upload(wid: int, uid: UUID, expected_report_version: int | None = Query(None, ge=0),
+                      user: dict = Depends(current_user)):
+        return complete_upload(wid, uid, user, expected=expected_report_version)
 
     @app.post("/api/workspaces/{wid}/publish/uploads/{uid}/prepared")
     def finish_prepared(wid: int, uid: UUID, target: PreparedTarget, user: dict = Depends(current_user)):
         return complete_upload(wid, uid, user, target)
 
-    def complete_upload(wid, uid, user, target=None):
+    def complete_upload(wid, uid, user, target=None, expected=None):
         require_publish(wid, user)
         path = upload_dir / f"{uid.hex}.part"
         with temporary_stage(upload_dir.parent) as stage, ExitStack() as opened:
@@ -2012,7 +2061,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 if error:
                     raise error
                 if target is None:
-                    result = publish_staged(wid, user, stage, uid.hex)
+                    result = publish_staged(wid, user, stage, uid.hex, expected)
                 else:
                     result = prepared.publish(wid, user, stage, target, run, lock_upload, cached_upload_result,
                                               bound_model_changed, archive=archive)
@@ -2051,6 +2100,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     # -------------------------------------------------------------- raporlar
     def load_report(c, rid: int, user: dict):
+        if not 0 < rid < 2**31:
+            raise NOT_FOUND("Rapor")
         rp = c.execute(select(db.reports).where(db.reports.c.id == rid)).first()
         if rp is None:
             raise NOT_FOUND("Rapor")
@@ -2059,42 +2110,63 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise FORBIDDEN("Bu rapor sizinle paylaşılmamış")
         return rp, role
 
-    def report_model(c, model_id):
+    def report_model(c, model_id, report_id=None):
         models, bound = db.datasets, db.semantic_bindings
         ds = c.execute(select(models, bound.c.data_version).outerjoin(bound).where(models.c.id == model_id)).one()
+        ds = model_versions.resolved(c, ds, report_id)
         summary = {"id": ds.id, "name": ds.name, "version": ds.version}
         if ds.data_version is not None:
             summary["data_version"] = ds.data_version
         return ds, summary
 
     @app.get("/api/reports/{rid}")
-    def get_report(rid: int, user: dict = Depends(current_user)):
+    def get_report(rid: int, request: Request, user: dict = Depends(current_user)):
         with engine.connect() as c:
             rp, role = load_report(c, rid, user)
-            ds, dataset = report_model(c, rp.dataset_id)
+            ds, dataset = report_model(c, rp.dataset_id, rp.id)
             ws = c.execute(select(db.workspaces).where(db.workspaces.c.id == rp.workspace_id)).first()
             by = user_name(c, rp.published_by)
-            rls = rls_roles(c, user, ds, role, model_role_names(ds))
+            roles = model_role_names(ds)
+            restricted = role == "external"
+            unavailable = restricted and not roles
+            sharing = can_share(c, user["id"], rp)
+            request.state.service_event.update(report_id=rp.id, version=rp.version)
+            try:
+                rls = [] if unavailable else rls_roles(c, user, ds, role, roles)
+            except ApiError as error:
+                if error.code != "rls_no_role" or not sharing:
+                    raise
+                unavailable, rls = True, []
+            definition = {"version": 1, "pages": []} if unavailable else _published_definition(rp.definition)
+            if restricted:
+                definition.pop("importAudit", None)
+            display_role = "viewer" if restricted else role
         return {
             "id": rp.id, "name": rp.name, "version": rp.version, "published_at": iso(rp.published_at),
-            "published_by": by, "role": role, "role_label": ROLE_LABEL[role], "can_share": role in ("admin", "member"),
+            "published_by": by, "role": display_role, "role_label": ROLE_LABEL[display_role], "can_share": sharing,
+            "can_explore": not restricted, "data_role_required": unavailable,
             "rls_roles": rls,
             "workspace": {"id": ws.id, "name": ws.name},
             "dataset": dataset,
-            "definition": _published_definition(rp.definition),
+            "definition": definition,
         }
 
     @app.post("/api/reports/{rid}/query")
-    def report_query(rid: int, q: VisualQuery, user: dict = Depends(current_user)):
+    def report_query(rid: int, q: VisualQuery, request: Request, user: dict = Depends(current_user)):
         with engine.connect() as c:
             rp, role = load_report(c, rid, user)
-        return dataset_query(user, rp.dataset_id, role, q, rp.definition)
+            request.state.service_event.update(report_id=rp.id, version=rp.version)
+            if role == "external":
+                ds, _ = report_model(c, rp.dataset_id, rid)
+                rls_roles(c, user, ds, role, model_role_names(ds))
+                report_sharing.check_visual(rp.definition, q)
+        return dataset_query(user, rp.dataset_id, role, q, rp.definition, report_id=rid)
 
     @app.post("/api/reports/{rid}/paginated/run")
     async def published_paginated(rid: int, body: PaginatedRun, user: dict = Depends(current_user)):
         def resolve(c):
             rp, role = load_report(c, rid, user)
-            return rp.dataset_id, rp.definition, role
+            return rp.dataset_id, rp.definition, role, rp.id
         return await dataset_paginated(resolve, user, body)
 
     async def dataset_paginated(resolve, user, body):
@@ -2102,7 +2174,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
         def context():
             with publish_lock, engine.connect() as c:
-                dataset_id, definition, role = resolve(c)
+                dataset_id, definition, role, report_id = resolve(c)
                 library = Report.model_validate(_published_definition(definition)).paginated
                 template = library.latest().get(body.report) if library else None
                 if not template:
@@ -2114,18 +2186,18 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 if body.latest and not keyed:
                     raise ApiError(400, "paginated", "Son belge için bir anahtar parametre seçin.")
                 if not ds.snapshot:
-                    return ds, library, None, None, [], None, role
+                    return ds, library, None, None, [], None, role, report_id
                 cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
                 model = cached.model
                 roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
                 tables = document_tables(model, library, template, principal, roles) if keyed else []
                 target = document_path(ds.snapshot, tables) if any(t.sorgu for t in tables) else None
-                return ds, library, cached, roles, tables, target, role
+                return ds, library, cached, roles, tables, target, role, report_id
 
         def render(expected_path=None):
-            ds, library, cached, roles, _, target, role = context()
+            ds, library, cached, roles, _, target, role, report_id = context()
             if cached is None:
-                with query_context(ds.id, user, role) as (model, eng, active_roles, _):
+                with query_context(ds.id, user, role, report_id) as (model, eng, active_roles, _):
                     return run_paginated(library, body, SnapshotSource(model, eng, principal, active_roles))
             if expected_path and target != expected_path:
                 raise ApiError(409, "snapshot_changed", "Belge yenilenirken model değişti. Son belgeyi yeniden açın.")
@@ -2144,7 +2216,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             target = None
             latest_from_snapshot = False
             if body.latest:
-                ds, library, cached, roles, tables, target, _ = await asyncio.to_thread(context)
+                ds, library, cached, roles, tables, target, _, _ = await asyncio.to_thread(context)
                 latest_from_snapshot = True
                 if target:
                     template = library.latest()[body.report]
@@ -2250,7 +2322,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 document_transfers.pop(gid, None)
 
     @contextmanager
-    def query_context(dataset_id, user, role):
+    def query_context(dataset_id, user, role, report_id=None):
         with ExitStack() as lifetime:
             with publish_lock, engine.connect() as c:
                 ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
@@ -2272,6 +2344,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                         .join(b, b.c.model_id == db.datasets.c.id)
                         .join(v, (v.c.dataset_id == b.c.prepared_id) & (v.c.version == b.c.data_version))
                         .where(db.datasets.c.id == dataset_id)).one()
+                    bound = model_versions.resolved(c, bound, report_id)
                     ds = bound
                     revision = f"{ds.id}:{ds.version}:{bound.data_version}"
                 cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot, bound=bound, root=prepared.root)
@@ -2283,15 +2356,19 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 eng = lifetime.enter_context(cached.query())
             yield model, eng, roles, revision
 
-    def dataset_query(user: dict, dataset_id: int, role: str, q: VisualQuery, definition: str | None = None) -> dict:
+    def dataset_query(user: dict, dataset_id: int, role: str, q: VisualQuery, definition: str | None = None,
+                      *, include_revision=False, report_id=None) -> dict:
         try:
-            with query_context(dataset_id, user, role) as (model, eng, roles, data_revision):
+            with query_context(dataset_id, user, role, report_id) as (model, eng, roles, data_revision):
                 config = Report.model_validate(json.loads(definition)) if (q.analytics or q.scenario) and definition else None
                 analytics = config.analytics if config else None
                 scenarios = config.scenarios if config else None
-                return run_visual_query(model, eng, q, user=UserInfo(upn=user["email"]) if roles is not None else None,
+                result = run_visual_query(model, eng, q, user=UserInfo(upn=user["email"]) if roles is not None else None,
                                         roles=roles, revision=f"{data_revision}:{user['id']}:{role}",
                                         analytics=analytics, scenarios=scenarios, data_revision=data_revision)
+                if include_revision:
+                    result["revision"] = data_revision
+                return result
         except QueryError as e:
             raise ApiError(400, "query_error", "Görsel sorgusu çalıştırılamadı", str(e)) from e
 
@@ -2299,7 +2376,15 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     SHARE_ROLES = {"admin", "member"}
 
     def can_share(c, user_id: int, rp) -> bool:
-        return role_in(c, user_id, rp.workspace_id) in SHARE_ROLES
+        role = role_in(c, user_id, rp.workspace_id)
+        if role == "admin":
+            return True
+        if role not in CAN_PUBLISH:
+            return False
+        first_publisher = c.scalar(select(db.report_versions.c.published_by)
+                                   .where(db.report_versions.c.report_id == rp.id)
+                                   .order_by(db.report_versions.c.version).limit(1))
+        return (first_publisher or rp.published_by) == user_id
 
     @app.get("/api/reports/{rid}/access")
     def report_access_list(rid: int, user: dict = Depends(current_user)):
@@ -2307,7 +2392,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         with engine.connect() as c:
             rp, _ = load_report(c, rid, user)
             if not can_share(c, user["id"], rp):
-                raise FORBIDDEN("Erişimi yalnızca çalışma alanı Yöneticisi ve Üyeleri görebilir")
+                raise FORBIDDEN("Erişim listesini çalışma alanı yöneticisi veya yetkili rapor sahibi görebilir.")
+            org = report_sharing.org_of(c, rp.workspace_id)
             members = c.execute(
                 select(db.users.c.id, db.users.c.email, db.users.c.name, db.members.c.role)
                 .join(db.members, db.members.c.user_id == db.users.c.id)
@@ -2316,14 +2402,15 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             shared = c.execute(
                 select(db.users.c.id, db.users.c.email, db.users.c.name, db.shares.c.shared_by, db.shares.c.created_at)
                 .join(db.shares, db.shares.c.user_id == db.users.c.id)
-                .where(db.shares.c.report_id == rid)
+                .where(db.shares.c.report_id == rid, db.shares.c.organization_id == org)
             ).all()
-            pending = c.execute(select(db.pending_grants).where(db.pending_grants.c.report_id == rid)).all()
+            pending = c.execute(select(db.pending_grants).where(db.pending_grants.c.report_id == rid,
+                                db.pending_grants.c.organization_id == org)).all()
             return {
                 "members": [{"id": m.id, "email": m.email, "name": m.name, "role": m.role, "role_label": ROLE_LABEL[m.role]}
                             for m in members],
                 "shares": [{"id": s.id, "email": s.email, "name": s.name, "shared_by": user_name(c, s.shared_by),
-                            "shared_at": iso(s.created_at)} for s in shared],
+                            "shared_at": iso(s.created_at)} for s in shared if report_sharing.share_scope(c, s.id, org)],
                 "pending": [{"id": g.id, "email": g.email, "shared_by": user_name(c, g.granted_by) if g.granted_by else "",
                              "shared_at": iso(g.created_at)} for g in pending],
                 "mail_mode": mail_mode(),
@@ -2332,27 +2419,40 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     @app.post("/api/reports/{rid}/share")
     def share_report(rid: int, body: ShareIn, user: dict = Depends(current_user)):
         """Power BI "Paylaş": alıcıya rapor erişimi verir, istenirse bağlantılı e-posta gönderir."""
-        results, invites = [], []
+        results = []
+        addresses = list(dict.fromkeys(e.strip().lower() for e in body.emails if e.strip()))
         with engine.begin() as c:
+            if c.dialect.name == "sqlite":
+                c.exec_driver_sql("BEGIN IMMEDIATE")
+            else:
+                c.execute(select(db.reports.c.id).where(db.reports.c.id == rid).with_for_update())
             rp, _ = load_report(c, rid, user)
             if not can_share(c, user["id"], rp):
-                raise FORBIDDEN("Raporu yalnızca çalışma alanı Yöneticisi ve Üyeleri paylaşabilir")
+                raise FORBIDDEN("Raporu çalışma alanı yöneticisi veya yetkili rapor sahibi paylaşabilir.")
+            org = report_sharing.org_of(c, rp.workspace_id)
             ws = c.execute(select(db.workspaces.c.name).where(db.workspaces.c.id == rp.workspace_id)).scalar_one()
-            for raw in dict.fromkeys(e.strip().lower() for e in body.emails if e.strip()):
+            targets = c.execute(select(db.users.c.id, db.users.c.name, db.users.c.email)
+                                .where(db.users.c.email.in_(addresses), db.users.c.deleted_at.is_(None))
+                                .order_by(db.users.c.id).with_for_update()).all()
+            by_email = {target.email: target for target in targets}
+            for raw in addresses:
                 item = {"email": raw, "status": "", "mail": "skipped", "message": ""}
                 results.append(item)
                 if "@" not in raw or len(raw) > 254:
                     item.update(status="invalid", message="Geçerli bir e-posta adresi değil")
                     continue
-                target = c.execute(select(db.users.c.id, db.users.c.name).where(db.users.c.email == raw)).first()
+                target = by_email.get(raw)
                 if target is None:
                     # Hesabı yok: yetki bekletilir, davet e-postası gider; hesap açılınca rapor paylaşılmış olur
                     if not c.execute(select(db.pending_grants.c.id).where(and_(
                             db.pending_grants.c.email == raw, db.pending_grants.c.report_id == rid))).first():
-                        c.execute(db.pending_grants.insert().values(email=raw, report_id=rid, granted_by=user["id"]))
-                    invites.append(raw)
+                        c.execute(db.pending_grants.insert().values(email=raw, report_id=rid, granted_by=user["id"],
+                                  organization_id=org))
                     item.update(status="invited", message="floembi.app hesabı yok; davet gönderilir, hesabını "
                                                          "açınca raporu görür")
+                    continue
+                if not report_sharing.share_scope(c, target.id, org):
+                    item.update(status="unknown", message="Bu kurumda paylaşılabilecek kullanıcı bulunamadı.")
                     continue
                 if target.id == user["id"]:
                     item.update(status="self", message="Rapor zaten sizin")
@@ -2360,10 +2460,14 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 if role_in(c, target.id, rp.workspace_id):
                     item.update(status="member", message="Çalışma alanının üyesi; rapora zaten erişebiliyor")
                 elif c.execute(select(db.shares.c.user_id).where(
-                        and_(db.shares.c.report_id == rid, db.shares.c.user_id == target.id))).first():
+                        db.shares.c.report_id == rid, db.shares.c.user_id == target.id, db.shares.c.organization_id == org)).first():
                     item.update(status="already", message="Rapor bu kişiyle zaten paylaşılmış")
                 else:
-                    c.execute(db.shares.insert().values(report_id=rid, user_id=target.id, shared_by=user["id"]))
+                    # Çalışma alanı kurum değiştirmişse eski hibe yeni kurumda yeniden kullanılamaz.
+                    c.execute(db.shares.delete().where(db.shares.c.report_id == rid, db.shares.c.user_id == target.id,
+                                                       db.shares.c.organization_id != org))
+                    c.execute(db.shares.insert().values(report_id=rid, user_id=target.id, organization_id=org, shared_by=user["id"]))
+                    report_sharing.grant_event(c, org, rp, user["id"], target.id)
                     item.update(status="shared", message="Erişim verildi")
                 item["name"] = target.name
         # E-postalar transaction dışında: SMTP yavaşsa ya da hata verirse paylaşım geri alınmaz
@@ -2378,12 +2482,14 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return {"results": results, "mail_mode": mail_mode()}
 
     @app.delete("/api/reports/{rid}/share/{uid}")
-    def unshare_report(rid: int, uid: int, user: dict = Depends(current_user)):
+    def unshare_report(rid: int, uid: int, request: Request, user: dict = Depends(current_user)):
         with engine.begin() as c:
             rp, _ = load_report(c, rid, user)
             if not can_share(c, user["id"], rp):
-                raise FORBIDDEN("Erişimi yalnızca çalışma alanı Yöneticisi ve Üyeleri kaldırabilir")
-            c.execute(db.shares.delete().where(and_(db.shares.c.report_id == rid, db.shares.c.user_id == uid)))
+                raise FORBIDDEN("Paylaşımı çalışma alanı yöneticisi veya yetkili rapor sahibi kaldırabilir.")
+            org = report_sharing.org_of(c, rp.workspace_id)
+            c.execute(db.shares.delete().where(db.shares.c.report_id == rid, db.shares.c.user_id == uid, db.shares.c.organization_id == org))
+            request.state.service_event.update(subject_id=uid, version=rp.version)
         return {"ok": True}
 
     @app.delete("/api/reports/{rid}/pending/{gid}")
@@ -2392,9 +2498,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         with engine.begin() as c:
             rp, _ = load_report(c, rid, user)
             if not can_share(c, user["id"], rp):
-                raise FORBIDDEN("Erişimi yalnızca çalışma alanı Yöneticisi ve Üyeleri kaldırabilir")
+                raise FORBIDDEN("Paylaşımı çalışma alanı yöneticisi veya yetkili rapor sahibi kaldırabilir.")
             g = c.execute(select(db.pending_grants).where(
-                and_(db.pending_grants.c.id == gid, db.pending_grants.c.report_id == rid))).first()
+                db.pending_grants.c.id == gid, db.pending_grants.c.report_id == rid,
+                db.pending_grants.c.organization_id == report_sharing.org_of(c, rp.workspace_id))).first()
             if g is None:
                 raise NOT_FOUND("Bekleyen paylaşım")
             c.execute(db.pending_grants.delete().where(db.pending_grants.c.id == gid))
@@ -2752,9 +2859,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                                          role=g.role or "viewer"))
             elif g.report_id:
                 rp = c.execute(select(db.reports).where(db.reports.c.id == g.report_id)).first()
-                if rp and report_access(c, uid, rp) is None:
-                    c.execute(db.shares.insert().values(report_id=rp.id, user_id=uid,
+                if (rp and g.organization_id == report_sharing.org_of(c, rp.workspace_id)
+                        and report_sharing.share_scope(c, uid, g.organization_id) and report_access(c, uid, rp) is None):
+                    c.execute(db.shares.insert().values(report_id=rp.id, user_id=uid, organization_id=g.organization_id,
                                                         shared_by=g.granted_by or uid))
+                    report_sharing.grant_event(c, g.organization_id, rp, g.granted_by or uid, uid)
             elif g.app_id:
                 a = c.execute(select(db.apps).where(db.apps.c.id == g.app_id)).first()
                 if a and app_role(c, uid, a) is None:
@@ -2766,7 +2875,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     @app.post("/api/invitations/{token}/accept")
     def accept_invitation(token: str, body: AcceptIn):
         with engine.begin() as c:
-            inv = find_invitation(c, token)
+            inv = c.execute(db.invitations.delete().where(db.invitations.c.token_hash == token_hash(token),
+                            db.invitations.c.expires_at > db.now()).returning(db.invitations.c.email)).first()
+            if not inv:
+                raise INVITE_INVALID()
             if c.execute(select(db.users.c.id).where(db.users.c.email == inv.email)).first():
                 raise ApiError(409, "exists", "Bu e-posta adresiyle zaten bir hesap var; oturum açın")
             uid = c.execute(db.users.insert().values(
@@ -2814,9 +2926,14 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         hub.emit({"type": "report", "report_id": rid, "version": version, "dataset_id": dataset_id,
                   "dataset_version": dataset_version}, allowed)
 
+    report_drafts.install_routes(app, engine, publish_lock, current_user, role_in, report_model, dataset_query, notify_report)
+    explore.install_routes(app, engine, current_user, role_in, query_context, dataset_query, prepared)
+
     def bound_model_changed(dataset_id: int, version: int) -> None:
         engines.drop(dataset_id)
         notify_dataset(dataset_id, version)
+
+    model_drafts.install_routes(app, engine, publish_lock, current_user, role_in, prepared, bound_model_changed)
 
     def notify_dataset(dataset_id: int, version: int) -> None:
         """Yenilenen veri hem rapor hem de dondurulmuş App tasarımında yeniden sorgulanır."""
@@ -2832,6 +2949,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                             return True
                 return False
         hub.emit({"type": "dataset", "dataset_id": dataset_id, "version": version}, allowed)
+
+    forecast_jobs = forecast_api.install(app, prepared, current_user, cached_upload_result, notify_dataset)
 
     def notify_app(aid: int, version: int) -> None:
         def allowed(uid: int) -> bool:
@@ -2956,8 +3075,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                              .order_by(db.pending_grants.c.email)).all()]
         return out
 
-    def manage_workspace(c, wid: int, user: dict) -> None:
-        if c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid)).first() is None:
+    def manage_workspace(c, wid: int, user: dict, *, writing=False) -> None:
+        ws = select(db.workspaces.c.id).where(db.workspaces.c.id == wid)
+        if writing:
+            if c.dialect.name == "sqlite":
+                c.exec_driver_sql("BEGIN IMMEDIATE")
+            ws = ws.with_for_update()
+        if c.execute(ws).first() is None:
             raise NOT_FOUND("Çalışma alanı")
         if role_in(c, user["id"], wid) not in SHARE_ROLES:
             raise FORBIDDEN("Uygulamayı yalnızca çalışma alanı Yöneticisi ve Üyeleri yönetebilir")
@@ -2975,7 +3099,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         if not name:
             raise ApiError(400, "invalid", "Uygulama adı boş olamaz")
         with publish_lock, engine.begin() as c:
-            manage_workspace(c, wid, user)
+            manage_workspace(c, wid, user, writing=True)
             ids = [it.report_id for it in body.items]
             if len(set(ids)) != len(ids):
                 raise ApiError(400, "invalid", "Aynı rapor uygulamaya iki kez eklenemez")
@@ -3131,7 +3255,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def get_app_item(aid: int, iid: int, user: dict = Depends(current_user)):
         with engine.connect() as c:
             a, role, it, dsid = load_item(c, aid, iid, user)
-            ds, dataset = report_model(c, dsid)
+            ds, dataset = report_model(c, dsid, it.report_id)
             rls = rls_roles(c, user, ds, role, model_role_names(ds))
         return {
             "id": it.id, "title": it.title, "report_version": it.report_version, "rls_roles": rls,
@@ -3143,13 +3267,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def app_item_query(aid: int, iid: int, q: VisualQuery, user: dict = Depends(current_user)):
         with engine.connect() as c:
             _, role, item, dsid = load_item(c, aid, iid, user)
-        return dataset_query(user, dsid, role, q, item.definition)
+        return dataset_query(user, dsid, role, q, item.definition, report_id=item.report_id)
 
     @app.post("/api/apps/{aid}/items/{iid}/paginated/run")
     async def app_item_paginated(aid: int, iid: int, body: PaginatedRun, user: dict = Depends(current_user)):
         def resolve(c):
             _, role, item, dsid = load_item(c, aid, iid, user)
-            return dsid, item.definition, role
+            return dsid, item.definition, role, item.report_id
         return await dataset_paginated(resolve, user, body)
 
     # -------------------------------------------------------------- satır düzeyi güvenlik (RLS)
@@ -3161,7 +3285,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise FORBIDDEN("Güvenlik ayarlarını yalnızca çalışma alanı Yöneticisi ve Üyeleri yönetebilir")
         return ds
 
-    def security_view(c, ds) -> dict:
+    def security_view(c, ds, user) -> dict:
         tanim = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
         rows = c.execute(
             select(db.role_members.c.id, db.role_members.c.role, db.users.c.id.label("uid"), db.users.c.email,
@@ -3174,6 +3298,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return {
             "dataset": {"id": ds.id, "name": ds.name, "version": ds.version},
             "workspace": {"id": ws.id, "name": ws.name},
+            "bound": not bool(ds.snapshot),
+            "can_assign": bool(ds.snapshot) or model_versions.can_secure(c, ds.workspace_id, user["id"]),
             "roles": [{
                 "name": rol.ad,
                 "filters": [{"table": iz.tablo, "filtre": iz.filtre} for iz in rol.tablo_izinleri],
@@ -3183,16 +3309,21 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             "orphans": [{**member(r), "role": r.role} for r in rows if r.role.lower() not in known],
         }
 
+    def require_role_assignment(c, ds, user):
+        if not ds.snapshot and not model_versions.can_secure(c, ds.workspace_id, user["id"]):
+            raise FORBIDDEN("Bu modelde RLS üyeliklerini yönetme yetkiniz yok.")
+
     @app.get("/api/datasets/{dsid}/security")
     def get_security(dsid: int, user: dict = Depends(current_user)):
         with engine.connect() as c:
-            return security_view(c, security_dataset(c, dsid, user))
+            return security_view(c, security_dataset(c, dsid, user), user)
 
     @app.post("/api/datasets/{dsid}/security/members")
     def add_role_member(dsid: int, body: RoleMemberIn, user: dict = Depends(current_user)):
         email = body.email.strip().lower()
         with engine.begin() as c:
             ds = security_dataset(c, dsid, user)
+            require_role_assignment(c, ds, user)
             roles = {r.lower(): r for r in model_role_names(ds)}
             role = roles.get(body.role.strip().lower())
             if role is None:
@@ -3209,15 +3340,16 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 db.role_members.c.user_id == target.id))).first()
             if exists is None:
                 c.execute(db.role_members.insert().values(dataset_id=ds.id, role=role, user_id=target.id, added_by=user["id"]))
-            return security_view(c, ds)
+            return security_view(c, ds, user)
 
     @app.delete("/api/datasets/{dsid}/security/members/{mid}")
     def remove_role_member(dsid: int, mid: int, user: dict = Depends(current_user)):
         with engine.begin() as c:
             ds = security_dataset(c, dsid, user)
+            require_role_assignment(c, ds, user)
             c.execute(db.role_members.delete().where(and_(
                 db.role_members.c.id == mid, db.role_members.c.dataset_id == ds.id)))
-            return security_view(c, ds)
+            return security_view(c, ds, user)
 
     @app.get("/api/health")
     def health():
@@ -3227,13 +3359,18 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def scenario_target(c, user, rid, aid, iid):
         if rid is not None:
             report, role = load_report(c, rid, user)
+            if role == "external":
+                raise FORBIDDEN("Senaryo iş akışı için çalışma alanı üyeliği gerekli.")
             return {"report_id": report.id, "dataset_id": report.dataset_id, "definition": report.definition, "role": role}
         _, role, item, dataset_id = load_item(c, aid, iid, user)
         return {"report_id": item.report_id, "dataset_id": dataset_id, "definition": item.definition, "role": role}
     install_scenario_workflow(app, engine, current_user, scenario_target,
-        lambda user, target, q: dataset_query(user, target["dataset_id"], target["role"], q, target["definition"]), ApiError)
+        lambda user, target, q: dataset_query(user, target["dataset_id"], target["role"], q, target["definition"],
+                                              report_id=target["report_id"]), ApiError)
 
     # -------------------------------------------------------------- web arayüzü
+    report_sharing.install(app, engine, settings, current_user, load_report, report_model, rls_roles,
+                           model_role_names, _published_definition, dataset_query, dataset_paginated)
     web = settings.web_dist
     if web and (web / "index.html").exists():
         if (web / "assets").exists():
@@ -3244,8 +3381,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             if path.startswith("api/"):
                 raise NOT_FOUND("Uç nokta")
             f = (web / path).resolve()
-            if path and f.is_file() and web.resolve() in f.parents:
+            if path and f.is_file() and web.resolve() in f.parents and f != (web / "index.html").resolve():
                 return FileResponse(f)
-            return FileResponse(web / "index.html")      # tek sayfa uygulaması: /reports/5 vb.
+            return FileResponse(web / "index.html", headers={"Content-Security-Policy": "frame-ancestors 'none'"})
 
     return app

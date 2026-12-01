@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine,
-    ForeignKeyConstraint, event, inspect, text,
+    ForeignKeyConstraint, event, inspect, select, text,
 )
 from sqlalchemy.engine import Engine
 
@@ -33,9 +33,24 @@ users = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
 )
 
+DEFAULT_ORGANIZATION = "default"
+organizations = Table(
+    "organizations", metadata,
+    Column("id", String(64), primary_key=True),
+    Column("name", String(200), nullable=False),
+)
+
+
+@event.listens_for(organizations, "after_create")
+def _default_organization(table, connection, **kwargs):
+    connection.execute(table.insert().values(id=DEFAULT_ORGANIZATION, name="Varsayılan kurum"))
+
+
 workspaces = Table(
     "workspaces", metadata,
     Column("id", Integer, primary_key=True),
+    Column("organization_id", String(64), ForeignKey("organizations.id"), nullable=False,
+           server_default=DEFAULT_ORGANIZATION),
     Column("name", String(120), nullable=False, unique=True),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
 )
@@ -92,6 +107,110 @@ prepared_pins = Table(
     ForeignKeyConstraint(["dataset_id", "version"], ["prepared_versions.dataset_id", "prepared_versions.version"]),
 )
 
+service_identities = Table(
+    "service_identities", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("organization_id", String(64), ForeignKey("organizations.id"), nullable=False),
+    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("asset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), nullable=False),
+    Column("role_json", Text),  # NULL = hiçbir veri erişimi yok
+)
+
+service_keys = Table(
+    "service_keys", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("identity_id", String(32), ForeignKey("service_identities.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("digest", String(64), nullable=False),
+    Column("operations", String(100), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("window_start", BigInteger, nullable=False, default=0),
+    Column("requests", Integer, nullable=False, default=0),
+)
+
+service_audit = Table(
+    "service_audit", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("at", DateTime(timezone=True), nullable=False, default=now, index=True),
+    Column("action", String(32), nullable=False),
+    Column("outcome", String(32), nullable=False),
+    Column("organization_id", String(64)), Column("workspace_id", Integer),
+    Column("asset_id", String(32)), Column("report_id", Integer), Column("subject_id", Integer), Column("version", Integer),
+    Column("identity_id", String(32)), Column("key_id", String(32)), Column("actor_id", Integer),
+)
+
+forecast_grants = Table(
+    "forecast_grants", metadata,
+    Column("workspace_id", Integer, primary_key=True), Column("user_id", Integer, primary_key=True),
+    Column("train", Boolean, nullable=False), Column("results", Boolean, nullable=False),
+    Column("publish", Boolean, nullable=False),
+    ForeignKeyConstraint(["workspace_id", "user_id"], ["members.workspace_id", "members.user_id"], ondelete="CASCADE"),
+)
+
+forecast_experiments = Table(
+    "forecast_experiments", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("dataset_id", String(32), nullable=False, index=True), Column("version", Integer, nullable=False),
+    Column("owner", Integer, ForeignKey("users.id"), nullable=False),
+    Column("settings", Text, nullable=False), Column("quality", String(16), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    Column("finished_at", DateTime(timezone=True)), Column("status", String(16), nullable=False),
+    Column("job", String(32)), Column("error", Text, nullable=False, default=""),
+    Column("preview", Text), Column("result", Text),
+    Column("upload_id", String(32)), Column("output_id", String(32)), Column("chosen", String(16)),
+    ForeignKeyConstraint(["dataset_id", "version"], ["prepared_versions.dataset_id", "prepared_versions.version"]),
+)
+
+# Tarif kimliği sabittir. Her çalışmanın girdisi, adayları ve kararları kendi kaydına bağlıdır.
+forecast_recipes = Table(
+    "forecast_recipes", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("organization_id", String(64), ForeignKey("organizations.id"), nullable=False),
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("owner", Integer, ForeignKey("users.id"), nullable=False),
+    Column("settings", Text, nullable=False), Column("schema_json", Text, nullable=False),
+    Column("automatic", Boolean, nullable=False),
+    Column("output_id", String(32)), Column("approved_source", Integer, nullable=False, default=0),
+)
+
+forecast_run_links = Table(
+    "forecast_run_links", metadata,
+    Column("run_id", String(32), ForeignKey("forecast_experiments.id", ondelete="CASCADE"), primary_key=True),
+    Column("recipe_id", String(32), ForeignKey("forecast_recipes.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("trigger", String(16), nullable=False), Column("auto_version", Integer),
+    Column("scope_json", Text), UniqueConstraint("recipe_id", "auto_version"),
+)
+
+forecast_series_roles = Table(
+    "forecast_series_roles", metadata,
+    Column("organization_id", String(64), ForeignKey("organizations.id"), primary_key=True),
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("workspace_id", Integer, nullable=False), Column("user_id", Integer, primary_key=True),
+    Column("table_name", String(256), primary_key=True), Column("scope_json", Text, nullable=False),
+    ForeignKeyConstraint(["workspace_id", "user_id"], ["members.workspace_id", "members.user_id"], ondelete="CASCADE"),
+)
+
+forecast_events = Table(
+    "forecast_events", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("run_id", String(32), ForeignKey("forecast_experiments.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("action", String(32), nullable=False), Column("at", DateTime(timezone=True), nullable=False, default=now),
+    Column("actor_id", Integer), Column("model", String(16)), Column("output_version", Integer),
+)
+
+forecast_slots = Table(
+    "forecast_slots", metadata, Column("id", Integer, primary_key=True),
+    Column("job", String(32)), Column("expires", DateTime(timezone=True)),
+)
+
+
+@event.listens_for(forecast_slots, "after_create")
+def _init_forecast_slots(table, connection, **kwargs):
+    connection.execute(table.insert(), [{"id": 1}, {"id": 2}])
+
+
 quality_rule_sets = Table(
     "quality_rule_sets", metadata,
     Column("dataset_id", String(32), ForeignKey("prepared_datasets.id"), primary_key=True),
@@ -120,6 +239,49 @@ prepared_runs = Table(
     UniqueConstraint("dataset_id", "data_version"),
 )
 
+explore_grants = Table(
+    "explore_sql_grants", metadata,
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+explore_saved = Table(
+    "explore_sql_saved", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("name", String(120), nullable=False),
+    Column("statement", Text, nullable=False),
+)
+
+explore_runs = Table(
+    "explore_sql_runs", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("status", String(20), nullable=False),
+    Column("fingerprint", String(64), nullable=False),
+    Column("rows", Integer, nullable=False, default=0),
+    Column("message", Text, nullable=False, default=""),
+)
+
+explore_slots = Table(
+    "explore_sql_slots", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("run_id", String(32)),
+    Column("expires", DateTime(timezone=True)),
+)
+
+
+@event.listens_for(explore_slots, "after_create")
+def _init_explore_slots(table, connection, **kwargs):
+    connection.execute(table.insert(), [{"id": 1}, {"id": 2}])
+
+
 semantic_bindings = Table(
     "semantic_bindings", metadata,
     Column("model_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
@@ -144,6 +306,78 @@ reports = Table(
     UniqueConstraint("workspace_id", "name"),
 )
 
+# Taslak revizyonları ve yayımlanan model tanımları yalnız metadata taşır.
+model_drafts = Table(
+    "model_drafts", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("model_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), unique=True),
+    Column("prepared_id", String(32), ForeignKey("prepared_datasets.id"), nullable=False),
+    Column("data_version", Integer, nullable=False),
+    Column("policy", String(24), nullable=False),
+    Column("name", String(200), nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("base_version", Integer, nullable=False),
+    UniqueConstraint("workspace_id", "name"),
+)
+model_draft_versions = Table(
+    "model_draft_versions", metadata,
+    Column("draft_id", String(32), ForeignKey("model_drafts.id", ondelete="CASCADE"), primary_key=True),
+    Column("revision", Integer, primary_key=True),
+    Column("model_yaml", Text, nullable=False),
+    Column("author_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+model_versions = Table(
+    "model_versions", metadata,
+    Column("model_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("enforce_rls", Boolean, nullable=False, default=False),
+    Column("version", Integer, primary_key=True),
+    Column("model_yaml", Text, nullable=False),
+    Column("author_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
+report_model_pins = Table(
+    "report_model_pins", metadata,
+    Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True),
+    Column("model_id", Integer, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("prepared_id", String(32), nullable=False),
+    Column("data_version", Integer, nullable=False),
+    Column("policy", String(24), nullable=False),
+    ForeignKeyConstraint(["model_id", "version"], ["model_versions.model_id", "model_versions.version"]),
+)
+model_security_grants = Table(
+    "model_security_grants", metadata,
+    Column("workspace_id", Integer, primary_key=True),
+    Column("user_id", Integer, primary_key=True),
+    ForeignKeyConstraint(["workspace_id", "user_id"], ["members.workspace_id", "members.user_id"], ondelete="CASCADE"),
+)
+
+report_drafts = Table(
+    "report_drafts", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("dataset_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), nullable=False),
+    Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), unique=True),
+    Column("name", String(200), nullable=False),
+    Column("owner_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("base_version", Integer, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("definition", Text, nullable=False),
+    UniqueConstraint("workspace_id", "name"),
+)
+
+report_versions = Table(
+    "report_versions", metadata,
+    Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("definition", Text, nullable=False),
+    Column("origin", String(12), nullable=False),
+    Column("published_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=False),
+)
+
 publish_uploads = Table(
     "publish_uploads", metadata,
     Column("id", String(32), primary_key=True),
@@ -158,10 +392,31 @@ publish_uploads = Table(
 # Rapor paylaşımı (H6: e-postayla paylaş). Paylaşılan kullanıcı raporu İzleyici olarak görür.
 shares = Table(
     "shares", metadata,
+    Column("organization_id", String(64), nullable=False, server_default=DEFAULT_ORGANIZATION),
     Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True),
     Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
     Column("shared_by", Integer, ForeignKey("users.id"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
+embed_integrations = Table(
+    "embed_integrations", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("organization_id", String(64), ForeignKey("organizations.id"), nullable=False),
+    Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("name", String(120), nullable=False), Column("origins", Text, nullable=False),
+    Column("digest", String(64), nullable=False), Column("revoked_at", DateTime(timezone=True)),
+)
+
+embed_tickets = Table(
+    "embed_tickets", metadata,
+    Column("digest", String(64), primary_key=True),
+    Column("integration_id", String(32), ForeignKey("embed_integrations.id", ondelete="CASCADE"), nullable=False),
+    Column("report_id", Integer, nullable=False), Column("user_id", Integer, nullable=False),
+    Column("origin", String(300), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("session_digest", String(64), unique=True), Column("session_expires", DateTime(timezone=True)),
+    ForeignKeyConstraint(["report_id", "user_id"], ["shares.report_id", "shares.user_id"], ondelete="CASCADE"),
 )
 
 # App (Power BI "uygulama"): çalışma alanı başına bir tane. Yayımlanınca içerdiği raporların tanımı
@@ -340,6 +595,7 @@ invitations = Table(
 # Henüz hesabı olmayan adrese verilen yetkiler; hesap açılınca üyeliğe/paylaşıma dönüşür
 pending_grants = Table(
     "pending_grants", metadata,
+    Column("organization_id", String(64), nullable=False, server_default=DEFAULT_ORGANIZATION),
     Column("id", Integer, primary_key=True),
     Column("email", String(254), nullable=False, index=True),
     Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE")),
@@ -380,8 +636,48 @@ scenario_events = Table(
 )
 
 
+def _migrate_workspace_organization(engine: Engine) -> None:
+    if "organization_id" in {c["name"] for c in inspect(engine).get_columns("workspaces")}:
+        return
+    # SQLite dolu tabloda DEFAULT ve REFERENCES eklemeyi FK denetimi açıkken reddeder.
+    # Yalnız bu bağlantıda, yazma kilidi altında şemayı değiştir ve commit öncesi doğrula.
+    sqlite = engine.dialect.name == "sqlite"
+    with engine.connect() as conn:
+        try:
+            if sqlite:
+                conn.exec_driver_sql("PRAGMA foreign_keys = OFF")
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+            else:
+                conn.exec_driver_sql("LOCK TABLE workspaces IN ACCESS EXCLUSIVE MODE")
+            if "organization_id" not in {c["name"] for c in inspect(conn).get_columns("workspaces")}:
+                conn.exec_driver_sql("ALTER TABLE workspaces ADD COLUMN organization_id VARCHAR(64) "
+                                     "NOT NULL DEFAULT 'default' REFERENCES organizations(id)")
+            if sqlite and conn.exec_driver_sql("PRAGMA foreign_key_check(workspaces)").first():
+                raise ValueError("Çalışma alanlarının kurum geçişi doğrulanamadı.")
+            conn.commit()
+        finally:
+            conn.rollback()
+            if sqlite:
+                conn.exec_driver_sql("PRAGMA foreign_keys = ON")
+
+
 def _migrate(engine: Engine) -> None:
     """Eski metadata veritabanlarına yeni sütunları ekler (create_all var olan tabloyu değiştirmez)."""
+    _migrate_workspace_organization(engine)
+    with engine.begin() as c:
+        if c.dialect.name == "postgresql":
+            c.exec_driver_sql("LOCK TABLE shares, pending_grants, service_audit IN SHARE ROW EXCLUSIVE MODE")
+        for table in (shares, pending_grants):
+            if "organization_id" not in {col["name"] for col in inspect(c).get_columns(table.name)}:
+                c.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN organization_id VARCHAR(64) NOT NULL DEFAULT 'default'")
+                org = (select(workspaces.c.organization_id).select_from(workspaces)
+                       .join(reports, reports.c.workspace_id == workspaces.c.id)
+                       .where(reports.c.id == table.c.report_id).correlate(table))
+                c.execute(table.update().where(table.c.report_id.is_not(None)).values(organization_id=org.scalar_subquery()))
+        audit_columns = {col["name"] for col in inspect(c).get_columns("service_audit")}
+        for column in ("report_id", "subject_id"):
+            if column not in audit_columns:
+                c.exec_driver_sql(f"ALTER TABLE service_audit ADD COLUMN {column} INTEGER")
     if "trigger" not in {c["name"] for c in inspect(engine).get_columns("refresh_runs")}:
         with engine.begin() as c:
             c.execute(text("ALTER TABLE refresh_runs ADD COLUMN trigger VARCHAR(16) NOT NULL DEFAULT 'manual'"))

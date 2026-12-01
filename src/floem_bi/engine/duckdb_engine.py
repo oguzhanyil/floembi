@@ -83,7 +83,7 @@ class DuckDBEngine:
                 stream = engine._version_files.enter_context(_open_version_file(directory / f"{index}.parquet"))
                 fragment = fmt.make_fragment(stream)
                 name = table["table"]
-                view = f"CREATE VIEW veri.{ident(name)} AS "
+                view = f"CREATE VIEW veri.{ident(model.table(name).kaynak.tablo)} AS "
                 if not table["columns"]:
                     engine._con.execute(view + f"SELECT 1 AS __row FROM range({fragment.metadata.num_rows})")
                     continue
@@ -107,6 +107,12 @@ class DuckDBEngine:
         finally:
             if self._version_files is not None:
                 self._version_files.close()
+
+    def validate_checks(self, checks):
+        """Desktop model işlemlerinin veri kontrolleri aynı Arrow oturumunda çalışır."""
+        with self._lock:
+            for check in checks:
+                check(self._con)
 
     def clear_time_maps(self) -> None:
         """Veri yenilenince tarihler değişebilir; eşlemeler bir sonraki sorguda yeniden üretilir."""

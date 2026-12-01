@@ -236,6 +236,28 @@ Yeni verili örnek: **`data/SAPB1Demo-Floem-F05.floem` → Tasarım Atölyesi**.
 [Kullanım, dosya sözleşmesi ve testler](docs/f05-grup-kapsayici-ve-yerlesim.md).
 Yerleşim/geçmiş testleri: `node tests/design/run.mjs`. F07B kitaplığı ve F10A görünümü de hazırdır.
 
+## Web semantik model düzenleyicisi
+
+Çalışma alanında **Model oluştur** ile hazırlanmış veri sürümünden bir model taslağı başlatabilirsiniz. **Modeli düzenle** ile alanları, ilişkileri, FDX ölçülerini ve yetkili olduğunuz RLS kurallarını değiştirebilirsiniz. **Yayın** bölümünde bağlı rapor ve App etkisini inceleyip modeli yayımlayabilirsiniz. [Model düzenleme kılavuzu](docs/web-model-duzenleme.md)
+
+## Sürümlü geliştirici API’si
+
+Çalışma alanı yöneticisi **Geliştirici API’si** ekranından süreli bir servis anahtarı verebilir. Entegrasyonlar yetkili hazırlanmış veri sürümünü veya yayımlanmış FLoemML tahminini okuyabilir. [API v1 yolları, izinler ve curl/Python örnekleri](docs/gelistirici-api-v1.md)
+
+Bir raporu dış kullanıcıyla paylaşmak veya kendi portalınıza gömmek için rapordaki **Paylaşım ve gömme** bölümünü açın. Her iki görünümde de yayımlanmış sürüm ve kullanıcının veri rolü uygulanır. [Kurulum ve ana uygulama entegrasyonu](docs/rapor-paylasimi-ve-gomme.md)
+
+## FLoemML ile zaman serisi tahmini
+
+Çalışma alanında **FLoemML** ile hazırlanmış bir veri sürümünden mağaza ve ürün gibi kırılımlarla tahmin oluşturabilirsiniz. Yeni uyumlu veri sürümü yeniden eğitimi tetikleyebilir. Üç ileri dönem sınamasının sonuçlarını seri bazında inceleyip tahminleri onayladığınızda raporlar yeni yayımlanmış sürümü kullanabilir. [FLoemML kullanım kılavuzu](docs/floemml-zaman-serisi.md)
+
+## Web çalışma alanında Keşfet
+
+**Keşfet** bölümünde semantik modeldeki ölçüleri inceleyebilir ve sonucu bir rapor taslağına ekleyebilirsiniz. Hazırlanmış veri sürümlerinde salt okunur SQL çalıştırmak için küme bazında ayrı yetki gerekir. [Keşfet kullanım kılavuzu](docs/web-kesfet.md)
+
+## Web çalışma alanında rapor tasarımı
+
+Çalışma alanında **Rapor oluştur** ile bir anlam modelinden taslak başlatabilir, mevcut raporda **Düzenle** ile aynı tasarımcıyı açabilirsiniz. Taslak, yayın ve Desktop ile sürüm çakışmalarının çözümü [web rapor düzenleme kılavuzunda](docs/web-rapor-duzenleme.md) anlatılır.
+
 ## Power BI dosyası açma
 
 Desktop'ta **Aç / Ctrl+O** ile `.pbip`, `.pbib`, `.pbix` veya `definition.pbir`

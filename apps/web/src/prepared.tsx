@@ -8,7 +8,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : "Veri kümesi a
 type Detail = Awaited<ReturnType<WebClient["preparedDataset"]>>;
 
 export function PreparedPage({ id }: { id: string }) {
-  const { client, guard } = useSession();
+  const { client, guard, workspaces } = useSession();
   const [dataset, setDataset] = useState<Detail | null>(null);
   const [number, setNumber] = useState(0);
   const [error, setError] = useState("");
@@ -31,6 +31,7 @@ export function PreparedPage({ id }: { id: string }) {
       <p>Son deneme · {dataset.last_run ? `#${dataset.last_run.id} · ${statusLabel[dataset.last_run.status]}` : "Kayıt yok"}</p>
       {dataset.refreshed_at && <p>Son başarılı yenileme {date(dataset.refreshed_at)}</p>}
       <button onClick={() => setRevision(n => n + 1)}>Durumu yenile</button>
+      {workspaces.some(w => w.id === dataset.workspace_id && w.role === "admin") && <SqlPermission id={id} />}
       {dataset.version > 0 && <RefreshPrepared key={id} id={id} revision={revision} onDone={() => setRevision(n => n + 1)} />}
       {!!dataset.models?.length && <section><h2>Bağlı anlam modelleri ve raporlar</h2><ul>{dataset.models.map(m =>
         <li key={m.id}><strong>{m.name}</strong> · Model v{m.version} · Veri v{m.binding.data_version}
@@ -75,6 +76,22 @@ function RefreshPrepared({ id, revision, onDone }: { id: string; revision: numbe
     <button disabled={!!operation || !source} onClick={() => void refresh()}>{operation ? "Yenileniyor…" : "Şimdi yenile"}</button>
     {operation && <button onClick={() => void guard(client.stopPreparedRefresh(id, operation)).catch(e => setError(message(e)))}>Yenilemeyi durdur</button>}
   </section>}</>;
+}
+
+function SqlPermission({ id }: { id: string }) {
+  const { client, guard } = useSession();
+  const [email, setEmail] = useState("");
+  const [note, setNote] = useState("");
+  async function apply(enabled: boolean) {
+    try {
+      await guard(client.exploreSqlPermission(id, email.trim(), enabled));
+      setNote(enabled ? "SQL sorgulama yetkisi verildi." : "SQL sorgulama yetkisi kaldırıldı.");
+    } catch (e) { setNote(message(e)); }
+  }
+  return <details><summary>Hazırlanmış veriyi sorgulama yetkisi</summary><p>Bu izin, seçilen kümenin ham tablolarını ve sürümlerini SQL ile okumaya açar.</p>
+    <label>Uzmanın e-postası <input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+    <button disabled={!email.trim()} onClick={() => void apply(true)}>Yetki ver</button>
+    <button disabled={!email.trim()} onClick={() => void apply(false)}>Yetkiyi kaldır</button>{note && <p role="status">{note}</p>}</details>;
 }
 
 function VersionView({ id, number, current, onRemove }: { id: string; number: number; current: boolean; onRemove(): void }) {

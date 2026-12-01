@@ -17,6 +17,7 @@ class ModelTarget(BaseModel):
     action: Literal["create", "reuse", "update"] = "create"
     model_id: int | None = Field(None, gt=0)
     expected_version: int | None = Field(None, gt=0)
+    expected_report_version: int | None = Field(None, ge=0)
     policy: Literal["latest_compatible", "fixed"] = "latest_compatible"
     fixed_version: int | None = Field(None, gt=0)
 

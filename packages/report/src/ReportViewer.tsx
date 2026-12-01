@@ -29,7 +29,7 @@ const emptyPage: ReportPage = { id: "empty", name: "", width: 1280, height: 720,
  * görseller kullanılacak.
  */
 export function ReportViewer({
-  report, run, dataRev = "", initialPage, workflow,
+  report, run, dataRev = "", initialPage, workflow, embedded = false,
 }: {
   report: ReportDefinition;
   run: QueryFn;
@@ -37,6 +37,7 @@ export function ReportViewer({
   dataRev?: string;
   initialPage?: string;
   workflow?: ScenarioWorkflow;
+  embedded?: boolean;
 }) {
   const [pageId, setPageId] = useState(initialPage ?? report.pages[0]?.id);
   const [cross, setCross] = useState<CrossFilter | null>(null);
@@ -98,7 +99,7 @@ export function ReportViewer({
       setVisibility({});
       setStates(Object.fromEntries(report.pages.flatMap((item) => item.visuals.filter((v) => v.type === "slicer").map((v) => [v.id, {}]))));
     } else if (action.type === "url") {
-      window.open(action.url, "_blank", "noopener,noreferrer");
+      if (!embedded) window.open(action.url, "_blank", "noopener,noreferrer");
     } else if (action.type === "measure") {
       const sourceFilter: FilterRef[] = action.source?.table && action.source.column && action.source.value !== null
         ? [{ table: action.source.table, column: action.source.column, op: "in", values: [action.source.value] }] : [];

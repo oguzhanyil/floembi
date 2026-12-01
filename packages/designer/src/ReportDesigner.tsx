@@ -47,7 +47,7 @@ export interface DesignerHost {
   save(report: ReportDefinition): Promise<void>;
   onError(e: unknown): void;
   /** Kaydet/Yayımla öncesi bekleyen değişikliğin yazılması için */
-  registerFlush?(fn: () => Promise<void>): () => void;
+  registerFlush?(fn: () => Promise<void>, current: () => ReportDefinition, pending: () => boolean): () => void;
   /** Veri bölmesinde ölçünün düzenle düğmesi (Desktop'ta formül çubuğunu açar) */
   onEditMeasure?(name: string): void;
   componentLibrary?: ComponentLibraryStore;
@@ -138,7 +138,8 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
     return job;
   }, [save, onError]);
 
-  useEffect(() => registerFlush?.(send), [registerFlush, send]);
+  useEffect(() => registerFlush?.(send, () => reportRef.current,
+    () => JSON.stringify(reportRef.current) !== acknowledged.current), [registerFlush, send]);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
 
   const update = useCallback(

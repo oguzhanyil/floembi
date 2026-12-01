@@ -26,6 +26,8 @@ export function PublishDialog({ mode, onClose }: {
   const [workspaceName, setWorkspaceName] = useState("");
   const [gateways, setGateways] = useState<GatewayInfo[]>([]);
   const [gatewayId, setGatewayId] = useState<number | null>(null);
+  const [target, setTarget] = useState<{ wid: number; name: string; version: number; id?: number }>();
+  const [targetCheck, setTargetCheck] = useState(0);
   const [busy, setBusy] = useState<null | "login" | "publish" | "save" | "workspace">(null);
   const [error, setError] = useState<UiError | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
@@ -69,6 +71,18 @@ export function PublishDialog({ mode, onClose }: {
     return () => { active = false; };
   }, [client, picked, session?.logged_in, settings, kind]);
 
+  const reportName = doc?.name ?? "";
+  useEffect(() => {
+    if (picked === null || !session?.logged_in || settings || kind !== "report") return;
+    let active = true;
+    setTarget(undefined);
+    client.reportTargets(picked).then(items => {
+      const item = items.find(r => r.name === reportName);
+      if (active) setTarget({ wid: picked, name: reportName, version: item?.version ?? 0, id: item?.id });
+    }).catch(e => { if (active) setError(toUiError(e)); });
+    return () => { active = false; };
+  }, [client, picked, reportName, settings, kind, session, targetCheck]);
+  const targetReady = target && target.wid === picked && target.name === reportName;
   const needsSave = !doc?.path || doc.dirty;
 
   async function login(e: FormEvent) {
@@ -136,7 +150,8 @@ export function PublishDialog({ mode, onClose }: {
     setBusy("publish");
     setError(null);
     try {
-      setResult(await client.publish(picked, gatewayId));
+      if (!targetReady) return;
+      setResult(await client.publish(picked, gatewayId, target.version));
     } catch (err) {
       showPublishError(err);
     } finally {
@@ -277,6 +292,8 @@ export function PublishDialog({ mode, onClose }: {
                 onBusy={value => { if (value) setError(null); setBusy(value ? "publish" : null); }}
                 onError={showPublishError} onDone={setLinkedResult} />}
               {picked !== null && kind === "report" && <div className="form">
+                {targetReady && target.version > 0 && <p>Bu yayın <a href={`${session.server_url}/reports/${target.id}`} target="_blank" rel="noreferrer">raporun v{target.version} sürümünü</a> değiştirecek.</p>}
+                <button type="button" onClick={() => { setTarget(undefined); setTargetCheck(n => n + 1); }}>Hedef sürümü yeniden oku</button>
                 <h3>Floemway</h3>
                 <button type="button" className="link inline-link" onClick={() => { setError(null); setManageFromPublish(true); }}>Floemway ayarları</button>
                 {gateways.length === 0 ? <p className="hint">Kayıtlı Floemway yok. Rapor yayımlanır; kaynak bağlantıları Floemway kaydından sonra bekler.</p> :
@@ -300,7 +317,7 @@ export function PublishDialog({ mode, onClose }: {
             setManageFromPublish(false);
           }}>Yayına dön</button>}
           {!settings && kind === "report" && !result && session?.logged_in && workspaces && !needsSave && (
-            <button className="primary" onClick={publish} disabled={picked === null || !!busy}>
+            <button className="primary" onClick={publish} disabled={!targetReady || !!busy}>
               {busy === "publish" ? "Yayımlanıyor…" : "Yayımla"}
             </button>
           )}

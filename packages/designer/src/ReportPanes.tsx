@@ -12,6 +12,29 @@ import { RuntimePanel } from "./RuntimePanel";
 
 const readField = readPayload;
 
+function VisualFilters({ tables, visual, onChange }: { tables: ModelTable[]; visual: Visual; onChange(v: Visual): void }) {
+  const [field, setField] = useState("");
+  const [text, setText] = useState("");
+  const options = tables.filter(t => !t.gizli).flatMap(t => t.sutunlar.filter(c => !c.gizli)
+    .map(c => ({ key: JSON.stringify([t.ad, c.ad]), table: t.ad, column: c.ad, type: c.tip })));
+  const selected = options.find(o => o.key === field);
+  const numeric = selected && ["int32", "int64", "decimal", "double"].includes(selected.type);
+  const value = numeric ? Number(text) : selected?.type === "bool" ? text === "true" : text;
+  return <details className="pad"><summary>Görsel filtreleri ({visual.filters.length})</summary>
+    {visual.filters.map((f, i) => <div key={i}>{f.table}[{f.column}] {f.op} {f.values.join(", ")}
+      <button aria-label="Filtreyi kaldır" onClick={() => onChange({ ...visual, filters: visual.filters.filter((_, n) => n !== i) })}>×</button></div>)}
+    <label>Filtre alanı<select value={field} onChange={e => { setField(e.target.value); setText(""); }}>
+      <option value="">Alan seçin</option>{options.map(o => <option key={o.key} value={o.key}>{o.table}[{o.column}]</option>)}</select></label>
+    <label>Eşit olduğu değer{selected?.type === "bool" ? <select value={text} onChange={e => setText(e.target.value)}>
+      <option value="">Seçin</option><option value="true">Doğru</option><option value="false">Yanlış</option></select> :
+      <input value={text} type={numeric ? "number" : selected?.type === "date" ? "date" : "text"} onChange={e => setText(e.target.value)} />}</label>
+    <button disabled={!selected || !text.trim() || (numeric && !Number.isFinite(value))} onClick={() => {
+      if (selected) onChange({ ...visual, filters: [...visual.filters, { table: selected.table, column: selected.column, op: "eq", values: [value] }] });
+      setText("");
+    }}>Filtre ekle</button>
+  </details>;
+}
+
 const isValueWell = (k: WellKey) => k === "values" || k === "target";
 
 function Well({
@@ -793,6 +816,7 @@ export function VisualizationsPane({
       {visual ? (
         <>
           <div className="viz-selected">{VISUAL_DEFS[visual.type].label}</div>
+          {tab === "fields" && <VisualFilters key={visual.id} tables={tables} visual={visual} onChange={onChange} />}
           {tab === "fields" ? (
             VISUAL_DEFS[visual.type].wells.map((w) => (
               <Well key={`${w.key}-${w.slot ?? ""}`} def={w} visual={visual} onDrop={onDropToWell} onMove={onMoveWell} onChange={onChange} />

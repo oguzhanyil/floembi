@@ -1,0 +1,55 @@
+import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
+
+const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
+const browser = await chromium.launch({ executablePath: process.env.FLOEM_TEST_BROWSER });
+const page = await browser.newPage();
+page.setDefaultTimeout(12000);
+const button = name => page.getByRole("button", {name, exact:true});
+const label = name => page.getByLabel(name, {exact:true});
+const errors = [];
+page.on("pageerror", e => errors.push(e.message));
+try {
+  await page.goto(process.argv[2] + "/workspaces/1");
+  await label("E-posta").fill("yonetici@floembi.test");
+  await label("Şifre").fill("Floem.Yonetici1");
+  await button("Oturum aç").click();
+  await button("Model oluştur").click();
+  await label("Model adı").fill("Mağaza satışları");
+  await button("Model taslağı oluştur").click();
+  await button("İlişkiler").click();
+  await label("Kaynak sütun").selectOption("Satış[Kod]");
+  await label("Hedef sütun").selectOption("Bölge[Kod]");
+  await button("İlişkiyi kaydet").click();
+  await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
+  await button("FDX ölçüleri").click();
+  await label("Ölçü adı").fill("Ciro");
+  await label("FDX ifadesi").fill("SUM('Satış'[Tutar])");
+  const response = page.waitForResponse(r => r.url().endsWith("/preview") && r.status() === 200);
+  await button("Ölçüyü doğrula ve önizle").click();
+  assert.deepEqual((await (await response).json()).result.rows, [[30]]);
+  await button("Ölçüyü taslağa kaydet").click();
+  await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
+  await button("RLS rolleri").click();
+  await label("Rol adı").fill("Doğu");
+  await label("Bölge · Satır filtresi").fill('[Ad] = "Doğu"');
+  await label("Önizleme alanı").selectOption("Bölge[Ad]");
+  await label("Önizleme ölçüsü").selectOption("Ciro");
+  const restricted = page.waitForResponse(r => r.url().endsWith("/preview") && r.status() === 200);
+  await button("Rol ile önizle").click();
+  assert.deepEqual((await (await restricted).json()).result.rows, [["Doğu",10]]);
+  await button("Rolü taslağa kaydet").click();
+  await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
+  await button("Yayın").click();
+  await button("Etki analizini çalıştır").click();
+  await page.getByText(/RLS değişikliği · Doğu/).waitFor();
+  await button("Modeli yayımla").click();
+  await page.getByText("Model v1 yayımlandı.", {exact:true}).waitFor();
+  await page.getByRole("link",{name:"Çalışma alanına dön"}).click();
+  await button("Modeli düzenle").click();
+  await page.getByText(/Yayında v1/).waitFor();
+  assert.deepEqual(errors, []);
+} catch(e) {
+  console.error("Model kabul testi", await page.locator('[role="alert"]').allTextContents(), errors);
+  throw e;
+} finally { await browser.close(); }

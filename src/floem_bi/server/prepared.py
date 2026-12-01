@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import time
 from uuid import UUID, uuid4
 
 import pyarrow.parquet as pq
@@ -47,6 +48,8 @@ class PreparedCatalog:
         self.role_in = role_in
         self.lock = publish_lock
         self.keep_versions = keep_versions
+        self.forecast_version = None
+        self.dispatch_forecasts = None
 
     def listing(self, c, wid, role):
         if role not in CAN_PUBLISH:
@@ -87,6 +90,9 @@ class PreparedCatalog:
 
     @staticmethod
     def remove_unprotected(c, key, current, candidates):
+        # Sunucu kesildiyse süreli API okuma sabitlemeleri saklama temizliğini engellemez.
+        c.execute(pins.delete().where(pins.c.dataset_id == key, pins.c.reference.like("api-v1:%"),
+                  pins.c.reference < f"api-v1:{int(time.time()):016}:"))
         pinned = select(pins.c.reference).where(pins.c.dataset_id == versions.c.dataset_id,
                                                 pins.c.version == versions.c.version).exists()
         deletion = versions.delete().where(versions.c.dataset_id == key, versions.c.version < current,
@@ -133,7 +139,7 @@ class PreparedCatalog:
                   .values(result=json.dumps({"prepared_id": run.dataset_id, "failure": failure})))
 
     def publish(self, wid, user, stage, target, run, lock_upload, cached_result, notify_dataset, *, base_version=None,
-                python_audit=None, archive=None):
+                python_audit=None, archive=None, on_commit=None):
         key, upload_id = run.dataset_id, run.upload_id
         validated = stage / "validated"
         storage_key = uuid4().hex
@@ -212,6 +218,10 @@ class PreparedCatalog:
                               "run_id": run.id, "quality_status": status if results else "no_rules", "rule_version": run.rule_version}
                     c.execute(db.publish_uploads.update().where(db.publish_uploads.c.id == upload_id)
                               .values(result=json.dumps(result)))
+                    if on_commit:
+                        on_commit(c, number)
+                    if self.forecast_version:
+                        self.forecast_version(c, wid, key, number, tables, result["quality_status"])
                     if self.keep_versions > 0:
                         expired = self.remove_unprotected(c, key, number, versions.c.version <= number - self.keep_versions)
         except Exception as exc:
@@ -225,6 +235,8 @@ class PreparedCatalog:
                 self.fail_run(c, upload_id, error, summary, results)
             raise ApiError(error.status, error.code, error.message,
                            f"Çalışma #{run.id}. Ayrıntıları veri kümesinin çalışma geçmişinde görebilirsiniz.") from None
+        if self.dispatch_forecasts:
+            self.dispatch_forecasts()
         for old in expired:
             shutil.rmtree(self.root / old, ignore_errors=True)
         for model_id, revision in changed:

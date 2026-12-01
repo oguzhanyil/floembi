@@ -55,12 +55,14 @@ export function PagedViewer({
   initial,
   dataRev,
   showReportSelector = true,
+  allowExport = true,
 }: {
   library: PagedLibrary;
   runner: PagedRunner;
   initial?: string;
   dataRev?: number | string;
   showReportSelector?: boolean;
+  allowExport?: boolean;
 }) {
   const reports = latestReports(library);
   const [id, setId] = useState(initial ?? reports[0]?.id ?? "");
@@ -282,10 +284,10 @@ export function PagedViewer({
             >
               ›
             </button>
-            <button disabled={busy || checkingLatest} onClick={() => void print()}>
+            {allowExport && <button disabled={busy || checkingLatest} onClick={() => void print()}>
               Yazdır
-            </button>
-            {["pdf", "xlsx", "docx", "csv", "html"].map((ext, i) => (
+            </button>}
+            {allowExport && ["pdf", "xlsx", "docx", "csv", "html"].map((ext, i) => (
               <button
                 key={ext}
                 disabled={busy || checkingLatest || (!result.sheet.length && (ext === "csv" || ext === "xlsx"))}

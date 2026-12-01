@@ -45,7 +45,8 @@ _TYPES = re.compile(r"(?:BOOLEAN|TINYINT|SMALLINT|INT|INTEGER|BIGINT|HUGEINT|UTI
                     r"FLOAT|REAL|DOUBLE|DECIMAL\(\d+,\s*\d+\)|TEXT|VARCHAR|DATE|TIMESTAMP(?:_S|_MS|_NS)?)")
 
 
-def select_sql(text):
+def select_sql(text, *, relations=None):
+    """Hazırlamada yalnız input; keşifte doğrulanmış sürümün mantıksal adları."""
     dialect = DuckDB()
     try:
         statements = _SelectParser(dialect=dialect, max_nodes=1000).parse(dialect.tokenize(text), text)
@@ -55,21 +56,34 @@ def select_sql(text):
         if not query.expressions:
             raise PreparationSqlError("SELECT bölümünde en az bir sütun veya ifade olmalıdır.")
         tables = list(query.find_all(exp.Table))
-        if (len(tables) != 1 or not isinstance(tables[0].this, exp.Identifier)
-                or tables[0].name.casefold() != "input" or set(tables[0].args) - {"this", "alias"}):
-            raise PreparationSqlError("FROM bölümünde yalnızca input tablosu kullanılabilir.")
-        qualifier = tables[0].alias_or_name.casefold()
+        allowed = {"input": "input"} if relations is None else relations
+        if not tables or relations is None and len(tables) != 1 or len(tables) > 12:
+            raise PreparationSqlError("FROM bölümünde geçerli bir kaynak tablosu seçin.")
+        qualifiers = set()
+        for table in tables:
+            if (not isinstance(table.this, exp.Identifier) or table.name.casefold() not in allowed
+                    or set(table.args) - {"this", "alias"}):
+                message = "FROM bölümünde yalnızca input tablosu kullanılabilir." if relations is None else "Yalnız seçilen sürümün tabloları sorgulanabilir."
+                raise PreparationSqlError(message)
+            qualifiers.add(table.alias_or_name.casefold())
+        allowed_nodes = _NODES if relations is None else _NODES | {"join"}
         for node in query.walk():
-            if node.key not in _NODES or isinstance(node, exp.Select) and node is not query:
+            if node.key not in allowed_nodes or isinstance(node, exp.Select) and node is not query:
                 raise PreparationSqlError("Sorgu desteklenmeyen bir işlem içeriyor.")
             if isinstance(node, exp.Identifier) and (not node.name.strip() or "\x00" in node.name):
                 raise PreparationSqlError("Sütun adı boş veya geçersiz.")
             if isinstance(node, exp.TableAlias) and node.args.get("columns"):
                 raise PreparationSqlError("Sütun adlarını SELECT bölümünde AS ile verin.")
-            if isinstance(node, exp.Column) and (node.db or node.catalog or node.table.casefold() not in {"", qualifier}):
-                raise PreparationSqlError("Sütunlar input tablosundan seçilmelidir.")
+            if isinstance(node, exp.Column) and (node.db or node.catalog or node.table and node.table.casefold() not in qualifiers):
+                raise PreparationSqlError("Sütunlar seçilen tablolardan gelmelidir.")
             if isinstance(node, exp.DataType) and not _TYPES.fullmatch(node.sql(dialect="duckdb")):
                 raise PreparationSqlError("Bu veri tipi Floem modelinde desteklenmiyor.")
+        if relations is not None:
+            for table in tables:
+                name = table.name
+                if not table.alias:
+                    table.set("alias", exp.TableAlias(this=exp.to_identifier(name, quoted=True)))
+                table.set("this", exp.to_identifier(allowed[name.casefold()], quoted=True))
         return query.sql(dialect="duckdb", identify=True, comments=False)
     except PreparationSqlError:
         raise
@@ -80,6 +94,12 @@ def select_sql(text):
         raise PreparationSqlError(f"SQL sözdizimi geçersiz{where}.") from None
     except (SqlglotError, RecursionError, ValueError):
         raise PreparationSqlError("SQL sözdizimi geçersiz. SELECT ifadesini kontrol edin.") from None
+
+
+def isolated_config():
+    return {"enable_external_access": "false", "autoinstall_known_extensions": "false",
+            "autoload_known_extensions": "false", "threads": "1", "memory_limit": MEMORY_LIMIT,
+            "max_temp_directory_size": "0B", "python_enable_replacements": "false"}
 
 
 def materialize(cur, input_sql, text, *, cancelled=None, preview_rows=None):
@@ -95,10 +115,7 @@ def materialize(cur, input_sql, text, *, cancelled=None, preview_rows=None):
         if time.monotonic() >= deadline:
             raise PreparationSqlError("SQL dönüşümünün süre sınırı aşıldı.")
 
-    config = {"enable_external_access": "false", "autoinstall_known_extensions": "false",
-              "autoload_known_extensions": "false", "threads": "1", "memory_limit": MEMORY_LIMIT,
-              "max_temp_directory_size": "0B", "python_enable_replacements": "false"}
-    with duckdb.connect(config=config) as box, TemporaryDirectory() as tmp:
+    with duckdb.connect(config=isolated_config()) as box, TemporaryDirectory() as tmp:
         def interrupt():
             while not stopped.wait(.05):
                 try:

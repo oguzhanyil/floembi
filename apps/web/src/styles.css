@@ -1,3 +1,23 @@
+.report-editor { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+.draft-canvas { flex: 1; min-height: 0; overflow: hidden; }
+.explore { display: grid; align-content: start; gap: 14px; }
+.explore label { display: grid; gap: 4px; }
+.explore-form, .explore-actions { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.explore-form { padding: 16px; border: 1px solid var(--border); background: var(--surface); }
+.explore-form select[multiple] { min-width: 180px; }
+.forecasts section, .forecasts details, .forecasts table, .forecasts .explore-form { margin-block: 1rem; }
+.forecasts table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.forecasts th, .forecasts td { padding: .4rem .8rem; border-bottom: 1px solid var(--border); text-align: start; }
+.forecasts .explore-actions { margin-block: .75rem; }
+.forecasts summary { cursor: pointer; }
+.explore-code { flex: 1 1 100%; }
+.explore-code textarea { font: 14px/1.5 Consolas, monospace; }
+.explore-grid { height: 360px; min-width: 0; background: var(--surface); }
+.explore section { min-width: 0; }
+.draft-create { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; padding: 12px 0; }
+.draft-create label { display: grid; gap: 4px; }
+.draft-alert { background: var(--surface-2); padding: 8px 16px; max-height: 32vh; overflow: auto; }
+.draft-alert pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 :root {
   --bg: #f3f2f1;
   --surface: #ffffff;
@@ -104,7 +124,14 @@ textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong)
 .modal-body { padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .modal-body > label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .modal-body > label.inline { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-.modal-body > label.inline input { width: auto; }
+.modal-body > label.inline input, #share-recipients .inline input { width: auto; }
+#share-recipients, .embed-integrations, .embed-integrations > div { display: grid; gap: 8px; }
+#share-recipients label, .embed-integrations label { display: grid; gap: 4px; }
+#share-recipients label.inline { display: flex; align-items: center; gap: 8px; }
+.embed-integrations { border-top: 1px solid var(--border); padding-top: 12px; }
+.embed-integrations > div { padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.embed-integrations code { overflow-wrap: anywhere; }
+.embed-integrations button { justify-self: start; }
 .modal-body h3 { font-size: 13px; margin: 8px 0 0; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .modal-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
 .items.compact td { padding: 8px 10px; vertical-align: top; }
@@ -198,6 +225,12 @@ textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong)
 .gateway-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .gateway-fields select { font: inherit; color: var(--text); border: 1px solid var(--border-strong); border-radius: 4px; padding: 7px 8px; background: var(--surface); width: 100%; }
 .gateway-fields button { justify-self: start; }
+.model-workbench { min-width: 0; border: 1px solid var(--border); background: var(--surface); padding: 16px; margin: 16px 0; }
+.model-editor pre { white-space: pre-wrap; max-height: 24rem; overflow: auto; }
+.model-editor textarea { min-width: min(24rem, 100%); font-family: monospace; }
+.model-role { display: grid; gap: 10px; justify-items: start; margin: 12px 0; }
+.model-role > label { display: grid; gap: 4px; }
+.model-editor nav button[aria-pressed=true] { font-weight: bold; border-bottom: 2px solid currentColor; }
 .dataset-refresh .items td { vertical-align: top; }
 .dataset-refresh .items pre { white-space: pre-wrap; max-width: 440px; font-size: 11px; }
 @keyframes live-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }

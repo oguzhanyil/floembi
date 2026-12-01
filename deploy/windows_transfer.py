@@ -43,8 +43,14 @@ def export_settings(path: Path, password: str) -> None:
     with closing(sqlite3.connect((source / "floem.db").as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
+        has_org = any(c["name"] == "organization_id" for c in conn.execute("PRAGMA table_info(workspaces)"))
+        if has_org:
+            tables["organizations"] = [dict(row) for row in conn.execute(
+                "SELECT id, name FROM organizations WHERE id IN (SELECT organization_id FROM workspaces)")]
         for table in ACCOUNT_TABLES:
             fields = ", ".join(account_fields(table))
+            if table is metadata.workspaces and not has_org:
+                fields = fields.replace("organization_id", "'default' AS organization_id")
             where = ""
             if table is metadata.users and any(col["name"] == "deleted_at" for col in conn.execute("PRAGMA table_info(users)")):
                 where = " WHERE deleted_at IS NULL"
@@ -93,9 +99,14 @@ def import_settings(path: Path, password: str) -> dict[str, int]:
         counts = {}
         with closing(sqlite3.connect(database)) as conn, conn:
             conn.execute("PRAGMA foreign_keys=ON")
+            for org in payload["tables"].get("organizations", []):
+                conn.execute("INSERT INTO organizations(id,name) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
+                             (org["id"], org["name"]))
             for table in ACCOUNT_TABLES:
                 fields = account_fields(table)
                 rows = payload["tables"][table.name]
+                if table is metadata.workspaces:
+                    rows = [{"organization_id": metadata.DEFAULT_ORGANIZATION, **row} for row in rows]
                 placeholders = ",".join("?" for _ in fields)
                 conn.executemany(f"INSERT INTO {table.name} ({','.join(fields)}) VALUES ({placeholders})",
                                  ([row[field] for field in fields] for row in rows))

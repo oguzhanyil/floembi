@@ -1042,8 +1042,11 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
     if (sourceId === null) return this.doc.request<{ id: number }>("POST", "/publish/gateway-sources", source);
     return this.doc.request<{ id: number }>("PUT", `/publish/workspaces/${workspaceId}/gateway-sources/${sourceId}`, source);
   }
-  publish(workspaceId: number, gatewayId?: number | null) {
-    return this.doc.request<PublishResult>("POST", "/publish", { workspace_id: workspaceId, gateway_id: gatewayId ?? null });
+  reportTargets(wid: number) {
+    return this.doc.request<{ id: number; name: string; version: number }[]>("GET", `/publish/workspaces/${wid}/report-targets`);
+  }
+  publish(workspaceId: number, gatewayId?: number | null, expected?: number) {
+    return this.doc.request<PublishResult>("POST", "/publish", { workspace_id: workspaceId, gateway_id: gatewayId ?? null, expected_report_version: expected });
   }
   preparedTargets(workspaceId: number) {
     return this.doc.request<PreparedDataset[]>("GET", `/publish/workspaces/${workspaceId}/prepared`);
@@ -1136,11 +1139,14 @@ export interface SemanticBinding {
 }
 export type LinkedModel = PublishedItem & { binding: SemanticBinding };
 export interface SemanticTarget {
+  expected_report_version?: number;
   prepared_id: string; model_name: string; report_name: string;
   action: "create" | "reuse" | "update"; model_id: number | null; expected_version: number | null;
   policy: SemanticBinding["policy"]; fixed_version: number | null;
 }
 export interface SemanticMatch {
+  model_diff?: string;
+  report_version?: number;
   data_version: number; issue: string; tables: { table: string; source: string; columns: string[] }[];
 }
 
@@ -1168,11 +1174,32 @@ export interface PreparedVersion {
   }[];
 }
 
+export interface ReportDraft {
+  id: string; name: string; report_id: number | null; workspace_id: number; owner_id: number;
+  revision: number; base_version: number; published_version: number; published: ReportDefinition | null;
+  dataset: PublishedReport["dataset"]; tables: ModelTable[]; definition: ReportDefinition; issues: string[];
+}
+
+export type WebModelOp = ModelOp | { op: "remove_column"; table: string; column: string };
+export interface ModelDraft {
+  id: string; workspace_id: number; model_id: number | null; name: string; model: ModelDefinition;
+  data_version: number; base_version: number; published_version: number; revision: number; policy: string;
+  can_secure: boolean; diff: string; published_diff: string;
+}
+export interface ModelImpact {
+  reports: { id: number; name: string }[]; app_items: { id: number; name: string }[]; issues: string[];
+  changed_roles: string[]; assigned_users: string[]; potential_viewers: number; pinned_reports: number[];
+  review: string; data_version: number; issue: string; revision: number;
+}
 export interface WorkspaceContent {
+  model_drafts?: Pick<ModelDraft, "id" | "model_id" | "name">[];
+  can_secure_models?: boolean;
+  can_forecast?: boolean;
+  report_drafts?: Pick<ReportDraft, "id" | "report_id" | "name">[];
   workspace: WorkspaceInfo;
   prepared_datasets?: PreparedDataset[];
   datasets: (PublishedItem & { size_bytes: number; gateway_ready: boolean; gateway_source_count: number; binding?: SemanticBinding })[];
-  reports: (PublishedItem & { dataset_id: number })[];
+  reports: (PublishedItem & { dataset_id: number; pinned_model_version?: number })[];
   app: AppSummary | null;
 }
 
@@ -1184,7 +1211,13 @@ export interface SharedReport {
   shared_by: string;
 }
 
+export interface EmbedIntegration {
+  id: string; name: string; path: string; origins: string[]; revoked_at: string | null;
+}
+
 export interface PublishedReport {
+  can_explore?: boolean;
+  data_role_required?: boolean;
   id: number;
   name: string;
   version: number;
@@ -1281,6 +1314,8 @@ export interface RoleMember {
 
 /** Anlam modeli → Güvenlik: modeldeki RLS rolleri ve atanan kullanıcılar */
 export interface DatasetSecurity {
+  bound?: boolean;
+  can_assign?: boolean;
   dataset: { id: number; name: string; version: number };
   workspace: { id: number; name: string };
   roles: { name: string; filters: { table: string; filtre: string }[]; members: RoleMember[] }[];
@@ -1465,7 +1500,166 @@ function pagedRunner(http: HttpClient, path: string) {
   };
 }
 
+export interface ExploreFields {
+  revision: string; tables: { name: string; columns: { name: string; type: ColumnType }[]; measures: string[] }[];
+}
+export interface ExploreSqlVersion {
+  version: number; versions: number[]; tables: { name: string; columns: string[] }[];
+}
+export interface ExploreSqlResult {
+  version: number; request_id: string; columns: string[]; rows: VisualResult["rows"]; truncated: boolean;
+}
+export type ExploreSaved = { id: string; name: string; version: number; sql: string };
+export type ExploreRun = { id: string; version: number; status: string; rows: number; message: string; started_at: string };
+
+export type ForecastRights = {train:boolean; results:boolean; publish:boolean};
+export interface ForecastSettings {
+  dataset_id:string; version:number; table:string; date:string; target:string; filter_column:string; filter_value:string;
+  series_by?:string[]; automatic?:boolean;
+  frequency:"daily"|"weekly"|"monthly"; aggregation:"sum"|"mean"; missing:"reject"|"forward"; horizon:number;
+}
+export interface ForecastPreview {
+  start:string; end:string; periods:number; missing_count:number; reason:string;
+  samples:{date:string; actual:number|null; used:number|null}[];
+  runtime:{model:string; python:string; pyarrow:string};
+}
+export interface ForecastScore {
+  label:string; mae:number; wape:number|null; count:number; parameters:Record<string,number>; future:number[];
+  folds:{train_end:string;start:string;end:string;mae:number;wape:number|null;count:number}[];
+}
+export type ForecastMetrics = {models:Record<string,ForecastScore>; winner:string; baseline:string;
+  future_dates:string[]; runtime:ForecastPreview["runtime"]};
+export type SeriesSummary = {keys:Record<string,string|null>; periods:number; missing_count:number;
+  missing_ranges?:{start:string;end:string}[]; reason:string};
+export interface ForecastExperiment {
+  id:string; status:string; settings:Omit<ForecastSettings,"dataset_id"|"version">; source:string; version:number;
+  quality:string; error:string; preview:ForecastPreview|null; choices:string[]; chosen:string|null; output:string|null;
+  can_train:boolean; can_manage:boolean; current_source:number; automatic:boolean; output_version:number|null; output_name:string|null;
+  history:{id:string;version:number;status:string;trigger:string}[];
+  series_preview:SeriesSummary[]; series_results:(SeriesSummary & Partial<ForecastMetrics>)[];
+  result:ForecastMetrics|null;
+}
+
+export type ServiceOperation = "metadata" | "schema" | "rows" | "forecast_results";
+export interface ServiceDataRole {
+  name: string; table: string; mode: "all" | "equals"; column?: string; value?: string; type?: string;
+}
+export interface ServiceIdentity {
+  id: string; name: string; asset_id: string; role: ServiceDataRole | null;
+}
+export interface ServiceKeyInfo {
+  id: string; identity_id: string; operations: ServiceOperation[]; created_at: string; expires_at: string; revoked_at: string | null;
+}
+export interface ServiceCatalog {
+  organization_id: string; workspace_id: number; identities: ServiceIdentity[]; keys: ServiceKeyInfo[];
+  assets: {id: string; name: string; version: number; forecast_version: number | null}[];
+}
+
 export class WebClient {
+  serviceCatalog(wid: number) {
+    return this.http.request<ServiceCatalog>("GET", `/api/workspaces/${wid}/developer`);
+  }
+  createServiceIdentity(wid: number, name: string, asset_id: string, role: ServiceDataRole | null) {
+    return this.http.request<{id:string}>("POST", `/api/workspaces/${wid}/developer/identities`, {name, asset_id, role});
+  }
+  issueServiceKey(wid: number, identity_id: string, operations: ServiceOperation[], expires_in_days: number) {
+    return this.http.request<{id:string; token:string}>("POST", `/api/workspaces/${wid}/developer/keys`, {identity_id, operations, expires_in_days});
+  }
+  revokeServiceKey(wid: number, key: string) {
+    return this.http.request<{ok:boolean}>("DELETE", `/api/workspaces/${wid}/developer/keys/${key}`);
+  }
+  forecasts(wid:number) {
+    return this.http.request<{permissions:ForecastRights; manage:boolean; sources:{id:string;name:string}[];
+      experiments:{id:string;name:string;version:number;target:string;status:string;created_at:string}[]}>("GET", `/api/workspaces/${wid}/forecasts`);
+  }
+  forecastRights(wid:number, email:string, rights:ForecastRights) {
+    return this.http.request("PUT",`/api/workspaces/${wid}/forecasts/permissions`,{email,...rights});
+  }
+  forecastSeriesAccess(wid:number, email:string, dataset_id:string, table:string, mode:"all"|"equals"|"none", column:string, values:string[]) {
+    return this.http.request("PUT", `/api/workspaces/${wid}/forecasts/series-access`, {email,dataset_id,table,mode,column,values});
+  }
+  forecastPolicy(wid:number,id:string,automatic:boolean) {
+    return this.http.request("PUT",`/api/workspaces/${wid}/forecasts/${id}/policy`,{automatic});
+  }
+  rerunForecast(wid:number,id:string,version:number) {
+    return this.http.request<{id:string}>("POST",`/api/workspaces/${wid}/forecasts/${id}/runs`,{version});
+  }
+  createForecast(wid:number, settings:ForecastSettings) {
+    return this.http.request<{id:string}>("POST",`/api/workspaces/${wid}/forecasts`,settings);
+  }
+  forecast(wid:number,id:string) {
+    return this.http.request<ForecastExperiment>("GET",`/api/workspaces/${wid}/forecasts/${id}`);
+  }
+  forecastAction(wid:number,id:string,action:"train"|"cancel") {
+    return this.http.request("POST",`/api/workspaces/${wid}/forecasts/${id}/${action}`);
+  }
+  publishForecast(wid:number,id:string,model:string,name:string) {
+    return this.http.request<{prepared_id:string;version:number}>("POST",`/api/workspaces/${wid}/forecasts/${id}/publish`,{model,name});
+  }
+  createModelDraft(wid: number, prepared_id: string, version: number, name: string, policy: string) {
+    return this.http.request<{id:string}>("POST", `/api/workspaces/${wid}/model-drafts`, {prepared_id, version, name, policy});
+  }
+  editModelDraft(mid: number) { return this.http.request<{id:string}>("POST", `/api/datasets/${mid}/model-draft`); }
+  modelDraft(id: string, since?: number) {
+    return this.http.request<ModelDraft>("GET", `/api/model-drafts/${id}` + (since ? "?since=" + since : ""));
+  }
+  saveModelOps(id: string, revision: number, ops: WebModelOp[]) {
+    return this.http.request<{revision:number}>("PUT", `/api/model-drafts/${id}`, {revision,ops});
+  }
+  modelPreview(id: string, revision: number, ops: WebModelOp[], measure?: string, group?: string, role?: string, upn?: string) {
+    return this.http.request<{result:VisualResult;data_version:number}>("POST", `/api/model-drafts/${id}/preview`,
+      {revision, ops, measure, group, role, upn});
+  }
+  modelImpact(id: string, revision: number) {
+    return this.http.request<ModelImpact>("POST", `/api/model-drafts/${id}/impact`, {revision});
+  }
+  publishModelDraft(id: string, revision: number, review: string) {
+    return this.http.request<{model_id:number; version:number}>("POST", `/api/model-drafts/${id}/publish`, {revision, review});
+  }
+  reloadModelDraft(id: string, revision: number, published_version: number) {
+    return this.http.request<{revision:number}>("POST", `/api/model-drafts/${id}/reload`, {revision, published_version});
+  }
+  reportModelPolicy(id: number, fixed: boolean, expected_version: number, expected_pin?: number) {
+    return this.http.request("PUT", `/api/reports/${id}/model-policy`, {fixed, expected_version, expected_pin});
+  }
+  grantModelSecurity(wid: number, email: string, enabled: boolean) {
+    return this.http.request("PUT", `/api/workspaces/${wid}/model-security-editors`, { email, enabled });
+  }
+  exploreCatalog(wid: number) {
+    return this.http.request<{ models: { id: number; name: string }[]; sql_sources: { id: string; name: string }[];
+      drafts: { id: string; name: string; dataset_id: number }[] }>("GET", `/api/workspaces/${wid}/explore`);
+  }
+  exploreFields(model: number, report?: number) {
+    return this.http.request<ExploreFields>("GET", `/api/explore/models/${model}` + (report ? "?report_id=" + report : ""));
+  }
+  exploreModel(model: number, query: VisualQuery, action: "query" | "preview" | "export" = "query", report?: number) {
+    return this.http.request<VisualResult & { revision: string }>("POST", `/api/explore/models/${model}/${action}` + (report ? "?report_id=" + report : ""), query);
+  }
+  appendExploreVisual(draft: string, revision: number, model_id: number, page_id: string, kind: "table" | "column", title: string, query: VisualQuery) {
+    return this.http.request<{ revision: number; visual_id: string }>("POST", `/api/report-drafts/${draft}/explore-visual`,
+      { revision, model_id, page_id, kind, title, group: query.group ?? [], values: query.values ?? [], filters: query.filters ?? [] });
+  }
+  exploreSqlPermission(key: string, email: string, enabled: boolean) {
+    return this.http.request<{ enabled: boolean }>("PUT", `/api/explore/prepared/${key}/permission`, { email, enabled });
+  }
+  exploreSqlVersion(key: string, version?: number) {
+    return this.http.request<ExploreSqlVersion>("GET", `/api/explore/prepared/${key}`, undefined, version ? { version: String(version) } : undefined);
+  }
+  exploreSql(key: string, version: number, sql: string, request_id: string, action: "query" | "preview" | "export") {
+    return this.http.request<ExploreSqlResult>("POST", `/api/explore/prepared/${key}/${action}`, { version, sql, request_id });
+  }
+  stopExploreSql(key: string, job: string) {
+    return this.http.request("DELETE", `/api/explore/prepared/${key}/jobs/${job}`);
+  }
+  exploreSqlHistory(key: string) {
+    return this.http.request<ExploreRun[]>("GET", `/api/explore/prepared/${key}/history`);
+  }
+  savedExploreSql(key: string) {
+    return this.http.request<ExploreSaved[]>("GET", `/api/explore/prepared/${key}/saved`);
+  }
+  saveExploreSql(key: string, version: number, name: string, sql: string) {
+    return this.http.request<{ id: string }>("POST", `/api/explore/prepared/${key}/saved`, { version, name, sql });
+  }
   appPagedRunner(app: number, item: number) { return pagedRunner(this.http, `/api/apps/${app}/items/${item}/paginated/run`); }
   pagedRunner(id: number) { return pagedRunner(this.http, `/api/reports/${id}/paginated/run`); }
   private http: HttpClient;
@@ -1578,6 +1772,30 @@ export class WebClient {
   report(id: number) {
     return this.http.request<PublishedReport>("GET", `/api/reports/${id}`);
   }
+  createReportDraft(wid: number, dataset_id: number, name: string) {
+    return this.http.request<{ id: string }>("POST", `/api/workspaces/${wid}/report-drafts`, { dataset_id, name });
+  }
+  editReport(id: number) {
+    return this.http.request<{ id: string }>("POST", `/api/reports/${id}/edit`);
+  }
+  reportDraft(id: string) {
+    return this.http.request<ReportDraft>("GET", `/api/report-drafts/${id}`);
+  }
+  saveDraft(id: string, revision: number, definition: ReportDefinition) {
+    return this.http.request<{ revision: number; issues: string[] }>("PUT", `/api/report-drafts/${id}`, { revision, definition });
+  }
+  reconcileDraft(id: string, revision: number, published_version: number, definition: ReportDefinition) {
+    return this.http.request<{ revision: number }>("POST", `/api/report-drafts/${id}/reconcile`, { revision, published_version, definition });
+  }
+  resetDraft(id: string, revision: number, published_version: number) {
+    return this.http.request<{ revision: number }>("POST", `/api/report-drafts/${id}/reset`, { revision, published_version });
+  }
+  publishDraft(id: string, revision: number) {
+    return this.http.request<{ report_id: number; version: number }>("POST", `/api/report-drafts/${id}/publish`, { revision });
+  }
+  draftQuery(id: string, q: VisualQuery) {
+    return this.http.request<VisualResult>("POST", `/api/report-drafts/${id}/query`, q);
+  }
   reportQuery(id: number, q: VisualQuery) {
     return this.http.request<VisualResult>("POST", `/api/reports/${id}/query`, q);
   }
@@ -1631,6 +1849,18 @@ export class WebClient {
   }
   removeRoleMember(id: number, memberId: number) {
     return this.http.request<DatasetSecurity>("DELETE", `/api/datasets/${id}/security/members/${memberId}`);
+  }
+  integrations(id: number) {
+    return this.http.request<EmbedIntegration[]>("GET", `/api/reports/${id}/integrations`);
+  }
+  createIntegration(id: number, name: string, origins: string[]) {
+    return this.http.request<EmbedIntegration & {secret: string}>("POST", `/api/reports/${id}/integrations`, {name, origins});
+  }
+  configureIntegration(id: number, integration: string, origins: string[]) {
+    return this.http.request("PUT", `/api/reports/${id}/integrations/${integration}`, {origins});
+  }
+  revokeIntegration(id: number, integration: string) {
+    return this.http.request("DELETE", `/api/reports/${id}/integrations/${integration}`);
   }
   reportAccess(id: number) {
     return this.http.request<ReportAccess>("GET", `/api/reports/${id}/access`);

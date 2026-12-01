@@ -169,12 +169,16 @@ def test_desktop_version_quality_bindings_and_floemway(client, server, tmp_path,
         return server.get(base + f"/versions/{version}/tables/0/preview", headers=admin).json()["rows"]
     assert data(1) == [["C002", 20]]
     assert server.get(base + "/versions/1", headers=admin).json()["tables"][0]["steps"] == STEPS
+    query = {"values": [{"table": "OCRD", "column": "Puan"}]}
+    card = {"id": "puan", "type": "card", **query}
     def bind(name, **opts):
         return submit(server, admin, {"target": {"prepared_id": key, "model_name": name, "report_name": name, **opts},
             "semantic_model": {"model": {"ad": name}, "tablolar": [{"ad": "OCRD", "kaynak": {"tablo": "OCRD"},
-                "sutunlar": [{"ad": "Puan", "tip": "int64"}]}]}, "report": {"version": 1, "pages": []}})
+                "sutunlar": [{"ad": "Puan", "tip": "int64"}]}], "roller": [{"ad": "Puan okuyucusu"}]},
+            "report": {"pages": [{"id": "p", "name": "Puan", "visuals": [card]}]}})
     latest, fixed = bind("Güncel"), bind("Sabit", policy="fixed", fixed_version=1)
-    query = {"values": [{"table": "OCRD", "column": "Puan"}]}
+    server.post(f"/api/datasets/{latest['dataset_id']}/security/members", headers=admin,
+                json={"role": "Puan okuyucusu", "email": IZL[0]}).raise_for_status()
     server.post(f"/api/reports/{latest['report_id']}/share", headers=admin, json={"emails": [IZL[0]], "notify": False}).raise_for_status()
     assert rows(server, viewer, latest, query) == [[20]]
     for path_ in ("/versions/1", "/versions/1/tables/0/preview", "/refresh-sources"):

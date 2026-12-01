@@ -1,6 +1,6 @@
 import { FloemApiError, type DatasetSecurity } from "@floem/client";
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useSession } from "./session";
+import { Link, navigate, useSession } from "./session";
 
 interface Err {
   message: string;
@@ -10,7 +10,7 @@ interface Err {
 const toErr = (e: unknown): Err =>
   e instanceof FloemApiError ? { message: e.message, detail: e.detail } : { message: String(e) };
 
-/** Power BI: anlam modeli → Güvenlik. Roller ve filtreleri Desktop'ta tanımlanır; burada kişiler atanır. */
+/** Yayımlanmış modeldeki RLS rollerinin kullanıcı atamaları. */
 export function SecurityPage({ id }: { id: number }) {
   const { client, guard } = useSession();
   const [data, setData] = useState<DatasetSecurity | null>(null);
@@ -67,16 +67,17 @@ export function SecurityPage({ id }: { id: number }) {
       </p>
       <h1>Satır düzeyi güvenlik</h1>
       <p className="muted">
-        Rolleri ve filtrelerini Floem BI Desktop'ta <strong>Rolleri yönet</strong> ile tanımlarsınız; burada her role
-        kişi atarsınız. Filtreler yalnızca <strong>İzleyicilere</strong> ve raporu paylaşımla görenlere uygulanır.
-        Modelde rol varsa, hiçbir role atanmamış izleyici rapor verisini göremez.
+        Bu ekranda yayımlanmış rollerin filtrelerini ve üye atamalarını görebilirsiniz.
+        Modelde rol tanımlıysa izleyicilerin veriyi görebilmesi için en az bir rol ataması gerekir.
       </p>
+      {data.bound && data.can_assign && <button onClick={() => void guard(client.editModelDraft(id))
+        .then(d => navigate("/model-drafts/" + d.id)).catch(e => setError(toErr(e)))}>Model taslağında rolleri düzenle</button>}
       {error && <ErrorLine error={error} />}
       {data.roles.length === 0 ? (
         <div className="empty">
           <p>Bu anlam modelinde rol tanımlı değil; rapordaki tüm veri, erişimi olan herkese açık.</p>
           <p className="muted">
-            Desktop'ta <strong>Modelleme → Rolleri yönet</strong> ile rol ekleyip yeniden yayımlayın.
+            {data.bound ? "Web model taslağında RLS rolleri bölümünü açın." : "Desktop’ta Modelleme → Rolleri yönet ile rol ekleyebilirsiniz."}
           </p>
         </div>
       ) : (
@@ -104,13 +105,13 @@ export function SecurityPage({ id }: { id: number }) {
                   ))
                 )}
               </div>
-              <form className="sec-add" onSubmit={add}>
+              {data.can_assign !== false && <form className="sec-add" onSubmit={add}>
                 <input
                   type="email" placeholder="ad@sirket.com" value={email} aria-label="Eklenecek kişinin e-postası"
                   onChange={(e) => setEmail(e.target.value)}
                 />
                 <button className="primary" disabled={busy || !email.trim()}>Ekle</button>
-              </form>
+              </form>}
               {role.members.length === 0 ? (
                 <p className="muted small">Bu role henüz kimse atanmadı.</p>
               ) : (
@@ -121,7 +122,7 @@ export function SecurityPage({ id }: { id: number }) {
                         <td>{m.name}</td>
                         <td className="muted">{m.email}</td>
                         <td className="right">
-                          <button className="link" onClick={() => void remove(m.id)}>Kaldır</button>
+                          {data.can_assign !== false && <button className="link" onClick={() => void remove(m.id)}>Kaldır</button>}
                         </td>
                       </tr>
                     ))}
@@ -136,7 +137,7 @@ export function SecurityPage({ id }: { id: number }) {
         <section>
           <h2>Modelde artık olmayan roller</h2>
           <p className="muted small">
-            Bu atamalar son yayımlamada modelden kaldırılan rollere ait ve etkisiz. Temizleyebilirsiniz.
+            Bu roller güncel modelde bulunmuyor. Eski model sürümüne sabitlenmiş raporlar bu atamaları kullanabilir.
           </p>
           <table className="items">
             <tbody>
@@ -146,7 +147,7 @@ export function SecurityPage({ id }: { id: number }) {
                   <td>{o.name}</td>
                   <td className="muted">{o.email}</td>
                   <td className="right">
-                    <button className="link" onClick={() => void remove(o.id)}>Kaldır</button>
+                    {data.can_assign !== false && <button className="link" onClick={() => void remove(o.id)}>Kaldır</button>}
                   </td>
                 </tr>
               ))}

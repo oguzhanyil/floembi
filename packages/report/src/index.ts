@@ -13,6 +13,7 @@ export type { ContextMenuItem } from "./ContextMenu";
 export * from "./useVisualData";
 export * from "./visuals";
 export * from "./AgDataGrid";
+export { downloadTableBlob, tableExportBlob } from "./tableExport";
 export * from "./GridIcon";
 export * from "./charts";
 export * from "./charts2";
