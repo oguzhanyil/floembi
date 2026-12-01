@@ -133,7 +133,7 @@ class PublishClient:
             raise DocumentError("Yayımlamak için floembi.app'te oturum açın", code="publish_unauthorized")
 
     # ------------------------------------------------------------------ yükleme
-    def _upload_parts(self, endpoint: str, path: Path, size: int) -> dict:
+    def _upload_parts(self, endpoint: str, path: Path, size: int, prepared_target: dict | None = None) -> dict:
         try:
             session = self._call("POST", endpoint + "/uploads", {"size": size})
         except DocumentError as e:
@@ -170,6 +170,8 @@ class PublishClient:
                         raise DocumentError("Sunucu yüklenen parçayı doğrulamadı", code="upload_offset")
                 if source.read(1):
                     raise DocumentError("Dosya yükleme sırasında değişti", code="file_changed")
+            if prepared_target is not None:
+                return retry("POST", "/prepared", body=prepared_target)
         except (DocumentError, OSError):
             try:
                 self._call("DELETE", url)
@@ -177,6 +179,22 @@ class PublishClient:
                 pass  # Sunucu süresi dolan aktarımları temizler.
             raise
         return retry("POST", "/complete")
+
+    def prepared_targets(self, workspace_id: int) -> list[dict]:
+        self._require()
+        content = self._call("GET", f"/api/workspaces/{workspace_id}/content")
+        if "prepared_datasets" not in content:
+            raise DocumentError("Veri kümesi yayımlamak için yayın sunucusunu güncelleyin.", code="server_update_required")
+        return content["prepared_datasets"]
+
+    def publish_prepared(self, workspace_id: int, archive: Path, target: dict) -> dict:
+        self._require()
+        size = archive.stat().st_size
+        if size > MAX_UPLOAD:
+            raise DocumentError("Veri paketi 2 GB sınırını aşıyor.", code="publish_too_large")
+        result = self._upload_parts(f"/api/workspaces/{workspace_id}/publish", archive, size, target)
+        result["url"] = f"{self.server_url}/prepared-datasets/{result['prepared_id']}"
+        return result
 
     def publish(self, workspace_id: int, file_path: str, gateway_id: int | None = None,
                 sources: list[dict] | None = None) -> dict:
@@ -203,7 +221,7 @@ class PublishClient:
             except (ValueError, TypeError) as e:
                 raise DocumentError("Floemway açık anahtarı geçersiz", code="gateway_invalid_key") from e
             for source in sources:
-                if source.get("file_mapping_required"):
+                if source.get("file_mapping_required") or source.get("rest_mapping_required"):
                     continue
                 if source["auth"] != "sql" or not source["password"] or not source["database"] or not source["username"]:
                     missing.append(source["source_key"])
@@ -259,6 +277,8 @@ class PublishClient:
                 "Bazı bağlantıların SQL şifresi Desktop'ta kayıtlı değil veya Windows kimlik doğrulaması kullanılıyor.")
         if any(s.get("file_mapping_required") for s in sources):
             warning = (warning + " " if warning else "") + "Web'de anlam modeli yenileme ayarlarından Floemway dosya yolunu eşleyin."
+        if any(s.get("rest_mapping_required") for s in sources):
+            warning = (warning + " " if warning else "") + "Web'de anlam modeli yenileme ayarlarından REST kaynağını eşleyin."
         res["gateway_sync"] = {
             "status": "not_needed" if total == 0 else "ready" if synced == total else "partial" if synced else "pending",
             "gateway_name": selected["name"] if selected else None,

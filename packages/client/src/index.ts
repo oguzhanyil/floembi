@@ -33,7 +33,7 @@ export class FloemApiError extends Error {
   }
 }
 
-export type AuthKind = "sql" | "windows" | "none" | "bearer";
+export type AuthKind = "sql" | "windows" | "none" | "bearer" | "api_key";
 
 export type ConnectionKind = string;
 
@@ -107,6 +107,7 @@ export interface ResultColumn {
 }
 
 export interface QueryResult {
+  warnings?: string[];
   columns: ResultColumn[];
   rows: unknown[][];
   truncated: boolean;
@@ -1023,6 +1024,12 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   publish(workspaceId: number, gatewayId?: number | null) {
     return this.doc.request<PublishResult>("POST", "/publish", { workspace_id: workspaceId, gateway_id: gatewayId ?? null });
   }
+  preparedTargets(workspaceId: number) {
+    return this.doc.request<PreparedDataset[]>("GET", `/publish/workspaces/${workspaceId}/prepared`);
+  }
+  publishPrepared(workspaceId: number, target: { dataset_id: string | null; name: string; description: string }) {
+    return this.doc.request<PreparedPublishResult>("POST", `/publish/workspaces/${workspaceId}/prepared`, target);
+  }
 }
 
 // ------------------------------------------------------------------ yardımcılar
@@ -1061,8 +1068,41 @@ export interface PublishedItem {
   published_by: string;
 }
 
+export interface PreparedDataset {
+  id: string;
+  workspace_id: number;
+  name: string;
+  description: string;
+  owner: string;
+  owner_id: number;
+  version: number;
+  refreshed_at: string;
+}
+
+export interface PreparedPublishResult {
+  prepared_id: string;
+  name: string;
+  version: number;
+  url: string;
+}
+
+export interface PreparedVersion {
+  version: number;
+  published_at: string;
+  pins: string[];
+  tables: {
+    name: string;
+    rows: number;
+    columns: { name: string; type: string }[];
+    source: { connection_id: string; kind: string; selection: "query" | "table"; table: string | null; schema_name: string | null } | null;
+    steps: { tur: string; [key: string]: unknown }[];
+    step_labels: string[];
+  }[];
+}
+
 export interface WorkspaceContent {
   workspace: WorkspaceInfo;
+  prepared_datasets?: PreparedDataset[];
   datasets: (PublishedItem & { size_bytes: number; gateway_ready: boolean; gateway_source_count: number })[];
   reports: (PublishedItem & { dataset_id: number })[];
   app: AppSummary | null;
@@ -1320,9 +1360,11 @@ export interface GatewaySourceStatus {
 }
 export interface DatasetSourceBinding {
   id: string; server: string; database: string; username: string; binding_id: number | null;
-  kind?: string; gateway_binding?: "file_path" | "sql_password" | null; file_binding?: DatasetFileBinding | null;
+  kind?: string; gateway_binding?: "file_path" | "sql_password" | "rest_api" | null; file_binding?: DatasetFileBinding | null;
+  auth?: AuthKind; rest_binding?: DatasetRestBinding | null;
 }
 export interface DatasetFileBinding { gateway_id: number; path: string }
+export interface DatasetRestBinding { gateway_id: number; base_url: string }
 export interface DatasetBindings { dataset_id: number; sources: DatasetSourceBinding[] }
 export interface DatasetDetails {
   id: number; workspace_id: number; name: string; version: number; published_at: string;
@@ -1384,6 +1426,24 @@ export class WebClient {
   content(workspaceId: number) {
     return this.http.request<WorkspaceContent>("GET", `/api/workspaces/${workspaceId}/content`);
   }
+  preparedDataset(id: string) {
+    return this.http.request<PreparedDataset & { versions: { version: number; published_at: string }[] }>(
+      "GET", `/api/prepared-datasets/${id}`);
+  }
+  preparedVersion(id: string, version: number) {
+    return this.http.request<PreparedVersion>("GET", `/api/prepared-datasets/${id}/versions/${version}`);
+  }
+  previewPrepared(id: string, version: number, table: number) {
+    return this.http.request<{ columns: string[]; rows: unknown[][] }>(
+      "GET", `/api/prepared-datasets/${id}/versions/${version}/tables/${table}/preview`);
+  }
+  pinPrepared(id: string, version: number, pinned: boolean) {
+    return this.http.request<{ pins: string[] }>(pinned ? "PUT" : "DELETE",
+      `/api/prepared-datasets/${id}/versions/${version}/pins/manual`);
+  }
+  deletePreparedVersion(id: string, version: number) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/prepared-datasets/${id}/versions/${version}`);
+  }
   gateways(workspaceId: number) {
     return this.http.request<GatewayInfo[]>("GET", `/api/workspaces/${workspaceId}/gateways`);
   }
@@ -1405,7 +1465,7 @@ export class WebClient {
   datasetBindings(id: number) {
     return this.http.request<DatasetBindings>("GET", `/api/datasets/${id}/source-bindings`);
   }
-  saveDatasetBindings(id: number, sources: Record<string, number | DatasetFileBinding>) {
+  saveDatasetBindings(id: number, sources: Record<string, number | DatasetFileBinding | (DatasetRestBinding & { secret?: string })>) {
     return this.http.request<DatasetBindings>("PUT", `/api/datasets/${id}/source-bindings`, { sources });
   }
   refreshDataset(id: number) {

@@ -46,7 +46,9 @@ from fastapi import Depends, FastAPI, File, Header, Request, UploadFile, WebSock
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from sqlalchemy import and_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine import URL
@@ -68,6 +70,9 @@ from ..model import ModelError, SemanticModel
 from ..model.schema import ModelTanimi
 from ..report import QueryError, Report, VisualQuery, run_visual_query
 from . import db
+from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
+from .prepared import PreparedCatalog, prepared_retention
+from ..prepared import PreparedTarget
 from .mail import (
     SECURITY, Mail, MailError, MailSettings, SecretBox, SmtpSettings, access_mail, app_mail, invite_mail,
     load_mail_settings,
@@ -82,22 +87,6 @@ from .auth import CAN_PUBLISH, ROLE_LABEL, ROLES, hash_password, issue_token, re
 
 KEEP_VERSIONS = 2
 WAITING_GATEWAY = "Floemway bekleniyor"
-
-
-def iso(dt) -> str:
-    """SQLite saat dilimini saklamaz; değerler UTC olarak yazılır, UTC olarak döndürülür."""
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.isoformat()
-
-
-class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, detail: str = ""):
-        self.status, self.code, self.message, self.detail = status, code, message, detail
-
-
-FORBIDDEN = lambda what="Bu işlem için yetkiniz yok": ApiError(403, "forbidden", what)  # noqa: E731
-NOT_FOUND = lambda what: ApiError(404, "not_found", f"{what} bulunamadı")  # noqa: E731
 
 
 @dataclass
@@ -115,6 +104,7 @@ class ServerSettings:
     metadata_url: URL | None = None
     deployment: bool = False
     schedule_interval: float = 15.0
+    prepared_keep_versions: int = field(default_factory=prepared_retention)
 
 
 # Geliştirme için iki sahte kullanıcı (gerçek kullanıcı yönetimi/SSO sonraki aşamada)
@@ -306,12 +296,20 @@ class GatewaySyncIn(BaseModel):
 
 
 class FileBindingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     gateway_id: int
     path: str = Field(min_length=1, max_length=32767)
 
 
+class RestBindingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    gateway_id: int
+    base_url: str = Field(min_length=1, max_length=2048)
+    secret: SecretStr | None = None
+
+
 class SourceBindingsIn(BaseModel):
-    sources: dict[str, int | FileBindingIn]
+    sources: dict[str, int | FileBindingIn | RestBindingIn]
 
 
 @dataclass
@@ -498,6 +496,16 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     async def _api_error(_: Request, e: ApiError):
         return JSONResponse(status_code=e.status, content={"error": {"code": e.code, "message": e.message, "detail": e.detail}})
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        if request.url.path.rstrip("/").endswith("/prepared"):
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_target",
+                                "message": "Veri kümesinin adını, açıklamasını ve yayın hedefini kontrol edin.", "detail": ""}})
+        if request.url.path.rstrip("/").endswith("/source-bindings"):
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_binding",
+                                "message": "Floemway eşleme alanlarını kontrol edin", "detail": ""}})
+        return await request_validation_exception_handler(request, error)
+
     # -------------------------------------------------------------- e-posta altyapısı
     box = SecretBox(settings.secret)
     outbox = settings.data_dir / "outbox"
@@ -608,6 +616,9 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             and_(db.members.c.workspace_id == workspace_id, db.members.c.user_id == user_id))).first()
         return r[0] if r else None
 
+    prepared = PreparedCatalog(engine, settings.data_dir, role_in, publish_lock, settings.prepared_keep_versions)
+    prepared.register(app, current_user)
+
     # -------------------------------------------------------------- H7 Gateway
     def source_database(model: ModelTanimi, source_id: str) -> str:
         source = next(s for s in model.veri_kaynaklari if s.id == source_id)
@@ -633,12 +644,52 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         except ConnectorError:
             return None
 
+    def rest_bindings(c, ds, model):
+        table = db.dataset_rest_bindings
+        rows = c.execute(select(table, db.gateways.c.name.label("gateway_name")).join(
+            db.gateways, table.c.gateway_id == db.gateways.c.id).where(
+            table.c.dataset_id == ds.id, db.gateways.c.workspace_id == ds.workspace_id))
+        sources = {s.id: s for s in model.veri_kaynaklari if s.tur == "rest"}
+        return {r.source_key: r for r in rows if r.source_key in sources
+                and r.source_hash == rest_source_hash(sources[r.source_key])}
+
+    def rest_source_hash(source):
+        config = json.dumps(source.model_dump(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(config.encode()).hexdigest()
+
+    def seal_rest(c, ds, source, binding, previous):
+        from nacl.public import PublicKey, SealedBox
+        from urllib.parse import unquote
+        from ..gateway.rest_access import REST_ENVELOPE
+        from ..connectors.base import ConnectionSpec
+        gateway = c.execute(select(db.gateways).where(db.gateways.c.id == binding.gateway_id,
+                            db.gateways.c.workspace_id == ds.workspace_id)).first()
+        if not gateway or not gateway.public_key:
+            raise ApiError(400, "gateway_unavailable", "Kayıtlı bir Floemway seçin")
+        try:
+            spec = ConnectionSpec("rest", binding.base_url, source.veritabani, auth=source.kimlik, settings=source.ayarlar)
+        except ConnectorError as error:
+            raise ApiError(400, error.code, error.message) from None
+        secret = binding.secret.get_secret_value() if binding.secret else None
+        if secret and (not secret.isascii() or not secret.isprintable() or len(secret) > 4096
+                       or any(secret in unquote(str(v)) for v in spec.settings.values())):
+            raise ApiError(400, "invalid_secret", "REST kimlik bilgisi geçersiz veya genel ayarlarda bulunuyor")
+        if spec.auth != "none" and not secret:
+            if not previous or (previous.gateway_id, previous.base_url) != (gateway.id, spec.server):
+                raise ApiError(400, "credentials_required", "Seçilen Floemway ve adres için kimlik bilgisini girin")
+            return previous.sealed
+        envelope = {"kind": "rest", "settings": dict(spec.settings), "auth": spec.auth,
+                    "password": secret if spec.auth != "none" else None}
+        box = SealedBox(PublicKey(base64.b64decode(gateway.public_key)))
+        return box.encrypt(REST_ENVELOPE + json.dumps(envelope).encode()).hex()
+
     def source_status(c, ds) -> list[dict]:
         model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
         bindings = {r.source_key: r.gateway_source_id for r in c.execute(select(db.dataset_source_bindings).where(
             db.dataset_source_bindings.c.dataset_id == ds.id)).all()}
         used = {t.sorgu.kaynak for t in model.tablolar if t.sorgu}
         files = file_bindings(c, ds)
+        apis = rest_bindings(c, ds, model)
         out = []
         for source in model.veri_kaynaklari:
             if source.id not in used:
@@ -648,6 +699,9 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             if method == "file_path":
                 linked = files.get(source.id)
                 ready = linked is not None and linked.kind == source.tur
+            elif method == "rest_api":
+                linked = apis.get(source.id)
+                ready = linked is not None
             elif method == "sql_password":
                 linked = c.execute(select(db.gateway_sources.c.server, db.gateway_sources.c.database,
                                           db.gateways.c.id.label("gateway_id"), db.gateways.c.name.label("gateway_name"))
@@ -863,9 +917,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             bindings = c.execute(select(db.dataset_source_bindings).where(
                 db.dataset_source_bindings.c.dataset_id == dsid)).all()
             files = file_bindings(c, ds)
-        model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
+            model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
+            apis = rest_bindings(c, ds, model)
         return {"dataset_id": dsid,
                 "sources": [{"id": s.id, "kind": s.tur, "gateway_binding": binding_method(s),
+                             **({"auth": s.kimlik, "rest_binding": ({"gateway_id": apis[s.id].gateway_id,
+                                "base_url": apis[s.id].base_url} if s.id in apis else None)} if s.tur == "rest" else {}),
                              "server": s.sunucu, "database": source_database(model, s.id),
                              "file_binding": ({"gateway_id": files[s.id].gateway_id, "path": files[s.id].path}
                                               if s.id in files and files[s.id].kind == s.tur else None),
@@ -886,8 +943,17 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             supported = {s.id: s for s in model.veri_kaynaklari if binding_method(s)}
             if set(body.sources) != set(supported):
                 raise ApiError(400, "source_mismatch", "Tüm model veri kaynaklarını eşleştirin")
+            previous = rest_bindings(c, ds, model)
+            sealed = {}
             for key, sid in body.sources.items():
                 source = supported[key]
+                if isinstance(sid, RestBindingIn):
+                    if source.tur != "rest":
+                        raise ApiError(400, "source_mismatch", "REST bağlantısı modelle uyuşmuyor")
+                    if role != "admin":
+                        raise FORBIDDEN("REST kaynağını yalnızca çalışma alanı yöneticisi eşleyebilir")
+                    sealed[key] = seal_rest(c, ds, source, sid, previous.get(key))
+                    continue
                 if isinstance(sid, FileBindingIn):
                     if binding_method(source) != "file_path":
                         raise ApiError(400, "source_mismatch", "Dosya bağlantısının türü modelle uyuşmuyor")
@@ -907,7 +973,13 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                    f"{source.sunucu} / {source.veritabani} için uygun Floemway bağlantısı seçin")
             c.execute(db.dataset_source_bindings.delete().where(db.dataset_source_bindings.c.dataset_id == dsid))
             c.execute(db.dataset_file_bindings.delete().where(db.dataset_file_bindings.c.dataset_id == dsid))
+            c.execute(db.dataset_rest_bindings.delete().where(db.dataset_rest_bindings.c.dataset_id == dsid))
             for key, sid in body.sources.items():
+                if isinstance(sid, RestBindingIn):
+                    c.execute(db.dataset_rest_bindings.insert().values(dataset_id=dsid, source_key=key,
+                              gateway_id=sid.gateway_id, base_url=sid.base_url.strip(), sealed=sealed[key],
+                              source_hash=rest_source_hash(supported[key])))
+                    continue
                 if isinstance(sid, FileBindingIn):
                     c.execute(db.dataset_file_bindings.insert().values(dataset_id=dsid, source_key=key,
                               kind=supported[key].tur, gateway_id=sid.gateway_id, path=sid.path))
@@ -1109,6 +1181,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             sources = {r.id: r for r in c.execute(select(db.gateway_sources).where(
                 db.gateway_sources.c.workspace_id == ds.workspace_id)).all()}
             files = file_bindings(c, ds)
+            apis = rest_bindings(c, ds, model)
         tables = [t for t in model.tablolar if t.sorgu]
         source_keys = {t.sorgu.kaynak for t in tables}
         model_sources = {s.id: s for s in model.veri_kaynaklari}
@@ -1122,6 +1195,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 row = files.get(key)
                 if row and row.kind == source.tur:
                     job_sources[key] = {"kind": row.kind, "settings": {**source.ayarlar, "path": row.path}}
+                    gateways.add(row.gateway_id)
+            elif method == "rest_api":
+                row = apis.get(key)
+                if row:
+                    job_sources[key] = {"kind": "rest", "sealed": row.sealed}
                     gateways.add(row.gateway_id)
             elif method == "sql_password":
                 row = sources.get(bindings.get(key))
@@ -1421,6 +1499,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     work = c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()).first()
                     if work is None:
                         raise NOT_FOUND("Çalışma alanı")
+                    if c.scalar(select(db.prepared_datasets.c.id).where(db.prepared_datasets.c.workspace_id == wid).limit(1)):
+                        raise ApiError(409, "protected_version", "Çalışma alanında güncel hazırlanmış veri sürümü var.")
                     gateways = c.scalars(select(db.gateways.c.id).where(db.gateways.c.workspace_id == wid)).all()
                     if any(gid in active_refreshes or gid in document_transfers for gid in gateways):
                         raise ApiError(409, "refresh_running", "Çalışma alanında yenileme sürüyor. Bitince tekrar deneyin.")
@@ -1462,8 +1542,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             names = {r.published_by: user_name(c, r.published_by) for r in [*ds, *rp]}
             app_sum = app_summary(c, wid)
             source_summaries = {d.id: source_status(c, d) for d in ds}
+            prepared_items = prepared.listing(c, wid, role)
         return {
             "workspace": {"id": ws.id, "name": ws.name, "role": role, "role_label": ROLE_LABEL[role]},
+            "prepared_datasets": prepared_items,
             "datasets": [{
                 "id": d.id, "name": d.name, "version": d.version, "size_bytes": d.size_bytes,
                 "published_at": iso(d.published_at), "published_by": names[d.published_by],
@@ -1548,7 +1630,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             if upload_id:
                 session = lock_upload(c, wid, user, upload_id)
                 if session.result:
-                    return json.loads(session.result)
+                    return cached_upload_result(session, False)
             ds = c.execute(select(db.datasets).where(
                 and_(db.datasets.c.workspace_id == wid, db.datasets.c.name == name))).first()
             version = (ds.version + 1) if ds else 1
@@ -1600,6 +1682,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     uploads = db.publish_uploads
 
+    def cached_upload_result(session, is_prepared):
+        result = json.loads(session.result)
+        if ("prepared_id" in result) != is_prepared:
+            raise ApiError(409, "upload_completed", "Bu yükleme farklı bir yayın türüyle tamamlandı.")
+        return result
+
     def lock_upload(c, wid, user, key):
         scope = (uploads.c.id == key, uploads.c.workspace_id == wid, uploads.c.user_id == user["id"])
         # UPDATE seri hale getirir (SQLite dahil). Konum ancak dosya yazıldıktan sonra ilerler.
@@ -1650,21 +1738,32 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     @app.post("/api/workspaces/{wid}/publish/uploads/{uid}/complete")
     def finish_upload(wid: int, uid: UUID, user: dict = Depends(current_user)):
+        return complete_upload(wid, uid, user)
+
+    @app.post("/api/workspaces/{wid}/publish/uploads/{uid}/prepared")
+    def finish_prepared(wid: int, uid: UUID, target: PreparedTarget, user: dict = Depends(current_user)):
+        return complete_upload(wid, uid, user, target)
+
+    def complete_upload(wid, uid, user, target=None):
         require_publish(wid, user)
         path = upload_dir / f"{uid.hex}.part"
         with tempfile.TemporaryDirectory(dir=upload_dir.parent) as directory:
             stage = Path(directory)
+            incoming = stage / ("prepared.zip" if target is not None else "upload.floem")
             with engine.begin() as c:
                 session = lock_upload(c, wid, user, uid.hex)
                 if session.result:
-                    return json.loads(session.result)
+                    return cached_upload_result(session, target is not None)
                 if session.received != session.size:
                     raise ApiError(409, "upload_incomplete", "Dosyanın tüm parçaları henüz yüklenmedi")
                 try:
-                    os.link(path, stage / "upload.floem")
+                    os.link(path, incoming)
                 except OSError:
-                    shutil.copyfile(path, stage / "upload.floem")
-            result = publish_staged(wid, user, stage, uid.hex)
+                    shutil.copyfile(path, incoming)
+            if target is None:
+                result = publish_staged(wid, user, stage, uid.hex)
+            else:
+                result = prepared.publish(wid, user, stage, target, uid.hex, lock_upload, cached_upload_result)
         with suppress(PermissionError):
             path.unlink(missing_ok=True)
         return result

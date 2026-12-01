@@ -26,6 +26,12 @@ export async function testRibbon({ call, evaluate, waitFor, open }) {
   assert.doesNotMatch(await content(), /SQL sorgusu yaz/);
   await evaluate(`[...document.querySelectorAll('form.modal label')].find(l => l.textContent.includes('Bearer belirteci')).querySelector('input').click()`);
   assert.equal(await evaluate("document.querySelectorAll('form.modal input[type=password]').length"), 1);
+  await evaluate(`[...document.querySelectorAll('form.modal label')].find(l => l.textContent.includes('HTTP başlığında API anahtarı')).querySelector('input').click()`);
+  assert.match(await content(), /API anahtarı başlık adı/);
+  assert.doesNotMatch(await content(), /OAuth2|GraphQL|POST/);
+  await evaluate("(() => { const s = document.querySelector('form.modal select'); s.value = 'cursor'; s.dispatchEvent(new Event('change', { bubbles:true })); })()");
+  await waitFor("document.querySelector('form.modal').innerText.includes('Sonraki cursor yolu')");
+  assert.doesNotMatch(await content(), /Sayfa numarası parametresi/);
   await selectSource("CSV");
   assert.match(await content(), /Dosya seç/);
   await evaluate("[...document.querySelectorAll('form.modal button')].find(b => b.textContent.includes('Dosya seç')).click()");

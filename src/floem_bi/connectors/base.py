@@ -46,6 +46,7 @@ class ConnectionSpec:
     login_timeout: int = 15
     settings: Mapping[str, Any] = field(default_factory=dict)
     file_opener: Callable[[str, str], BinaryIO] | None = field(default=None, repr=False, compare=False)
+    rest_allowed_bases: tuple[str, ...] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         from .registry import get_connector_type
@@ -114,6 +115,7 @@ class ResultSet:
     rows: list[list[Any]]
     truncated: bool = False
     elapsed_ms: int = 0
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass

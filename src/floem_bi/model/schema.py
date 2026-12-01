@@ -53,7 +53,7 @@ class VeriKaynagi(_Base):
     tur: str = "sqlserver"
     sunucu: str = ""
     veritabani: str | None = None
-    kimlik: Literal["sql", "windows", "none", "bearer"] = "sql"
+    kimlik: Literal["sql", "windows", "none", "bearer", "api_key"] = "sql"
     kullanici: str | None = None
     ayarlar: dict[str, str | bool | int | float] = Field(default_factory=dict)
 

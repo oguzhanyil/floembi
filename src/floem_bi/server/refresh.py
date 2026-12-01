@@ -57,7 +57,8 @@ class SnapshotBuilder:
         self.model = model
         self.con = duckdb.connect(str(destination))
         self.tables = {t.ad: t for t in (model.tablolar if document_tables is None else document_tables) if t.sorgu}
-        self.file_sources = {s.id for s in model.veri_kaynaklari if is_file_connector(s.tur)}
+        self.schema_labels = {s.id: "REST API" if s.tur == "rest" else "Dosya" for s in model.veri_kaynaklari
+                              if s.tur == "rest" or is_file_connector(s.tur)}
         self.current: Tablo | None = None
         self.received: set[str] = set()
         self.batches = 0
@@ -80,10 +81,10 @@ class SnapshotBuilder:
             target = _physical(t, bool(t.sorgu.adimlar))
             try:
                 if self.batches == 0:
-                    if t.sorgu.kaynak in self.file_sources:
+                    if t.sorgu.kaynak in self.schema_labels:
                         changes = schema_changes(self.con, target, "__gateway_batch")
                         if changes:
-                            raise RefreshError("Dosya şeması değişti", stage="Şema doğrulama", table=t.ad,
+                            raise RefreshError(f"{self.schema_labels[t.sorgu.kaynak]} şeması değişti", stage="Şema doğrulama", table=t.ad,
                                                detail="\n".join(changes))
                     self.con.execute(f"CREATE OR REPLACE TABLE {target} AS SELECT * FROM __gateway_batch")
                 elif batch.num_rows:

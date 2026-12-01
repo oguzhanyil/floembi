@@ -69,10 +69,27 @@ class CsvSettings(ParquetSettings):
 class RestSettings(PublicSettings):
     base_url: str = Field(title="Temel URL", min_length=1, examples=["https://ornek.com/api/"])
     endpoint: str = Field(title="Kaynak yolu", min_length=1, examples=["orders"])
+    records_path: str = Field("", title="Kayıt listesi yolu", examples=["payload.orders"], max_length=256)
+    pagination: Literal["next", "page", "cursor"] = Field("next", title="Sayfalama")
+    next_path: str = Field("", title="Sonraki sayfa bağlantısı yolu", examples=["links.next"], max_length=256)
+    page_param: str = Field("page", title="Sayfa numarası parametresi", pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+    first_page: Literal["1", "0"] = Field("1", title="Başlangıç sayfası")
+    cursor_param: str = Field("cursor", title="Cursor parametresi", pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+    cursor_path: str = Field("next_cursor", title="Sonraki cursor yolu", max_length=256, min_length=1)
+    api_key_header: str = Field("X-API-Key", title="API anahtarı başlık adı", pattern=r"^[A-Za-z][A-Za-z0-9-]{0,63}$")
 
     @model_validator(mode="after")
     def _location(self):
         validate_rest_location(self.base_url, self.endpoint.strip())
+        for path in (self.records_path, self.next_path, self.cursor_path):
+            if path and not all(part and part.strip() == part for part in path.split(".")):
+                raise ConnectorError("JSON alan yolunu noktayla ayırarak girin", code="invalid_settings")
+        header = self.api_key_header.lower()
+        if header in {"host", "connection", "content-length", "transfer-encoding", "cookie", "te", "trailer",
+                      "upgrade", "expect", "forwarded", "accept", "user-agent", "range", "via", "x-original-url",
+                      "x-rewrite-url", "x-http-method", "x-method-override", "x-http-method-override"} or header.startswith(
+                          ("proxy-", "sec-", "content-", "x-forwarded-", "accept-")):
+            raise ConnectorError("Bu HTTP başlığı API anahtarı için kullanılamaz", code="invalid_settings")
         return self
 
 
@@ -98,7 +115,7 @@ class ConnectorDefinition:
     # Eski bağlantı ve belge biçimlerinin kullandığı iki konum alanının karşılıkları.
     server_key: str | None = None
     database_key: str | None = None
-    gateway_binding: Literal["sql_password", "file_path"] | None = None
+    gateway_binding: Literal["sql_password", "file_path", "rest_api"] | None = None
 
     def __post_init__(self):
         if self.capabilities.gateway_refresh != bool(self.gateway_binding):
@@ -130,7 +147,8 @@ class ConnectorDefinition:
         if self.database_key and values.get(self.database_key) == "":
             values.pop(self.database_key)
         try:
-            return self.settings_type.model_validate(values).model_dump(exclude_none=True)
+            validated = self.settings_type.model_validate(values)
+            return validated.model_dump(exclude_none=True, exclude_defaults=self.kind == "rest")
         except ValidationError:
             # Doğrulama hatasındaki ham giriş bir şifre veya belirteç olabilir.
             raise ConnectorError(f"{self.label} için geçersiz veya eksik bağlantı ayarı", code="invalid_settings") from None
@@ -142,7 +160,7 @@ class ConnectorDefinition:
 
 
 _DB_SNAPSHOT = Capabilities(list_sources=True, preview=True, import_snapshot=True, sql_import=True)
-_FILE_SNAPSHOT = Capabilities(list_sources=True, preview=True, import_snapshot=True, gateway_refresh=True)
+_GATEWAY_SNAPSHOT = Capabilities(list_sources=True, preview=True, import_snapshot=True, gateway_refresh=True)
 _DEFINITIONS = (
     ConnectorDefinition("sqlserver", "SQL Server", "database", ("sql", "windows"),
                         Capabilities(list_sources=True, preview=True, import_snapshot=True, sql_import=True, gateway_refresh=True),
@@ -151,12 +169,11 @@ _DEFINITIONS = (
                         _hana, HanaSettings, "host", "schema_name"),
     ConnectorDefinition("sqlite", "SQLite dosyası", "database", ("none",), _DB_SNAPSHOT,
                         SQLiteConnector, SQLiteSettings, "path"),
-    ConnectorDefinition("rest", "REST API", "api", ("none", "bearer"),
-                        Capabilities(list_sources=True, preview=True, import_snapshot=True),
-                        RestConnector, RestSettings, "base_url", "endpoint"),
-    ConnectorDefinition("csv", "CSV", "file", ("none",), _FILE_SNAPSHOT, FileConnector, CsvSettings, "path", gateway_binding="file_path"),
-    ConnectorDefinition("parquet", "Parquet", "file", ("none",), _FILE_SNAPSHOT, FileConnector, ParquetSettings, "path", gateway_binding="file_path"),
-    ConnectorDefinition("xlsx", "Excel (.xlsx)", "file", ("none",), _FILE_SNAPSHOT, ExcelConnector, ExcelSettings, "path", gateway_binding="file_path"),
+    ConnectorDefinition("rest", "REST API", "api", ("none", "bearer", "api_key"), _GATEWAY_SNAPSHOT,
+                        RestConnector, RestSettings, "base_url", "endpoint", gateway_binding="rest_api"),
+    ConnectorDefinition("csv", "CSV", "file", ("none",), _GATEWAY_SNAPSHOT, FileConnector, CsvSettings, "path", gateway_binding="file_path"),
+    ConnectorDefinition("parquet", "Parquet", "file", ("none",), _GATEWAY_SNAPSHOT, FileConnector, ParquetSettings, "path", gateway_binding="file_path"),
+    ConnectorDefinition("xlsx", "Excel (.xlsx)", "file", ("none",), _GATEWAY_SNAPSHOT, ExcelConnector, ExcelSettings, "path", gateway_binding="file_path"),
 )
 _REGISTRY = {item.kind: item for item in _DEFINITIONS}
 

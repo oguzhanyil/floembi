@@ -200,7 +200,10 @@ export function Navigator({
                 </div>
                 {preview === "loading" && <p className="muted pad">Önizleme yükleniyor…</p>}
                 {preview && typeof preview === "object" && "message" in preview && <ErrorBox error={preview} />}
-                {preview && typeof preview === "object" && "rows" in preview && <ResultGrid result={preview} />}
+                {preview && typeof preview === "object" && "rows" in preview && <>
+                  {preview.warnings?.map(w => <p key={w} role="status" className="hint">{w}</p>)}
+                  <ResultGrid result={preview} />
+                </>}
               </>
             )}
           </section>

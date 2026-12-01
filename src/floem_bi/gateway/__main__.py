@@ -101,8 +101,16 @@ def extract_job(job: dict, key: PrivateKey, send, roots_config: Path | None = No
             if definition.gateway_binding == "file_path":
                 spec = ConnectionSpec(kind=definition.kind, settings=source["settings"],
                                       file_opener=partial(open_allowed_file, roots=read_roots(roots_config)))
+            elif definition.gateway_binding == "rest_api":
+                from .rest_access import open_rest_source
+                config = roots_config.with_name("rest-origins.json") if roots_config else None
+                spec = open_rest_source(key, source.get("sealed", ""), config)
+                password = spec.password or ""
             elif definition.gateway_binding == "sql_password":
-                password = SealedBox(key).decrypt(bytes.fromhex(source["password_enc"])).decode("utf-8")
+                raw = SealedBox(key).decrypt(bytes.fromhex(source["password_enc"]))
+                if b"\x00" in raw:
+                    raise ConnectorError("SQL kimlik bilgisi geçersiz")
+                password = raw.decode("utf-8")
                 spec = ConnectionSpec(kind=definition.kind, server=source["server"], database=source["database"],
                                       auth="sql", user=source["username"], password=password)
             else:

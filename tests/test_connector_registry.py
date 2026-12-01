@@ -40,7 +40,8 @@ def test_authenticated_catalog_matches_product_flows(client):
     for kind, auth, keys in [
         ("sqlserver", ["sql", "windows"], ["server", "database", "trust_server_certificate"]),
         ("hana", ["sql"], ["host", "schema_name"]), ("sqlite", ["none"], ["path"]),
-        ("rest", ["none", "bearer"], ["base_url", "endpoint"]),
+        ("rest", ["none", "bearer", "api_key"], ["base_url", "endpoint", "records_path", "pagination", "next_path",
+                                                "page_param", "first_page", "cursor_param", "cursor_path", "api_key_header"]),
         ("csv", ["none"], ["path", "header", "delimiter", "encoding"]), ("parquet", ["none"], ["path"]),
         ("xlsx", ["none"], ["path"]),
     ]:
@@ -50,7 +51,7 @@ def test_authenticated_catalog_matches_product_flows(client):
         assert [f["key"] for f in d["fields"]] == keys
         assert d["capabilities"] == {"list_sources": True, "preview": True, "import_snapshot": True,
                                      "sql_import": kind in ("sqlserver", "hana", "sqlite"), "live_query": False,
-                                     "gateway_refresh": kind in ("sqlserver", "csv", "parquet", "xlsx")}
+                                     "gateway_refresh": kind in ("sqlserver", "csv", "parquet", "xlsx", "rest")}
 
 
 @pytest.mark.parametrize("payload,expected", [
@@ -148,9 +149,9 @@ def test_legacy_floem_snapshot_opens_and_refreshes_against_legacy_store(tmp_path
         assert c.post("/document/tables/items/rows", json={}).json()["rows"] == [[2]]
 
 
-def test_gateway_rejects_non_sqlserver_source_before_opening_it():
+def test_gateway_rejects_unsupported_source_before_opening_it():
     sent = []
-    job = {"run_id": "test", "tables": [{"name": "items", "source": {"kind": "rest"}}]}
+    job = {"run_id": "test", "tables": [{"name": "items", "source": {"kind": "hana"}}]}
     extract_job(job, PrivateKey.generate(), sent.append)
     assert sent[-1]["type"] == "error" and sent[-1]["code"] == "unsupported_gateway_source"
 

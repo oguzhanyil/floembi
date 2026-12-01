@@ -13,6 +13,7 @@ import hmac
 import os
 import shutil
 import threading
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -42,6 +43,7 @@ from ..paginated.schema import Library, Run as PaginatedRun
 from ..paginated.source import SnapshotSource, document_tables
 from ..paginated.latest_key import snapshot_matches_source
 from ..importer.loader import Cancelled
+from ..prepared import PreparedFileError, PreparedTarget, export_snapshot
 from ..paginated.service import run as run_paginated
 
 
@@ -190,6 +192,7 @@ def _result(rs: ResultSet) -> dict:
         "columns": [{"name": c.name, "type": c.data_type} for c in rs.columns],
         "rows": [[json_value(v) for v in row] for row in rs.rows],
         "truncated": rs.truncated,
+        **({"warnings": rs.warnings} if rs.warnings else {}),
         "elapsed_ms": rs.elapsed_ms,
         "row_count": len(rs.rows),
     }
@@ -270,6 +273,8 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
+        if request.url.path.rstrip("/").endswith("/prepared"):
+            return _err(422, "invalid_target", "Veri kümesinin adını, açıklamasını ve yayın hedefini kontrol edin.")
         if request.url.path == "/connections":
             # FastAPI'nin varsayılan 422 yanıtı geçersiz girişin değerini de içerir.
             return _err(422, "invalid_settings", "Bağlantı alanlarını ve kimlik bilgilerini kontrol edin")
@@ -740,6 +745,23 @@ def create_app(
     def edit_gateway_source(wid: int, sid: int, body: GatewaySourceEditIn):
         return publisher.gateway_settings_request("PUT", f"/api/workspaces/{wid}/gateway-sources/{sid}", body.model_dump())
 
+    @app.get("/publish/workspaces/{wid}/prepared", dependencies=[Depends(auth)])
+    def prepared_targets(wid: int):
+        return publisher.prepared_targets(wid)
+
+    @app.post("/publish/workspaces/{wid}/prepared", dependencies=[Depends(auth)])
+    def publish_prepared(wid: int, target: PreparedTarget):
+        ensure_idle()
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "snapshot.zip"
+            try:
+                export_snapshot(doc(), archive)
+            except (PreparedFileError, ValidationError) as exc:
+                raise DocumentError("Hazırlanmış veri paketi oluşturulamadı",
+                                    str(exc) if isinstance(exc, PreparedFileError) else "Tablo tanımı geçersiz.",
+                                    code="prepared_invalid") from exc
+            return publisher.publish_prepared(wid, archive, target.model_dump(mode="json"))
+
     @app.post("/publish", dependencies=[Depends(auth)])
     def publish(body: PublishIn):
         ensure_idle()
@@ -762,6 +784,9 @@ def create_app(
                 continue
             if get_connector_type(k.tur).gateway_binding == "file_path":
                 sources.append({"file_mapping_required": True, "source_key": k.id})
+                continue
+            if k.tur == "rest":
+                sources.append({"rest_mapping_required": True, "source_key": k.id})
                 continue
             database = k.veritabani or next((t.sorgu.veritabani for t in d.tanim.tablolar
                                                if t.sorgu and t.sorgu.kaynak == k.id and t.sorgu.veritabani), "")

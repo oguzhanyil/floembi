@@ -921,11 +921,13 @@ class Document:
                         t = next((x for x in tanim.tablolar if x.kaynak.tablo == phys), None)
                         if t is None:          # yenileme sürerken tablo silinmiş
                             continue
-                        if is_file_connector(plans[i][0].spec.kind):
+                        kind = plans[i][0].spec.kind
+                        if kind == "rest" or is_file_connector(kind):
                             previous = raw_name(t) if t.sorgu and t.sorgu.adimlar else phys
                             changes = schema_changes(cur, _q(previous), _q(_stage(job, i)))
                             if changes:
-                                raise ConnectorError(f"{t.ad} dosya şeması değişti", "\n".join(changes), "schema_changed")
+                                label = "REST API" if kind == "rest" else "dosya"
+                                raise ConnectorError(f"{t.ad} {label} şeması değişti", "\n".join(changes), "schema_changed")
                         if t.sorgu and t.sorgu.adimlar:
                             # yeni ham veri; son tablo adımlar uygulanarak aşağıda yeniden kurulur
                             if raw_name(t).lower() not in self._physical_tables(cur):

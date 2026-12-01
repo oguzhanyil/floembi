@@ -48,6 +48,9 @@ def running_gateway(url, gateway_id, key, roots):
         shutil.copytree(exe.parent, worker)
         store_identity(private / "identity.json", url, gateway_id, key)
         shutil.copyfile(roots, private / "file-roots.json")
+        rest_config = roots.with_name("rest-origins.json")
+        if rest_config.exists():
+            shutil.copyfile(rest_config, private / rest_config.name)
         process = subprocess.Popen([worker / exe.name, "--service"], creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             yield

@@ -7,6 +7,7 @@ import {
 import { InboxPage, ShareDialog } from "./share";
 import { InvitePage, MailSettingsPage, UsersPage } from "./admin";
 import { SecurityPage } from "./security";
+import { PreparedPage } from "./prepared";
 import { AppSetupPage, AppTiles, AppViewerPage, AppsPage } from "./apps";
 import type { AppListItem } from "@floem/client";
 import { PagedViewer, ReportViewer } from "@floem/report";
@@ -62,6 +63,7 @@ function Router() {
   let m: RegExpExecArray | null;
   if ((m = /^\/reports\/(\d+)/.exec(path))) page = <ReportPage id={Number(m[1])} key={m[1]} />;
   else if (path === "/apps") page = <AppsPage />;
+  else if ((m = /^\/prepared-datasets\/([a-f0-9]{32})$/.exec(path))) page = <PreparedPage id={m[1]} key={m[1]} />;
   else if ((m = /^\/apps\/(\d+)(?:\/(\d+))?$/.exec(path))) {
     return <Shell><AppViewerPage id={Number(m[1])} itemId={m[2] ? Number(m[2]) : null} key={m[1]} /></Shell>;
   }
@@ -278,10 +280,13 @@ function WorkspacePage({ id }: { id: number }) {
   const items = [
     ...data.reports.map((r) => ({ ...r, kind: "Rapor" as const })),
     ...data.datasets.map((d) => ({ ...d, kind: "Anlam modeli" as const })),
+    ...(data.prepared_datasets ?? []).map(d => ({ ...d, published_by: d.owner, published_at: d.refreshed_at,
+      kind: "Hazırlanmış veri kümesi" as const })),
   ];
   const canManage = data.workspace.role === "admin" || data.workspace.role === "member";
   const open = (it: (typeof items)[number]) => {
     if (it.kind === "Rapor") navigate(`/reports/${it.id}`);
+    else if (it.kind === "Hazırlanmış veri kümesi") navigate(`/prepared-datasets/${it.id}`);
     else if (canManage) navigate(`/datasets/${it.id}/refresh`);
   };
   return (
@@ -313,7 +318,7 @@ function WorkspacePage({ id }: { id: number }) {
       {items.length === 0 ? (
         <div className="empty">
           <p>Bu çalışma alanında henüz içerik yok.</p>
-          <p className="muted">Floem BI Desktop'ta raporu kaydedin ve <strong>Yayımla</strong> düğmesiyle bu çalışma alanını seçin.</p>
+          <p className="muted">Floem BI Desktop'ta <strong>Yayımla</strong> düğmesinden rapor veya hazırlanmış veri kümesi seçerek buraya içerik ekleyebilirsiniz.</p>
         </div>
       ) : (
         <table className="items">
@@ -324,13 +329,14 @@ function WorkspacePage({ id }: { id: number }) {
             {items.map((it) => (
               <tr
                 key={`${it.kind}-${it.id}`}
-                className={it.kind === "Rapor" || canManage ? "" : "static"}
-                onClick={() => open(it)}
-                title={it.kind === "Rapor" ? undefined : canManage ? "Anlam modeli ayarları" : undefined}
+                className={it.kind !== "Anlam modeli" || canManage ? "" : "static"}
+                onClick={e => { if (!(e.target as Element).closest("a")) open(it); }}
+                title={it.kind === "Anlam modeli" && canManage ? "Anlam modeli ayarları" : undefined}
               >
                 <td>
-                  <span className={it.kind === "Rapor" ? "ico-report" : "ico-dataset"} aria-hidden /> {it.name}
-                  {it.kind !== "Rapor" && canManage && <span className="muted small"> · Yenileme ve güvenlik</span>}
+                  <span className={it.kind === "Rapor" ? "ico-report" : "ico-dataset"} aria-hidden /> {it.kind === "Hazırlanmış veri kümesi"
+                    ? <Link to={`/prepared-datasets/${it.id}`}>{it.name}</Link> : it.name}
+                  {it.kind === "Anlam modeli" && canManage && <span className="muted small"> · Yenileme ve güvenlik</span>}
                   {it.kind === "Anlam modeli" && it.gateway_source_count > 0 &&
                     <span className={it.gateway_ready ? "ok-text small" : "warn-text small"}>
                       {it.gateway_ready ? " · Floemway hazır" : " · Floemway bağlantısı bekliyor"}
@@ -479,6 +485,8 @@ function DatasetRefreshPage({ id }: { id: number }) {
   const [bindings, setBindings] = useState<DatasetBindings | null>(null);
   const [gateways, setGateways] = useState<import("@floem/client").GatewayInfo[]>([]);
   const [filePaths, setFilePaths] = useState<Record<string, import("@floem/client").DatasetFileBinding>>({});
+  const [restBindings, setRestBindings] = useState<Record<string, import("@floem/client").DatasetRestBinding>>({});
+  const [restSecrets, setRestSecrets] = useState<Record<string, string>>({});
   const [sources, setSources] = useState<GatewaySource[]>([]);
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [history, setHistory] = useState<RefreshRun[]>([]);
@@ -495,6 +503,9 @@ function DatasetRefreshPage({ id }: { id: number }) {
         guard(client.gateways(d.workspace_id))]);
       setBindings(b); setSources(s);
       setGateways(g.filter(gateway => gateway.registered));
+      setRestBindings(Object.fromEntries(b.sources.filter(x => x.gateway_binding === "rest_api")
+        .map(x => [x.id, x.rest_binding ?? { gateway_id: 0, base_url: x.server }])));
+      setRestSecrets({});
       setSelected(Object.fromEntries(b.sources.filter(x => !x.kind || x.gateway_binding === "sql_password").map(x => [x.id, x.binding_id ?? 0])));
       setFilePaths(Object.fromEntries(b.sources.filter(x => x.gateway_binding === "file_path")
         .map(x => [x.id, x.file_binding ?? { gateway_id: 0, path: "" }])));
@@ -513,7 +524,12 @@ function DatasetRefreshPage({ id }: { id: number }) {
   async function saveBindings(e: FormEvent) {
     e.preventDefault(); setError(null); setSaved("");
     try {
-      await guard(client.saveDatasetBindings(id, { ...selected, ...filePaths }));
+      const rest = Object.fromEntries(Object.entries(restBindings).map(([key, b]) => [
+        key, { ...b, secret: restSecrets[key] || undefined },
+      ]));
+      const updated = await guard(client.saveDatasetBindings(id, { ...selected, ...filePaths, ...rest }));
+      setBindings(updated);
+      setRestSecrets({});
       setSaved("Veri kaynağı eşlemesi kaydedildi.");
     } catch (err) { setError(toUiError(err)); }
   }
@@ -543,6 +559,21 @@ function DatasetRefreshPage({ id }: { id: number }) {
         <p className="hint warn">Henüz Floemway veri bağlantısı yok. Floemway kaydından sonra raporu Desktop'ta yeniden yayımlayın; kayıtlı SQL bağlantısı otomatik eşlenir.</p>}
       <form onSubmit={saveBindings} className="gateway-fields">
         {bindings.sources.map((x) => {
+          const rest = restBindings[x.id];
+          if (rest) return <fieldset key={x.id}><legend>REST API · {x.server} / {x.database}</legend>
+            <label>Floemway<select required value={rest.gateway_id || ""} onChange={e => setRestBindings({
+              ...restBindings, [x.id]: { ...rest, gateway_id: Number(e.target.value) } })}>
+              <option value="">Floemway seçin</option>
+              {gateways.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select></label>
+            <label>Floemway temel URL<input type="url" required value={rest.base_url} onChange={e => setRestBindings({
+              ...restBindings, [x.id]: { ...rest, base_url: e.target.value } })} /></label>
+            {x.auth !== "none" && <label>{x.auth === "api_key" ? "API anahtarı" : "Bearer belirteci"}
+              <input type="password" autoComplete="off" value={restSecrets[x.id] ?? ""}
+                required={x.rest_binding?.gateway_id !== rest.gateway_id || x.rest_binding?.base_url !== rest.base_url}
+                placeholder={x.rest_binding ? "Değiştirmek için girin" : undefined}
+                onChange={e => setRestSecrets(s => ({ ...s, [x.id]: e.target.value }))} /></label>}
+          </fieldset>;
           const file = filePaths[x.id];
           if (file) return <fieldset key={x.id}><legend>{x.kind?.toUpperCase()} · {x.server}</legend>
             <label>Floemway<select required value={file.gateway_id || ""} onChange={e => setFilePaths({
@@ -565,7 +596,7 @@ function DatasetRefreshPage({ id }: { id: number }) {
           </label>;
         })}
         {bindings.sources.length === 0 && <p>Bu anlam modelinde kaynak bağlantısı yok.</p>}
-        <button className="primary" disabled={!(Object.keys(selected).length || Object.keys(filePaths).length) ||
+        <button className="primary" disabled={!(Object.keys(selected).length || Object.keys(filePaths).length || Object.keys(restBindings).length) ||
           Object.values(selected).some(v => !v) || Object.values(filePaths).some(v => !v.gateway_id || !v.path.trim())}>Eşlemeyi kaydet</button>
       </form>
       {saved && <p className="ok-text" role="status">{saved}</p>}

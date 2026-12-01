@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text, UniqueConstraint, create_engine,
-    event, inspect, text,
+    ForeignKeyConstraint, event, inspect, text,
 )
 from sqlalchemy.engine import Engine
 
@@ -61,6 +61,35 @@ datasets = Table(
     Column("published_by", Integer, ForeignKey("users.id"), nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=False, default=now),
     UniqueConstraint("workspace_id", "name"),
+)
+
+prepared_datasets = Table(
+    "prepared_datasets", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("workspace_id", Integer, ForeignKey("workspaces.id"), nullable=False, index=True),
+    Column("owner_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("name", String(200), nullable=False),
+    Column("description", Text, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("refreshed_at", DateTime(timezone=True), nullable=False),
+)
+
+prepared_versions = Table(
+    "prepared_versions", metadata,
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id"), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("storage_key", String(32), nullable=False, unique=True),
+    Column("tables_json", Text, nullable=False),
+    Column("published_at", DateTime(timezone=True), nullable=False),
+    Column("published_by", Integer, ForeignKey("users.id"), nullable=False),
+)
+
+prepared_pins = Table(
+    "prepared_pins", metadata,
+    Column("dataset_id", String(32), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("reference", String(128), primary_key=True),
+    ForeignKeyConstraint(["dataset_id", "version"], ["prepared_versions.dataset_id", "prepared_versions.version"]),
 )
 
 reports = Table(
@@ -182,6 +211,15 @@ dataset_file_bindings = Table(
     Column("gateway_id", Integer, ForeignKey("gateways.id", ondelete="CASCADE"), nullable=False),
     Column("kind", String(32), nullable=False),
     Column("path", Text, nullable=False),
+)
+dataset_rest_bindings = Table(
+    "dataset_rest_bindings", metadata,
+    Column("dataset_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("source_key", String(120), primary_key=True),
+    Column("gateway_id", Integer, ForeignKey("gateways.id", ondelete="CASCADE"), nullable=False),
+    Column("base_url", Text, nullable=False),
+    Column("source_hash", String(64), nullable=False),
+    Column("sealed", Text, nullable=False),
 )
 dataset_source_bindings = Table(
     "dataset_source_bindings", metadata,

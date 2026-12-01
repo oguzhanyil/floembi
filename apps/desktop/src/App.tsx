@@ -192,7 +192,7 @@ function Shell() {
             className="ribbon-btn"
             onClick={() => setPublishMode("publish")}
             disabled={busy || tableCount === 0}
-            title="Raporu floembi.app'te yayımla"
+            title="Raporu veya hazırlanmış veri kümesini yayımla"
           >
             <span className="ribbon-ico">☁</span>Yayımla
           </button>

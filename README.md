@@ -4,6 +4,12 @@ Floem BI ile Windows Desktop'ta veri modeli, görsel rapor ve sayfalı belge tas
 Raporlar çalışma alanlarında web üzerinden yayımlanır. Floemway müşteri ağındaki
 veri kaynağına bağlanarak yayımlanan modelleri yeniler.
 
+### Hazırlanmış veri kümesi yayımlama
+
+Floem Query adımlarını uyguladıktan sonra Desktop'ta **Yayımla → Yalnız veri kümesini yayımla** seçeneğini kullanın.
+Web çalışma alanında **Hazırlanmış veri kümesi** öğesini açarak tablo şemasını, dönüşümleri ve izinli satır önizlemesini inceleyebilirsiniz.
+Sürüm kimlikleri, sabitleme ve saklama ayarları [veri modeli ve geçiş notunda](docs/hazirlanmis-veri-kumeleri.md) açıklanmıştır.
+
 ### Veri bağla
 
 Desktop, oturum korumalı `GET /connector-types` uç noktasından kaynak listesini,
@@ -14,12 +20,64 @@ REST, yapılandırılan kaynak yolunu tek nesne olarak sunar.
 `POST /connections` bağlayıcıya özgü `settings` kabul eder. Örneğin
 `{"kind":"sqlite","settings":{"path":"C:\\Veri\\rapor.sqlite"}}` veya
 `{"kind":"rest","settings":{"base_url":"https://ornek.com/api/","endpoint":"orders"},"auth":"none"}`.
-Eski istemciler `server` ve `database` alanlarını kullanabilir. Parola ve Bearer belirteci
+Eski istemciler `server` ve `database` alanlarını kullanabilir. Parola, API anahtarı ve Bearer belirteci
 yalnızca ayrı `password` alanından alınır. Hatırlanması seçilirse Windows kimlik kasasında saklanır.
 
 İçe alma bir anlık görüntü oluşturur. Yayımlanmış veri kümesi yenilendiğinde yeni bir
-sürüm oluşur. SQL Server, CSV, Parquet ve Excel (.xlsx) Floemway ile yenilenebilir.
-SQLite, HANA ve REST için yenileme Desktop üzerinden yapılır. Canlı rapor sorgusu kapalıdır.
+sürüm oluşur. SQL Server, CSV, Parquet, Excel (.xlsx) ve REST API Floemway ile yenilenebilir.
+SQLite ve HANA için yenileme Desktop üzerinden yapılır. Canlı rapor sorgusu kapalıdır.
+
+#### REST API yayımlama ve yenileme
+
+1. Desktop'ta **Veri al → REST API** seçin. Temel URL'yi (ör. `https://api.ornek.com/v1/`) ve
+   göreli kaynak yolunu (`orders`) ayrı girin. Anonim, Bearer veya HTTP başlığında API anahtarı
+   seçilebilir. API anahtarının varsayılan başlık adı `X-API-Key`'dir. Anahtarın değerini parola alanına girin.
+2. **Kayıt listesi yolu** için noktayla ayrılmış nesne alanları kullanın. Örneğin
+   `{"body":{"orders":[{"id":1}]},"meta":{"after":"abc"}}` için `body.orders` girin.
+   Alan boşsa kökteki liste veya eski `items`, `data`, `results`, `records` listesi kullanılır.
+   Liste içermeyen tek bir JSON nesnesi bir kayıt olarak okunur.
+3. Aşağıdaki sayfalama biçimlerinden birini seçin. **Gezgin** ilk veri sayfasından örnek gösterir.
+   Sütunlar ve sonradan beliren alan uyarıları tüm sayfalar okunarak belirlenir. **Yükle** ile
+   içe alın, `.floem` dosyasını kaydedip yayımlayın.
+
+| Sayfalama | Ayar ve bitiş koşulu |
+|---|---|
+| `next` | Varsayılan `next` veya `pagination.next`. Özel bağlantı yolu örneği `links.next`. Göreli veya aynı temel URL sınırı içindeki mutlak bağlantı izlenir. Bağlantı eksik, null veya boşsa biter. |
+| `page` | Sorgu parametresi varsayılan `page`, başlangıç 1 veya 0. Numara birer artar. İlk boş kayıt listesinde biter. |
+| `cursor` | Sonraki belirtecin JSON yolunu (örnekte `meta.after`) ve istek parametresini (ör. `after`) girin. İlk istek belirteçsizdir. Sonraki metin veya tam sayı URL kodlamasıyla iletilir. Eksik, null veya boş belirteçte biter. |
+
+4. Floemway makinesinde hizmetin `Private` klasörüne (konsolda kayıt dosyasının yanına)
+   `rest-origins.json` koyun. Her izin bir temel URL'yi, protokolünü, portunu ve yolunu kapsar.
+   Aşağıdaki örnek iki adresi yetkilendirir.
+
+   ~~~json
+   {"allowed_base_urls":["https://api.ornek.com/v1/","http://erp.lan:8080/api/"]}
+   ~~~
+
+5. Web'de **Anlam modeli → Yenileme → Floemway bağlantısı eşlemesi** altında çalışma alanı
+   yöneticisi Floemway'i ve onun erişeceği temel URL'yi seçer. Göreli kaynak yolu, kimlik yöntemi
+   ve sayfalama ayarları modelden gelir. Gerekiyorsa Bearer belirtecini veya API anahtarını girin.
+   **Eşlemeyi kaydet → Şimdi yenile** ile çalıştırın. Web eşleme uç noktasına girilen sır,
+   kaydedilmeden önce seçilen Floemway'in açık anahtarıyla şifrelenir. Aynı eşlemede alanı boş
+   bırakmak mevcut sırrı korur. Hedef veya Floemway değişince sır yeniden girilir.
+
+Desktop HTTPS ve yerel test için loopback HTTP kabul eder. Floemway HTTPS ve HTTP için kendi
+izin listesini her işte okur. HTTP kullanıldığında kimlik başlığı ağda açık taşınır. Yönlendirmeler
+izlenmez. Sayfalar aynı protokol, ana makine, port ve temel yol içinde kalır.
+REST bağlantısı doğrudan kurulur ve sistem proxy ayarlarını kullanmaz. Her taramada DNS bir kez
+çözülür. HTTPS sertifikası özgün ana makine adına göre denetlenir.
+
+Bir REST tablo okuması en fazla 1.000 sayfa, 1.000.000 kayıt, 1.024 sütun ve 120 saniyedir.
+Tek yanıt 10 MB, tüm yanıtlar toplam 256 MB ile sınırlıdır (ondalık MB). HTTP 429, 500, 502,
+503 ve 504 için en fazla iki yeniden deneme yapılır. `Retry-After` saniye veya HTTP tarihi
+olabilir. Bekleme 30 saniyeyi ya da kalan süreyi aşıyorsa işlem hatayla biter.
+[HTTP Retry-After tanımı](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
+
+İçe alma sayfaları tek geçişte okur. Kayıtlar geçici dosyaya yazılır, birleşik sütun şemasıyla
+Arrow parçalarına çevrilir ve DuckDB'ye yüklenir. Eksik alanlar null, iç içe liste ve nesneler
+JSON metni olarak aktarılır. Yayımdaki şemaya sütun eklenir, sütun kaybolur veya tür uyumsuzlaşırsa
+yenileme geçmişi nedeni gösterir. Rapor önceki sürümden çalışır. Desteklenen istek biçimi
+**GET/JSON**'dur. POST, GraphQL ve OAuth2 uygulanmamıştır.
 
 #### Dosyadan tablo yayımlama ve Floemway ile yenileme
 

@@ -1,4 +1,4 @@
-import type { GatewayInfo, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
+import type { GatewayInfo, PreparedDataset, PreparedPublishResult, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
@@ -29,6 +29,8 @@ export function PublishDialog({ mode, onClose }: {
   const [error, setError] = useState<UiError | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [dataOnly, setDataOnly] = useState(false);
+  const [preparedResult, setPreparedResult] = useState<PreparedPublishResult | null>(null);
 
   useEffect(() => {
     client
@@ -51,7 +53,7 @@ export function PublishDialog({ mode, onClose }: {
   }, [workspaces, picked, settings]);
 
   useEffect(() => {
-    if (settings || picked === null || !session?.logged_in) return;
+    if (settings || dataOnly || picked === null || !session?.logged_in) return;
     let active = true;
     setGateways([]);
     setGatewayId(null);
@@ -62,7 +64,7 @@ export function PublishDialog({ mode, onClose }: {
       setGatewayId(registered.length === 1 ? registered[0].id : null);
     }).catch((e) => { if (active) setError(toUiError(e)); });
     return () => { active = false; };
-  }, [client, picked, session?.logged_in, settings]);
+  }, [client, picked, session?.logged_in, settings, dataOnly]);
 
   const needsSave = !doc?.path || doc.dirty;
 
@@ -149,7 +151,18 @@ export function PublishDialog({ mode, onClose }: {
           </button>
         </header>
         <div className="modal-body form">
-          {result && !settings ? (
+          {!settings && !result && !preparedResult && <label>Yayın türü
+            <select disabled={!!busy} value={dataOnly ? "prepared" : "report"} onChange={e => {
+              setDataOnly(e.target.value === "prepared"); setError(null);
+            }}>
+              <option value="report">Rapor ve anlam modeli</option>
+              <option value="prepared">Yalnız veri kümesini yayımla</option>
+            </select>
+          </label>}
+          {preparedResult ? <div className="publish-done" role="status">
+            <p><strong>{preparedResult.name}</strong> yayımlandı · Sürüm {preparedResult.version}</p>
+            <a className="button primary" href={preparedResult.url} target="_blank" rel="noreferrer">Veri kümesini aç</a>
+          </div> : result && !settings ? (
             <div className="publish-done">
               <p className="ok-big">✓ Başarılı</p>
               <p>
@@ -166,7 +179,7 @@ export function PublishDialog({ mode, onClose }: {
                 </p>
               )}
             </div>
-          ) : needsSave && !settings ? (
+          ) : needsSave && !settings && !dataOnly ? (
             <>
               <p>Yayımlamadan önce raporu kaydetmeniz gerekiyor (yayımlanan, diske kaydedilmiş dosyadır).</p>
               <div>
@@ -248,7 +261,10 @@ export function PublishDialog({ mode, onClose }: {
                   </div>
                 </form>
               )}
-              {picked !== null && <div className="form">
+              {picked !== null && dataOnly && <PreparedForm key={picked} workspace={picked} initialName={doc?.name ?? ""}
+                busy={!!busy} onBusy={value => setBusy(value ? "publish" : null)}
+                onResult={setPreparedResult} onError={showPublishError} />}
+              {picked !== null && !dataOnly && <div className="form">
                 <h3>Floemway</h3>
                 <button type="button" className="link inline-link" onClick={() => { setError(null); setManageFromPublish(true); }}>Floemway ayarları</button>
                 {gateways.length === 0 ? <p className="hint">Kayıtlı Floemway yok. Rapor yayımlanır; kaynak bağlantıları Floemway kaydından sonra bekler.</p> :
@@ -271,16 +287,58 @@ export function PublishDialog({ mode, onClose }: {
             setError(null);
             setManageFromPublish(false);
           }}>Yayına dön</button>}
-          {!settings && !result && session?.logged_in && workspaces && !needsSave && (
+          {!settings && !dataOnly && !result && session?.logged_in && workspaces && !needsSave && (
             <button className="primary" onClick={publish} disabled={picked === null || !!busy}>
               {busy === "publish" ? "Yayımlanıyor…" : "Yayımla"}
             </button>
           )}
           <button onClick={onClose} disabled={!!busy || savingSettings}>
-            {settings || result ? "Kapat" : "İptal"}
+            {settings || result || preparedResult ? "Kapat" : "İptal"}
           </button>
         </footer>
       </div>
     </div>
   );
+}
+
+function PreparedForm({ workspace, initialName, busy, onBusy, onResult, onError }: {
+  workspace: number; initialName: string; busy: boolean; onBusy(value: boolean): void;
+  onResult(value: PreparedPublishResult): void; onError(e: unknown): void;
+}) {
+  const client = useClient();
+  const [items, setItems] = useState<PreparedDataset[] | null>(null);
+  const [id, setId] = useState("");
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState("");
+  useEffect(() => {
+    let active = true;
+    client.preparedTargets(workspace).then(list => { if (active) setItems(list); })
+      .catch(e => { if (active) onError(e); });
+    return () => { active = false; };
+  }, [client, workspace, onError]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    onBusy(true);
+    try {
+      onResult(await client.publishPrepared(workspace, { dataset_id: id || null, name: name.trim(), description }));
+    } catch (e) { onError(e); }
+    finally { onBusy(false); }
+  }
+  return <form className="form" onSubmit={submit}>
+    <label>Veri kümesi
+      <select disabled={busy || !items} value={id} onChange={e => {
+        const target = items?.find(item => item.id === e.target.value);
+        setId(e.target.value); setName(target?.name ?? initialName); setDescription(target?.description ?? "");
+      }}>
+        <option value="">Yeni veri kümesi oluştur</option>
+        {items?.map(item => <option value={item.id} key={item.id}>{item.name} · {item.owner} · v{item.version} · {item.id.slice(0, 8)}</option>)}
+      </select>
+    </label>
+    <label>Ad<input required maxLength={200} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label>
+    <label>Açıklama<textarea maxLength={2000} value={description} disabled={busy} onChange={e => setDescription(e.target.value)} /></label>
+    <button className="primary" disabled={busy || !items || !name.trim()}>
+      {busy ? "Yayımlanıyor…" : id ? "Yeni sürümü yayımla" : "Veri kümesini yayımla"}
+    </button>
+  </form>;
 }

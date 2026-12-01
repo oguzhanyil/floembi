@@ -1,0 +1,111 @@
+import type { PreparedVersion, WebClient } from "@floem/client";
+import { useEffect, useState } from "react";
+import { Link, useSession } from "./session";
+
+const date = (value: string) => new Date(value).toLocaleString("tr-TR");
+const message = (e: unknown) => e instanceof Error ? e.message : "Veri kümesi açılamadı.";
+type Detail = Awaited<ReturnType<WebClient["preparedDataset"]>>;
+
+export function PreparedPage({ id }: { id: string }) {
+  const { client, guard } = useSession();
+  const [dataset, setDataset] = useState<Detail | null>(null);
+  const [number, setNumber] = useState(0);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    guard(client.preparedDataset(id)).then(data => {
+      if (active) { setDataset(data); setNumber(data.version); setError(""); }
+    }).catch(e => { if (active) setError(message(e)); });
+    return () => { active = false; };
+  }, [id, client, guard, revision]);
+  return <main className="page-wrap">
+    {error && <p role="alert">{error}</p>}
+    {!dataset ? !error && <p>Yükleniyor…</p> : <>
+      <Link to={`/workspaces/${dataset.workspace_id}`}>Çalışma alanına dön</Link>
+      <h1>{dataset.name}</h1>
+      {dataset.description && <p>{dataset.description}</p>}
+      <p>Hazırlanmış veri kümesi · Sahibi {dataset.owner} · Güncel sürüm {dataset.version}</p>
+      <p>Son başarılı yenileme {date(dataset.refreshed_at)}</p>
+      <label>Sürüm <select value={number} onChange={e => setNumber(Number(e.target.value))}>
+        {dataset.versions.map(v => <option value={v.version} key={v.version}>v{v.version} · {date(v.published_at)}</option>)}
+      </select></label>
+      <VersionView key={number} id={id} number={number} current={number === dataset.version}
+        onRemove={() => setRevision(n => n + 1)} />
+    </>}
+  </main>;
+}
+
+function VersionView({ id, number, current, onRemove }: { id: string; number: number; current: boolean; onRemove(): void }) {
+  const { client, guard } = useSession();
+  const [data, setData] = useState<PreparedVersion | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    let active = true;
+    guard(client.preparedVersion(id, number)).then(v => { if (active) setData(v); })
+      .catch(e => { if (active) setError(message(e)); });
+    return () => { active = false; };
+  }, [id, number, client, guard]);
+
+  async function change(action: "pin" | "remove") {
+    if (!data || (action === "remove" && !window.confirm(`v${number} kalıcı olarak temizlensin mi?`))) return;
+    setBusy(true); setError("");
+    try {
+      if (action === "remove") {
+        await guard(client.deletePreparedVersion(id, number)); onRemove();
+      } else {
+        const { pins } = await guard(client.pinPrepared(id, number, !data.pins.includes("manual")));
+        setData({ ...data, pins });
+      }
+    } catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+  const table = data?.tables[index];
+  return <section>
+    {error && <p role="alert">{error}</p>}
+    {data && table && <>
+      <p>
+        <button disabled={busy} onClick={() => void change("pin")}>{data.pins.includes("manual") ? "Sabitlemeyi kaldır" : "Sürümü sabitle"}</button>{" "}
+        {!current && !data.pins.length && <button disabled={busy} onClick={() => void change("remove")}>Sürümü temizle</button>}
+        {data.pins.length > 0 && " · Sabitlenmiş sürüm"}
+      </p>
+      <label>Tablo <select value={index} onChange={e => setIndex(Number(e.target.value))}>
+        {data.tables.map((t, i) => <option key={t.name} value={i}>{t.name} · {t.rows.toLocaleString("tr-TR")} satır</option>)}
+      </select></label>
+      <h2>{table.name}</h2>
+      <p>{table.rows.toLocaleString("tr-TR")} satır · {table.columns.length} sütun</p>
+      <p>{table.source ? `Kaynak · ${table.source.kind} · Bağlantı ${table.source.connection_id} · ${table.source.selection === "query" ? "Özel sorgu" : [table.source.schema_name, table.source.table].filter(Boolean).join(".")}` : "Kaynak · Belgedeki anlık görüntü"}</p>
+      <h3>Floem Query adımları</h3>
+      {table.steps.length ? <ol>{table.steps.map((step, i) => <li key={i}><details>
+        <summary>{table.step_labels[i]}</summary><pre>{JSON.stringify(step, null, 2)}</pre>
+      </details></li>)}</ol> : <p>Uygulanmış dönüşüm yok.</p>}
+      <table className="items"><thead><tr><th>Sütun</th><th>Veri tipi</th></tr></thead>
+        <tbody>{table.columns.map(col => <tr key={col.name}><td>{col.name}</td><td>{col.type}</td></tr>)}</tbody>
+      </table>
+      <TablePreview key={index} id={id} number={number} index={index} />
+    </>}
+  </section>;
+}
+
+function TablePreview({ id, number, index }: { id: string; number: number; index: number }) {
+  const { client, guard } = useSession();
+  const [preview, setPreview] = useState<Awaited<ReturnType<WebClient["previewPrepared"]>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    setBusy(true); setError("");
+    try { setPreview(await guard(client.previewPrepared(id, number, index))); }
+    catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+  return <section>
+    <p><button disabled={busy} onClick={() => void load()}>{busy ? "Yükleniyor…" : "İlk 25 satırı önizle"}</button></p>
+    {error && <p role="alert">{error}</p>}
+    {preview && <div style={{ overflowX: "auto" }}><table className="items">
+      <thead><tr>{preview.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
+      <tbody>{preview.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? "∅" : String(v)}</td>)}</tr>)}</tbody>
+    </table>{!preview.rows.length && <p>Tabloda satır yok.</p>}</div>}
+  </section>;
+}

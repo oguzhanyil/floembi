@@ -86,7 +86,7 @@ class ConnectionStore:
             if cid in self._unavailable:
                 raise ConnectorError("Bu kayıtlı bağlantının kaynak türü desteklenmiyor", code="unsupported_connector")
             raise ConnectorError("Bağlantı bulunamadı", code="not_found")
-        if spec.auth in ("sql", "bearer") and not spec.password:
+        if spec.auth in ("sql", "bearer", "api_key") and not spec.password:
             spec.password = self._secret(cid)
             if not spec.password:
                 raise ConnectorError("Bu bağlantının şifresi kayıtlı değil; tekrar giriş yapın", code="credentials_required")
@@ -105,6 +105,11 @@ class ConnectionStore:
             if definition and definition.reference_settings(spec.settings) != (settings or {}):
                 continue
             address = os.path.normcase if definition and definition.family == "file" else norm
+            if kind == "rest":
+                from ..connectors.rest import rest_base_identity
+                address = rest_base_identity
+                if spec.database.strip() != (database or "").strip():
+                    continue
             if (address(spec.server), spec.auth, norm(spec.user)) != (address(server), expected_auth, norm(user)):
                 continue
             same_database = norm(spec.database) in ("", norm(database))

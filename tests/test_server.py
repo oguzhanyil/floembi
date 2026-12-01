@@ -364,14 +364,15 @@ def test_query_error_is_readable(server, floem_file):
 
 # ------------------------------------------------------------------ Desktop → floembi.app (gerçek HTTP)
 @pytest.fixture
-def live_server(tmp_path):
+def live_server(tmp_path, request):
     import socket
     import threading
     import time
 
     import uvicorn
 
-    app = create_server(ServerSettings(data_dir=tmp_path / "live", secret="k" * 48))
+    app = create_server(ServerSettings(data_dir=tmp_path / "live", secret="k" * 48,
+                                       web_dist=getattr(request, "param", None)))
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]

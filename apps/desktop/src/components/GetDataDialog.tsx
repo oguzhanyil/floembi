@@ -7,6 +7,7 @@ export type GetDataMode = "tables" | "sql";
 
 const authLabels: Record<AuthKind, string> = {
   sql: "Veritabanı (SQL kullanıcısı)", windows: "Windows (mevcut oturum)", none: "Yok", bearer: "Bearer belirteci",
+  api_key: "HTTP başlığında API anahtarı",
 };
 
 function newForm(source: ConnectorType): ConnectionInput & { settings: ConnectionSettings } {
@@ -39,7 +40,15 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
   }, [first]);
 
   const source = sources.find(s => s.kind === form?.kind);
-  const usesSecret = form?.auth === "sql" || form?.auth === "bearer";
+  const usesSecret = form?.auth === "sql" || form?.auth === "bearer" || form?.auth === "api_key";
+  const fields = source?.fields.filter(f => {
+    if (source.kind !== "rest") return true;
+    if (f.key === "api_key_header") return form?.auth === "api_key";
+    if (f.key === "next_path") return form?.settings.pagination === "next";
+    if (["page_param", "first_page"].includes(f.key)) return form?.settings.pagination === "page";
+    if (["cursor_param", "cursor_path"].includes(f.key)) return form?.settings.pagination === "cursor";
+    return true;
+  }) ?? [];
   const canSubmit = form && source && source.fields.every(f => !f.required || String(form.settings[f.key] ?? "").trim())
     && (form.auth !== "sql" || form.user?.trim()) && (!usesSecret || form.password);
   const title = source?.label ?? "Veri kaynağı";
@@ -51,7 +60,8 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
     setBusy(true);
     setError(null);
     try {
-      const connected = await client.connect(form);
+      const settings = Object.fromEntries(fields.filter(f => f.key in form.settings).map(f => [f.key, form.settings[f.key]]));
+      const connected = await client.connect({ ...form, settings });
       onConnected(connected, source.capabilities.sql_import ? mode : "tables");
     } catch (err) {
       setError(toUiError(err));
@@ -82,7 +92,7 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
               className={s.kind === form.kind ? "active" : ""} aria-pressed={s.kind === form.kind}
               onClick={() => { setError(null); setForm(newForm(s)); }}>{s.label}</button>)}
           </div>
-          {source.fields.map((f, i) => f.type === "boolean"
+          {fields.map((f, i) => f.type === "boolean"
             ? <label className="inline" key={f.key}><input type="checkbox" disabled={busy}
                 checked={form.settings[f.key] === true}
                 onChange={e => setForm({ ...form, settings: { ...form.settings, [f.key]: e.target.checked } })} />
@@ -90,7 +100,10 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
             : f.choices ? <label key={f.key}>{f.label}
                 <select disabled={busy} value={String(form.settings[f.key])}
                   onChange={e => setForm({ ...form, settings: { ...form.settings, [f.key]: e.target.value } })}>
-                  {f.choices.map(v => <option key={v} value={v}>{v === "\t" ? "Sekme" : v === "," ? "Virgül (,)" : v === ";" ? "Noktalı virgül (;)" : v}</option>)}
+                  {f.choices.map(v => <option key={v} value={v}>{({
+                    "\t": "Sekme", ",": "Virgül (,)", ";": "Noktalı virgül (;)",
+                    next: "Sonraki sayfa bağlantısı", page: "Sayfa numarası", cursor: "Cursor belirteci",
+                  } as Record<string, string>)[v] ?? v}</option>)}
                 </select></label>
             : <label key={f.key}>{f.label}{!f.required && <span className="muted"> (isteğe bağlı)</span>}
                 <input autoFocus={i === 0} disabled={busy} required={f.required}
@@ -109,10 +122,10 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
             <input value={form.user ?? ""} disabled={busy} onChange={e => setForm({ ...form, user: e.target.value })} autoComplete="username" />
           </label>}
           {usesSecret && <>
-            <label>{form.auth === "bearer" ? "Erişim belirteci" : "Şifre"}
+            <label>{form.auth === "bearer" ? "Erişim belirteci" : form.auth === "api_key" ? "API anahtarı" : "Şifre"}
               <input type="password" value={form.password ?? ""} disabled={busy}
                 onChange={e => setForm({ ...form, password: e.target.value })}
-                autoComplete={form.auth === "bearer" ? "off" : "current-password"} />
+                autoComplete={form.auth === "sql" ? "current-password" : "off"} />
             </label>
             <label className="inline"><input type="checkbox" checked={form.remember_password} disabled={busy}
               onChange={e => setForm({ ...form, remember_password: e.target.checked })} />
