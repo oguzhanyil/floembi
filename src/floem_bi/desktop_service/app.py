@@ -43,7 +43,8 @@ from ..paginated.schema import Library, Run as PaginatedRun
 from ..paginated.source import SnapshotSource, document_tables
 from ..paginated.latest_key import snapshot_matches_source
 from ..importer.loader import Cancelled
-from ..prepared import PreparedFileError, PreparedTarget, export_snapshot
+from ..prepared import PreparedFileError, PreparedTarget, export_snapshot, preparation_plan
+from ..model.publication import ModelTarget, publication_model
 from ..paginated.service import run as run_paginated
 
 
@@ -273,6 +274,8 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
+        if "semantic-publications" in request.url.path.split("/"):
+            return _err(422, "invalid_publication", "Modeli, rapor adını ve veri sürümü seçimini kontrol edin.")
         if request.url.path.rstrip("/").endswith("/prepared"):
             return _err(422, "invalid_target", "Veri kümesinin adını, açıklamasını ve yayın hedefini kontrol edin.")
         if request.url.path == "/connections":
@@ -751,16 +754,41 @@ def create_app(
 
     @app.post("/publish/workspaces/{wid}/prepared", dependencies=[Depends(auth)])
     def publish_prepared(wid: int, target: PreparedTarget):
-        ensure_idle()
-        with tempfile.TemporaryDirectory() as directory:
+        definition = target.model_dump(mode="json")
+        document = doc()
+        start = {**definition, "tables": preparation_plan(document)}
+        with publisher.preparation(wid, start) as attempt, tempfile.TemporaryDirectory() as directory:
+            ensure_idle()
             archive = Path(directory) / "snapshot.zip"
             try:
-                export_snapshot(doc(), archive)
+                export_snapshot(document, archive)
             except (PreparedFileError, ValidationError) as exc:
                 raise DocumentError("Hazırlanmış veri paketi oluşturulamadı",
                                     str(exc) if isinstance(exc, PreparedFileError) else "Tablo tanımı geçersiz.",
                                     code="prepared_invalid") from exc
-            return publisher.publish_prepared(wid, archive, target.model_dump(mode="json"))
+            return publisher.publish_prepared(wid, archive, definition, attempt)
+
+    @app.get("/publish/workspaces/{wid}/semantic-sources", dependencies=[Depends(auth)])
+    def semantic_sources(wid: int):
+        return publisher.semantic_sources(wid)
+
+    @app.get("/publish/prepared/{key}/versions", dependencies=[Depends(auth)])
+    def prepared_versions(key: uuid.UUID):
+        return publisher.source_versions(key)
+
+    @app.post("/publish/workspaces/{wid}/semantic-publications", dependencies=[Depends(auth)])
+    def semantic_publication(wid: int, target: ModelTarget, validate_only: bool = False):
+        ensure_idle()
+        current = doc()
+        with current.lock:
+            model = publication_model(current.tanim, target.model_name)
+            body = {"target": target.model_dump(mode="json"), "semantic_model": model.model_dump(mode="json")}
+            if not validate_only:
+                report = dict(current.content.report or {"version": 1, "pages": []})
+                if current.content.paginated.reports:
+                    report["paginated"] = current.content.paginated.model_dump(mode="json")
+                body["report"] = report
+        return publisher.semantic_publication(wid, body, validate_only)
 
     @app.post("/publish", dependencies=[Depends(auth)])
     def publish(body: PublishIn):

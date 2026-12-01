@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import threading
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +16,26 @@ from ..compiler.timeintel import mapping_rows
 from ..model import SemanticModel
 
 MAP_SCHEMA, MAP_TABLE = "floem", "tarih_map"
+
+
+def _open_version_file(path):
+    import pyarrow as pa
+
+    # Aynı Parquet dosyası bir JOIN içinde birden çok kez taranabilir. Yerel
+    # ReadAt çağrıları bağımsız konum kullanır; Python seek/read çifti yarışır.
+    if os.name != "nt":
+        return pa.OSFile(str(path), "r")
+    # NTFS'te son okuyucu bitene kadar dosya tanıtıcısı okunabilir kalır.
+    import _winapi
+    import msvcrt
+    share_read_delete = 0x1 | 0x4
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, share_read_delete, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        _winapi.CloseHandle(handle)
+        raise
+    return pa.OSFile(fd, "r")
 
 
 @dataclass
@@ -30,6 +52,7 @@ class DuckDBEngine:
         self.db_path = str(db_path) if db_path else None
         self.model = model
         self._owns = con is None
+        self._version_files: ExitStack | None = None
         self._con = con if con is not None else duckdb.connect(self.db_path)
         self._lock = threading.Lock()
         self._con.execute(f"CREATE SCHEMA IF NOT EXISTS {MAP_SCHEMA}")
@@ -37,9 +60,53 @@ class DuckDBEngine:
             f"CREATE TABLE IF NOT EXISTS {MAP_SCHEMA}.{MAP_TABLE} (Donusum VARCHAR, Tarih DATE, KaynakTarih DATE)"
         )
 
+    @classmethod
+    def from_prepared(cls, model, directory, tables):
+        """Arrow tarayıcıları Parquet sütunlarını gerektiğinde aynı açık dosyalardan okur."""
+        import pyarrow as pa
+        import pyarrow.dataset as ds
+        import pyarrow.fs as fs
+
+        engine = cls(":memory:", model)
+        engine._version_files = ExitStack()
+
+        def release_directory():
+            # Windows, son silinmiş dosya kapanana kadar boş sürüm dizinini tutabilir.
+            with suppress(OSError):
+                directory.rmdir()
+        engine._version_files.callback(release_directory)
+        try:
+            fmt = ds.ParquetFileFormat()
+            engine._con.execute("CREATE SCHEMA veri")
+            for table in tables:
+                index = table["index"]
+                stream = engine._version_files.enter_context(_open_version_file(directory / f"{index}.parquet"))
+                fragment = fmt.make_fragment(stream)
+                name = table["table"]
+                view = f"CREATE VIEW veri.{ident(name)} AS "
+                if not table["columns"]:
+                    engine._con.execute(view + f"SELECT 1 AS __row FROM range({fragment.metadata.num_rows})")
+                    continue
+                fields = [fragment.physical_schema.field(c) for c in dict.fromkeys(table["columns"])]
+                dataset = ds.FileSystemDataset([fragment], pa.schema(fields), fmt, fs.LocalFileSystem())
+                source = f"prepared_{index}"
+                engine._con.register(source, dataset)
+                physical = (c.kaynak or c.ad for c in model.table(name).sutunlar if not c.ifade)
+                pairs = dict.fromkeys(zip(table["columns"], physical, strict=True))
+                columns = ", ".join(f"{ident(src)} AS {ident(dst)}" for src, dst in pairs)
+                engine._con.execute(view + f"SELECT {columns} FROM {source}")
+            return engine
+        except BaseException:
+            engine.close()
+            raise
+
     def close(self) -> None:
-        if self._owns:
-            self._con.close()
+        try:
+            if self._owns:
+                self._con.close()
+        finally:
+            if self._version_files is not None:
+                self._version_files.close()
 
     def clear_time_maps(self) -> None:
         """Veri yenilenince tarihler değişebilir; eşlemeler bir sonraki sorguda yeniden üretilir."""
@@ -89,6 +156,11 @@ class DuckDBEngine:
         if compiled.dialect != "duckdb":
             raise ValueError("DuckDB motoru yalnızca duckdb lehçesindeki SQL'i çalıştırır")
         self.ensure_time_maps(compiled.time_keys)
+        if self._version_files is not None:
+            # Arrow kayıtları DuckDB oturumuna özeldir. Yeni cursor ayrı oturum açar.
+            with self._lock:
+                rows = self._con.execute(compiled.sql, compiled.parameters or None).fetchall()
+            return QueryResult(compiled.columns, rows)
         cur = self._con.cursor()
         try:
             rows = cur.execute(compiled.sql, compiled.parameters or None).fetchall()

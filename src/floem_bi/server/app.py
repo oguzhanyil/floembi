@@ -36,10 +36,11 @@ import tempfile
 import threading
 import time
 from uuid import UUID, uuid4
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path, PureWindowsPath, PurePosixPath
+from typing import Literal
 
 import yaml
 from fastapi import Depends, FastAPI, File, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -72,7 +73,9 @@ from ..report import QueryError, Report, VisualQuery, run_visual_query
 from . import db
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .prepared import PreparedCatalog, prepared_retention
-from ..prepared import PreparedTarget
+from ..prepared import PreparedAttempt, PreparedTarget
+from ..model.publication import ModelTarget
+from .semantic_binding import binding_info, match_tables, publish_definition
 from .mail import (
     SECURITY, Mail, MailError, MailSettings, SecretBox, SmtpSettings, access_mail, app_mail, invite_mail,
     load_mail_settings,
@@ -196,6 +199,7 @@ class LoginThrottle:
 # ------------------------------------------------------------------ istek gövdeleri
 class PublishUploadIn(BaseModel):
     size: int = Field(gt=0)
+    prepared_attempt: UUID | None = None
 
 
 class ShareIn(BaseModel):
@@ -333,20 +337,40 @@ class CachedEngine:
     version: int
     model: SemanticModel
     engine: DuckDBEngine
+    storage_key: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock)
     closed: bool = False
+    readers: int = 0
 
     @contextmanager
     def query(self):
         with self.lock:
             if self.closed:
                 raise ApiError(409, "snapshot_changed", "Anlam modeli değişti. Sorguyu yeniden çalıştırın.")
+            if not self.storage_key:
+                yield self.engine
+                return
+            self.readers += 1
+        try:
             yield self.engine
+        finally:
+            with self.lock:
+                self.readers -= 1
+                if self.closed and not self.readers:
+                    self.engine.close()
 
     def close(self) -> None:
         with self.lock:
-            self.engine.close()
+            if not self.closed and not self.readers:
+                self.engine.close()
             self.closed = True
+
+
+class LinkedDefinitionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target: ModelTarget
+    semantic_model: ModelTanimi
+    report: Report | None = None
 
 
 class EngineCache:
@@ -356,16 +380,24 @@ class EngineCache:
         self._lock = threading.Lock()
         self._items: dict[int, CachedEngine] = {}
 
-    def get(self, ds_id: int, version: int, model_yaml: str, snapshot: str) -> CachedEngine:
+    def get(self, ds_id: int, version: int, model_yaml: str, snapshot: str, *, bound=None, root=None) -> CachedEngine:
         with self._lock:
             item = self._items.get(ds_id)
-            if item and item.version == version:
+            storage_key = bound.storage_key if bound is not None else ""
+            if item and item.version == version and item.storage_key == storage_key:
                 return item
             if item:
                 self._items.pop(ds_id)
                 item.close()
             model = SemanticModel(ModelTanimi.model_validate(yaml.safe_load(model_yaml)))
-            item = CachedEngine(version, model, DuckDBEngine(snapshot, model))
+            if bound is not None:
+                tables, issue = match_tables(model.tanim, json.loads(bound.tables_json))
+                if issue:
+                    raise ApiError(409, "incompatible_schema", "Bağlı veri sürümü modelle uyuşmuyor.", issue)
+                engine = DuckDBEngine.from_prepared(model, root / storage_key, tables)
+            else:
+                engine = DuckDBEngine(snapshot, model)
+            item = CachedEngine(version, model, engine, storage_key)
             self._items[ds_id] = item
             return item
 
@@ -436,7 +468,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def expire_uploads():
         cutoff = db.now() - timedelta(days=1)
         with engine.begin() as c:
-            c.execute(db.publish_uploads.delete().where(db.publish_uploads.c.updated_at < cutoff))
+            expired = c.scalars(db.publish_uploads.delete().where(db.publish_uploads.c.updated_at < cutoff)
+                                .returning(db.publish_uploads.c.id)).all()
+            for start in range(0, len(expired), 500):
+                c.execute(db.prepared_runs.update().where(db.prepared_runs.c.status == "running",
+                          db.prepared_runs.c.upload_id.in_(expired[start:start+500])).values(status="failed", finished_at=db.now(),
+                          error="Hazırlama veya aktarım süresi doldu."))
         # Çalışma alanı silinmiş ya da sunucu dosyayı silmeden kapanmış olabilir.
         for path in upload_dir.glob("*.part"):
             with suppress(FileNotFoundError, PermissionError):
@@ -498,6 +535,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
+        if request.url.path.endswith(("/quality-rules", "/prepared-attempts")):
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_definition",
+                                "message": "Kural alanlarını ve yayın hedefini kontrol edin.", "detail": ""}})
+        if "semantic-publications" in request.url.path.split("/"):
+            return JSONResponse(status_code=422, content={"error": {"code": "invalid_publication",
+                                "message": "Model tanımını, rapor adını ve veri sürümü seçimini kontrol edin.", "detail": ""}})
         if request.url.path.rstrip("/").endswith("/prepared"):
             return JSONResponse(status_code=422, content={"error": {"code": "invalid_target",
                                 "message": "Veri kümesinin adını, açıklamasını ve yayın hedefini kontrol edin.", "detail": ""}})
@@ -1110,6 +1153,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise NOT_FOUND("Anlam modeli")
         if role_in(c, uid, ds.workspace_id) not in ("admin", "member"):
             raise FORBIDDEN("Yenileme için Yönetici ya da Üye olmalısınız")
+        if not ds.snapshot:
+            raise ApiError(409, "prepared_source", "Veriyi bağlı hazırlanmış veri kümesini yayımlayarak yenileyin.")
         return ds
 
     def read_schedule(row):
@@ -1499,8 +1544,17 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     work = c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()).first()
                     if work is None:
                         raise NOT_FOUND("Çalışma alanı")
-                    if c.scalar(select(db.prepared_datasets.c.id).where(db.prepared_datasets.c.workspace_id == wid).limit(1)):
+                    prepared_assets = db.prepared_datasets
+                    if c.scalar(select(prepared_assets.c.id).where(prepared_assets.c.workspace_id == wid,
+                                prepared_assets.c.version > 0).limit(1)):
                         raise ApiError(409, "protected_version", "Çalışma alanında güncel hazırlanmış veri sürümü var.")
+                    drafts = select(prepared_assets.c.id).where(prepared_assets.c.workspace_id == wid, prepared_assets.c.version == 0)
+                    if c.scalar(select(db.prepared_runs.c.id).where(db.prepared_runs.c.dataset_id.in_(drafts),
+                                db.prepared_runs.c.status == "running").limit(1)):
+                        raise ApiError(409, "preparation_running", "Çalışma alanında veri hazırlama sürüyor.")
+                    for table in (db.prepared_runs, db.quality_rule_sets):
+                        c.execute(table.delete().where(table.c.dataset_id.in_(drafts)))
+                    c.execute(prepared_assets.delete().where(prepared_assets.c.workspace_id == wid, prepared_assets.c.version == 0))
                     gateways = c.scalars(select(db.gateways.c.id).where(db.gateways.c.workspace_id == wid)).all()
                     if any(gid in active_refreshes or gid in document_transfers for gid in gateways):
                         raise ApiError(409, "refresh_running", "Çalışma alanında yenileme sürüyor. Bitince tekrar deneyin.")
@@ -1543,6 +1597,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             app_sum = app_summary(c, wid)
             source_summaries = {d.id: source_status(c, d) for d in ds}
             prepared_items = prepared.listing(c, wid, role)
+            linked = {row.model_id: binding_info(row) for row in c.execute(select(db.semantic_bindings)
+                      .join(db.datasets).where(db.datasets.c.workspace_id == wid))}
         return {
             "workspace": {"id": ws.id, "name": ws.name, "role": role, "role_label": ROLE_LABEL[role]},
             "prepared_datasets": prepared_items,
@@ -1551,6 +1607,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 "published_at": iso(d.published_at), "published_by": names[d.published_by],
                 "gateway_ready": bool(source_summaries[d.id]) and all(s["ready"] for s in source_summaries[d.id]),
                 "gateway_source_count": len(source_summaries[d.id]),
+                **({"binding": linked[d.id]} if d.id in linked else {}),
             } for d in ds],
             "reports": [{
                 "id": r.id, "name": r.name, "version": r.version, "dataset_id": r.dataset_id,
@@ -1604,6 +1661,26 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
+    @app.post("/api/workspaces/{wid}/semantic-publications/validate")
+    def validate_link(wid: int, body: LinkedDefinitionIn, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        with engine.connect() as c:
+            return publish_definition(c, prepared, wid, user, body.target, body.semantic_model, None)
+
+    @app.post("/api/workspaces/{wid}/semantic-publications")
+    def publish_link(wid: int, body: LinkedDefinitionIn, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        if body.report is None:
+            raise ApiError(400, "missing_report", "Rapor tanımı gerekli.")
+        with publish_lock, engine.begin() as c:
+            if not c.scalar(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()):
+                raise NOT_FOUND("Çalışma alanı")
+            result = publish_definition(c, prepared, wid, user, body.target, body.semantic_model, body.report)
+        if body.target.action == "update":
+            bound_model_changed(result["dataset_id"], result["version"])
+        notify_report(result["report_id"], result["report_version"], result["dataset_id"], result["version"])
+        return result
+
     def publish_staged(wid, user, stage, upload_id=None):
         upload = stage / "upload.floem"
         try:
@@ -1633,6 +1710,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     return cached_upload_result(session, False)
             ds = c.execute(select(db.datasets).where(
                 and_(db.datasets.c.workspace_id == wid, db.datasets.c.name == name))).first()
+            if ds and not ds.snapshot:
+                raise ApiError(409, "bound_model", "Bu ad hazırlanmış veriye bağlı bir modele ait.")
+            previous_report = c.execute(select(db.reports).where(db.reports.c.workspace_id == wid,
+                                                                 db.reports.c.name == name)).first()
+            if previous_report and (not ds or previous_report.dataset_id != ds.id):
+                raise ApiError(409, "report_exists", "Bu rapor adı başka bir modele ait.")
             version = (ds.version + 1) if ds else 1
             if ds:
                 ds_id = ds.id
@@ -1650,8 +1733,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             c.execute(db.datasets.update().where(db.datasets.c.id == ds_id).values(
                 version=version, model_yaml=model_yaml, snapshot=str(target / "data.duckdb"),
                 size_bytes=data_size, published_by=user["id"], published_at=db.now()))
-            rp = c.execute(select(db.reports).where(
-                and_(db.reports.c.workspace_id == wid, db.reports.c.name == name))).first()
+            rp = previous_report
             if rp:
                 rid, rversion = rp.id, rp.version + 1
                 c.execute(db.reports.update().where(db.reports.c.id == rid).values(
@@ -1686,6 +1768,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         result = json.loads(session.result)
         if ("prepared_id" in result) != is_prepared:
             raise ApiError(409, "upload_completed", "Bu yükleme farklı bir yayın türüyle tamamlandı.")
+        if "failure" in result:
+            raise ApiError(**result["failure"])
         return result
 
     def lock_upload(c, wid, user, key):
@@ -1700,10 +1784,27 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         require_publish(wid, user)
         if body.size > MAX_UPLOAD:
             raise ApiError(413, "too_large", "Dosya 2 GB sınırını aşıyor")
-        key = uuid4().hex
+        key = body.prepared_attempt.hex if body.prepared_attempt else uuid4().hex
         with engine.begin() as c:
-            c.execute(uploads.insert().values(id=key, workspace_id=wid, user_id=user["id"], size=body.size))
+            if body.prepared_attempt:
+                session = lock_upload(c, wid, user, key)
+                if session.result or session.size not in (0, body.size) or not c.scalar(select(db.prepared_runs.c.id)
+                        .where(db.prepared_runs.c.upload_id == key, db.prepared_runs.c.status == "running")):
+                    raise ApiError(409, "invalid_attempt", "Hazırlama denemesi bu yükleme için kullanılamıyor.")
+                c.execute(uploads.update().where(uploads.c.id == key).values(size=body.size))
+            else:
+                c.execute(uploads.insert().values(id=key, workspace_id=wid, user_id=user["id"], size=body.size))
         return {"id": key, "chunk_size": CHUNK_SIZE}
+
+    @app.post("/api/workspaces/{wid}/prepared-attempts", status_code=201)
+    def begin_preparation(wid: int, body: PreparedAttempt, user: dict = Depends(current_user)):
+        require_publish(wid, user)
+        key = uuid4().hex
+        target = PreparedTarget.model_validate(body.model_dump(exclude={"tables"}))
+        with engine.begin() as c:
+            c.execute(uploads.insert().values(id=key, workspace_id=wid, user_id=user["id"], size=0))
+            run = prepared.begin_run(c, wid, user, target, key, [t.summary() for t in body.tables])
+            return {"id": key, "run_id": run.id, "prepared_id": run.dataset_id}
 
     def write_part(wid, user, key, offset, data):
         with engine.begin() as c:
@@ -1754,27 +1855,58 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 session = lock_upload(c, wid, user, uid.hex)
                 if session.result:
                     return cached_upload_result(session, target is not None)
-                if session.received != session.size:
-                    raise ApiError(409, "upload_incomplete", "Dosyanın tüm parçaları henüz yüklenmedi")
-                try:
-                    os.link(path, incoming)
-                except OSError:
-                    shutil.copyfile(path, incoming)
-            if target is None:
-                result = publish_staged(wid, user, stage, uid.hex)
-            else:
-                result = prepared.publish(wid, user, stage, target, uid.hex, lock_upload, cached_upload_result)
+                if target is None and c.scalar(select(db.prepared_runs.c.id).where(db.prepared_runs.c.upload_id == uid.hex)):
+                    raise ApiError(409, "run_target", "Bu yükleme hazırlanmış veri yayınına aittir.")
+                run = prepared.begin_run(c, wid, user, target, uid.hex) if target is not None else None
+                error = None
+                if not session.size or session.received != session.size:
+                    error = ApiError(409, "upload_incomplete", "Dosyanın tüm parçaları henüz yüklenmedi")
+                else:
+                    try:
+                        try:
+                            os.link(path, incoming)
+                        except OSError:
+                            shutil.copyfile(path, incoming)
+                    except OSError:
+                        if run is None:
+                            raise
+                        error = ApiError(400, "prepared_invalid", "Yüklenen veri paketi okunamadı.")
+                        prepared.fail_run(c, uid.hex, error)
+            try:
+                if error:
+                    raise error
+                if target is None:
+                    result = publish_staged(wid, user, stage, uid.hex)
+                else:
+                    result = prepared.publish(wid, user, stage, target, run, lock_upload, cached_upload_result, bound_model_changed)
+            except ApiError:
+                if run is not None:
+                    with engine.connect() as c:
+                        terminal = c.scalar(select(uploads.c.result).where(uploads.c.id == uid.hex))
+                    if terminal:
+                        with suppress(PermissionError):
+                            path.unlink(missing_ok=True)
+                raise
         with suppress(PermissionError):
             path.unlink(missing_ok=True)
         return result
 
     @app.delete("/api/workspaces/{wid}/publish/uploads/{uid}")
-    def abort_upload(wid: int, uid: UUID, user: dict = Depends(current_user)):
+    def abort_upload(wid: int, uid: UUID,
+                     reason: Literal["busy", "prepared_invalid", "publish_too_large", "local_io", "transfer"] | None = None,
+                     user: dict = Depends(current_user)):
         require_publish(wid, user)
         with engine.begin() as c:
             session = lock_upload(c, wid, user, uid.hex)
             if session.result:
                 return {"cancelled": False}
+            message = {None: "Hazırlama veya dosya aktarımı iptal edildi.",
+                       "busy": "Desktop'ta içe alma veya yenileme sürüyor.",
+                       "prepared_invalid": "Desktop hazırlanmış tabloları veri paketine yazamadı.",
+                       "publish_too_large": "Hazırlanmış veri paketi 2 GB sınırını aşıyor.",
+                       "local_io": "Desktop geçici veri dosyasını okuyamadı veya yazamadı.",
+                       "transfer": "Veri paketinin sunucuya aktarımı tamamlanamadı."}[reason]
+            prepared.fail_run(c, uid.hex, ApiError(409, "prepared_cancelled", message))
             c.execute(uploads.delete().where(uploads.c.id == uid.hex))
         (upload_dir / f"{uid.hex}.part").unlink(missing_ok=True)
         return {"cancelled": True}
@@ -1789,11 +1921,19 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             raise FORBIDDEN("Bu rapor sizinle paylaşılmamış")
         return rp, role
 
+    def report_model(c, model_id):
+        models, bound = db.datasets, db.semantic_bindings
+        ds = c.execute(select(models, bound.c.data_version).outerjoin(bound).where(models.c.id == model_id)).one()
+        summary = {"id": ds.id, "name": ds.name, "version": ds.version}
+        if ds.data_version is not None:
+            summary["data_version"] = ds.data_version
+        return ds, summary
+
     @app.get("/api/reports/{rid}")
     def get_report(rid: int, user: dict = Depends(current_user)):
         with engine.connect() as c:
             rp, role = load_report(c, rid, user)
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == rp.dataset_id)).first()
+            ds, dataset = report_model(c, rp.dataset_id)
             ws = c.execute(select(db.workspaces).where(db.workspaces.c.id == rp.workspace_id)).first()
             by = user_name(c, rp.published_by)
             rls = rls_roles(c, user, ds, role, model_role_names(ds))
@@ -1802,7 +1942,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             "published_by": by, "role": role, "role_label": ROLE_LABEL[role], "can_share": role in ("admin", "member"),
             "rls_roles": rls,
             "workspace": {"id": ws.id, "name": ws.name},
-            "dataset": {"id": ds.id, "name": ds.name, "version": ds.version},
+            "dataset": dataset,
             "definition": _published_definition(rp.definition),
         }
 
@@ -1832,18 +1972,23 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
                 if ds is None:
                     raise NOT_FOUND("Anlam modeli")
-                cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
-                model = cached.model
-                roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
                 keyed = any(p.key for p in template.params)
                 if body.latest and not keyed:
                     raise ApiError(400, "paginated", "Son belge için bir anahtar parametre seçin.")
+                if not ds.snapshot:
+                    return ds, library, None, None, [], None, role
+                cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
+                model = cached.model
+                roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
                 tables = document_tables(model, library, template, principal, roles) if keyed else []
                 target = document_path(ds.snapshot, tables) if any(t.sorgu for t in tables) else None
-                return ds, library, cached, roles, tables, target
+                return ds, library, cached, roles, tables, target, role
 
         def render(expected_path=None):
-            ds, library, cached, roles, _, target = context()
+            ds, library, cached, roles, _, target, role = context()
+            if cached is None:
+                with query_context(ds.id, user, role) as (model, eng, active_roles, _):
+                    return run_paginated(library, body, SnapshotSource(model, eng, principal, active_roles))
             if expected_path and target != expected_path:
                 raise ApiError(409, "snapshot_changed", "Belge yenilenirken model değişti. Son belgeyi yeniden açın.")
             if target:
@@ -1861,7 +2006,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             target = None
             latest_from_snapshot = False
             if body.latest:
-                ds, library, cached, roles, tables, target = await asyncio.to_thread(context)
+                ds, library, cached, roles, tables, target, _ = await asyncio.to_thread(context)
                 latest_from_snapshot = True
                 if target:
                     template = library.latest()[body.report]
@@ -1966,24 +2111,49 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             with gateway_lock:
                 document_transfers.pop(gid, None)
 
+    @contextmanager
+    def query_context(dataset_id, user, role):
+        with ExitStack() as lifetime:
+            with publish_lock, engine.connect() as c:
+                ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
+                if ds is None:
+                    raise NOT_FOUND("Anlam modeli")
+                bound = None
+                revision = f"{ds.id}:{ds.version}"
+                if not ds.snapshot:
+                    b, v = db.semantic_bindings, db.prepared_versions
+                    # Diğer sunucu süreçlerinde de temizliği dosyalar açılana kadar sırala.
+                    if c.dialect.name == "sqlite":
+                        c.rollback()
+                        c.exec_driver_sql("BEGIN IMMEDIATE")
+                    else:
+                        assets = db.prepared_datasets
+                        c.execute(select(assets.c.id).join(b, b.c.prepared_id == assets.c.id)
+                                  .where(b.c.model_id == dataset_id).with_for_update(read=True, of=assets)).one()
+                    bound = c.execute(select(db.datasets, b.c.data_version, v.c.storage_key, v.c.tables_json)
+                        .join(b, b.c.model_id == db.datasets.c.id)
+                        .join(v, (v.c.dataset_id == b.c.prepared_id) & (v.c.version == b.c.data_version))
+                        .where(db.datasets.c.id == dataset_id)).one()
+                    ds = bound
+                    revision = f"{ds.id}:{ds.version}:{bound.data_version}"
+                cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot, bound=bound, root=prepared.root)
+                model = cached.model
+                roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
+                if bound is not None:
+                    eng = lifetime.enter_context(cached.query())
+            if bound is None:
+                eng = lifetime.enter_context(cached.query())
+            yield model, eng, roles, revision
+
     def dataset_query(user: dict, dataset_id: int, role: str, q: VisualQuery, definition: str | None = None) -> dict:
-        """Görsel sorgusu; İzleyiciye RLS rolleri uygulanır (rapor ve App ortak)."""
-        with publish_lock, engine.connect() as c:
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == dataset_id)).first()
-            if ds is None:
-                raise NOT_FOUND("Anlam modeli")
-            cached = engines.get(ds.id, ds.version, ds.model_yaml, ds.snapshot)
-            model = cached.model
-            roles = rls_roles(c, user, ds, role, [r.ad for r in model.tanim.roller])
         try:
-            with cached.query() as eng:
+            with query_context(dataset_id, user, role) as (model, eng, roles, data_revision):
                 config = Report.model_validate(json.loads(definition)) if (q.analytics or q.scenario) and definition else None
                 analytics = config.analytics if config else None
                 scenarios = config.scenarios if config else None
-                if roles is None:
-                    return run_visual_query(model, eng, q, revision=f"{ds.id}:{ds.version}:{user['id']}:{role}", analytics=analytics, scenarios=scenarios, data_revision=f"{ds.id}:{ds.version}")
-                # RLS: rol filtreleri her sorguya eklenir; USERPRINCIPALNAME() oturumdaki e-posta
-                return run_visual_query(model, eng, q, user=UserInfo(upn=user["email"]), roles=roles, revision=f"{ds.id}:{ds.version}:{user['id']}:{role}", analytics=analytics, scenarios=scenarios, data_revision=f"{ds.id}:{ds.version}")
+                return run_visual_query(model, eng, q, user=UserInfo(upn=user["email"]) if roles is not None else None,
+                                        roles=roles, revision=f"{data_revision}:{user['id']}:{role}",
+                                        analytics=analytics, scenarios=scenarios, data_revision=data_revision)
         except QueryError as e:
             raise ApiError(400, "query_error", "Görsel sorgusu çalıştırılamadı", str(e)) from e
 
@@ -2506,6 +2676,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         hub.emit({"type": "report", "report_id": rid, "version": version, "dataset_id": dataset_id,
                   "dataset_version": dataset_version}, allowed)
 
+    def bound_model_changed(dataset_id: int, version: int) -> None:
+        engines.drop(dataset_id)
+        notify_dataset(dataset_id, version)
+
     def notify_dataset(dataset_id: int, version: int) -> None:
         """Yenilenen veri hem rapor hem de dondurulmuş App tasarımında yeniden sorgulanır."""
         def allowed(uid: int) -> bool:
@@ -2819,11 +2993,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     def get_app_item(aid: int, iid: int, user: dict = Depends(current_user)):
         with engine.connect() as c:
             a, role, it, dsid = load_item(c, aid, iid, user)
-            ds = c.execute(select(db.datasets).where(db.datasets.c.id == dsid)).first()
+            ds, dataset = report_model(c, dsid)
             rls = rls_roles(c, user, ds, role, model_role_names(ds))
         return {
             "id": it.id, "title": it.title, "report_version": it.report_version, "rls_roles": rls,
-            "dataset": {"id": ds.id, "name": ds.name, "version": ds.version},
+            "dataset": dataset,
             "definition": _published_definition(it.definition),
         }
 

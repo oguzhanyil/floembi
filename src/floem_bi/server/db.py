@@ -48,7 +48,7 @@ members = Table(
     Column("role", String(16), nullable=False),
 )
 
-# Anlam modeli (Power BI "semantic model" / dataset): model + veri anlık görüntüsü
+# Semantik model: yerel anlık görüntü veya semantic_bindings üzerinden hazırlanmış veri.
 datasets = Table(
     "datasets", metadata,
     Column("id", Integer, primary_key=True),
@@ -56,7 +56,7 @@ datasets = Table(
     Column("name", String(200), nullable=False),
     Column("version", Integer, nullable=False, default=1),
     Column("model_yaml", Text, nullable=False),
-    Column("snapshot", String(500), nullable=False),          # data.duckdb yolu (sürüm klasörü)
+    Column("snapshot", String(500), nullable=False),          # Birleşik yayında data.duckdb yolu
     Column("size_bytes", Integer, nullable=False, default=0),
     Column("published_by", Integer, ForeignKey("users.id"), nullable=False),
     Column("published_at", DateTime(timezone=True), nullable=False, default=now),
@@ -90,6 +90,45 @@ prepared_pins = Table(
     Column("version", Integer, primary_key=True),
     Column("reference", String(128), primary_key=True),
     ForeignKeyConstraint(["dataset_id", "version"], ["prepared_versions.dataset_id", "prepared_versions.version"]),
+)
+
+quality_rule_sets = Table(
+    "quality_rule_sets", metadata,
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id"), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("rules_json", Text, nullable=False),
+    Column("created_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
+prepared_runs = Table(
+    "prepared_runs", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("dataset_id", String(32), ForeignKey("prepared_datasets.id"), nullable=False, index=True),
+    Column("upload_id", String(32), nullable=False, unique=True),
+    Column("target_json", Text, nullable=False),
+    Column("trigger", String(16), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False, default=now),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("rule_version", Integer, nullable=False),
+    Column("status", String(16), nullable=False, default="running"),
+    Column("data_version", Integer),
+    Column("tables_json", Text, nullable=False, default="[]"),
+    Column("results_json", Text, nullable=False, default="[]"),
+    Column("error", Text, nullable=False, default=""),
+    UniqueConstraint("dataset_id", "data_version"),
+)
+
+semantic_bindings = Table(
+    "semantic_bindings", metadata,
+    Column("model_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("prepared_id", String(32), nullable=False, index=True),
+    Column("policy", String(24), nullable=False),
+    Column("data_version", Integer, nullable=False),
+    Column("checked_version", Integer, nullable=False),
+    Column("issue", Text, nullable=False, default=""),
+    ForeignKeyConstraint(["prepared_id", "data_version"], ["prepared_versions.dataset_id", "prepared_versions.version"]),
 )
 
 reports = Table(

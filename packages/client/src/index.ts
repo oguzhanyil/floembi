@@ -1027,6 +1027,18 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   preparedTargets(workspaceId: number) {
     return this.doc.request<PreparedDataset[]>("GET", `/publish/workspaces/${workspaceId}/prepared`);
   }
+  semanticSources(wid: number) {
+    return this.doc.request<{ sources: PreparedDataset[]; models: LinkedModel[] }>("GET", `/publish/workspaces/${wid}/semantic-sources`);
+  }
+  sourceVersions(id: string) {
+    return this.doc.request<{ version: number }[]>("GET", `/publish/prepared/${id}/versions`);
+  }
+  validateSemantic(wid: number, target: SemanticTarget) {
+    return this.doc.request<SemanticMatch>("POST", `/publish/workspaces/${wid}/semantic-publications?validate_only=true`, target);
+  }
+  publishSemantic(wid: number, target: SemanticTarget) {
+    return this.doc.request<SemanticMatch & { url: string; report_version: number }>("POST", `/publish/workspaces/${wid}/semantic-publications`, target);
+  }
   publishPrepared(workspaceId: number, target: { dataset_id: string | null; name: string; description: string }) {
     return this.doc.request<PreparedPublishResult>("POST", `/publish/workspaces/${workspaceId}/prepared`, target);
   }
@@ -1076,10 +1088,44 @@ export interface PreparedDataset {
   owner: string;
   owner_id: number;
   version: number;
-  refreshed_at: string;
+  refreshed_at: string | null;
+}
+
+export interface QualityRule {
+  kind: "not_null" | "unique" | "range" | "allowed" | "min_rows";
+  severity: "critical" | "warning"; description: string; table: string; column?: string;
+  minimum?: string; maximum?: string; min_rows?: number; allowed?: string[];
+}
+export interface QualityRuleSet { version: number; rules: QualityRule[] }
+export type RunStatus = "running" | "succeeded" | "warning" | "failed";
+export type PreparedQualityStatus = "succeeded" | "warning" | "no_rules";
+export interface PreparedRun {
+  id: number; dataset_id: string; status: RunStatus; trigger: "publish" | "refresh"; user_id: number; user: string;
+  started_at: string; finished_at: string | null; rule_version: number; data_version: number | null; error: string;
+}
+export interface PreparedRunDetail extends PreparedRun {
+  tables: { table: string; rows: number | null; source: string | null; connection_id: string | null; selection: string | null; steps: string[] }[];
+  results: { rule: QualityRule; violations: number | null; observed_rows?: number; passed: boolean;
+    message: string; execution_error?: boolean; samples: { row: number; value: string | null }[] }[];
+}
+
+export interface SemanticBinding {
+  prepared_id: string; policy: "latest_compatible" | "fixed"; data_version: number; checked_version: number; issue: string;
+}
+export type LinkedModel = PublishedItem & { binding: SemanticBinding };
+export interface SemanticTarget {
+  prepared_id: string; model_name: string; report_name: string;
+  action: "create" | "reuse" | "update"; model_id: number | null; expected_version: number | null;
+  policy: SemanticBinding["policy"]; fixed_version: number | null;
+}
+export interface SemanticMatch {
+  data_version: number; issue: string; tables: { table: string; source: string; columns: string[] }[];
 }
 
 export interface PreparedPublishResult {
+  quality_status?: PreparedQualityStatus;
+  run_id?: number;
+  rule_version?: number;
   prepared_id: string;
   name: string;
   version: number;
@@ -1103,7 +1149,7 @@ export interface PreparedVersion {
 export interface WorkspaceContent {
   workspace: WorkspaceInfo;
   prepared_datasets?: PreparedDataset[];
-  datasets: (PublishedItem & { size_bytes: number; gateway_ready: boolean; gateway_source_count: number })[];
+  datasets: (PublishedItem & { size_bytes: number; gateway_ready: boolean; gateway_source_count: number; binding?: SemanticBinding })[];
   reports: (PublishedItem & { dataset_id: number })[];
   app: AppSummary | null;
 }
@@ -1125,7 +1171,7 @@ export interface PublishedReport {
   role: string;
   role_label: string;
   workspace: { id: number; name: string };
-  dataset: { id: number; name: string; version: number };
+  dataset: { id: number; name: string; version: number; data_version?: number };
   definition: ReportDefinition;
   /** Paylaş düğmesi: çalışma alanı Yöneticisi ve Üyesi */
   can_share?: boolean;
@@ -1173,7 +1219,7 @@ export interface AppItemView {
   title: string;
   report_version: number;
   rls_roles: string[] | null;
-  dataset: { id: number; name: string; version: number };
+  dataset: PublishedReport["dataset"];
   definition: ReportDefinition;
 }
 
@@ -1427,8 +1473,23 @@ export class WebClient {
     return this.http.request<WorkspaceContent>("GET", `/api/workspaces/${workspaceId}/content`);
   }
   preparedDataset(id: string) {
-    return this.http.request<PreparedDataset & { versions: { version: number; published_at: string }[] }>(
+    return this.http.request<PreparedDataset & { quality_status?: PreparedQualityStatus | null; last_run?: Pick<PreparedRun, "id" | "status"> | null;
+      versions: { version: number; published_at: string }[];
+      models?: { id: number; name: string; version: number; binding: SemanticBinding; reports: { id: number; name: string }[] }[] }>(
       "GET", `/api/prepared-datasets/${id}`);
+  }
+  qualityRules(id: string) {
+    return this.http.request<QualityRuleSet>("GET", `/api/prepared-datasets/${id}/quality-rules`);
+  }
+  saveQualityRules(id: string, version: number, rules: QualityRule[]) {
+    return this.http.request<QualityRuleSet>("PUT", `/api/prepared-datasets/${id}/quality-rules`, { expected_version: version, rules });
+  }
+  preparedRuns(id: string, before?: number) {
+    return this.http.request<{ items: PreparedRun[]; next_before: number | null }>("GET",
+      `/api/prepared-datasets/${id}/runs${before ? `?before=${before}` : ""}`);
+  }
+  preparedRun(id: string, run: number) {
+    return this.http.request<PreparedRunDetail>("GET", `/api/prepared-datasets/${id}/runs/${run}`);
   }
   preparedVersion(id: string, version: number) {
     return this.http.request<PreparedVersion>("GET", `/api/prepared-datasets/${id}/versions/${version}`);

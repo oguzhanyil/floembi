@@ -12,11 +12,11 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from .importer.loader import qident
 from .publication import MAX_UPLOAD
-from .transform.steps import Adim
+from .transform.steps import ADIM_ADI, Adim
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -29,6 +29,41 @@ class PreparedTarget(_Contract):
     dataset_id: UUID | None = None
     name: Name
     description: str = Field(default="", max_length=2000)
+
+
+class PlannedTable(_Contract):
+    table: Name
+    source: Name | None = None
+    connection_id: Name | None = None
+    selection: Literal["table", "query"] | None = None
+    steps: list[Name] = Field(default_factory=list, max_length=200)
+
+    def summary(self, rows=None):
+        return {**self.model_dump(), "rows": rows, "steps": [ADIM_ADI.get(s, "Tanımsız adım") for s in self.steps]}
+
+
+class PreparedAttempt(PreparedTarget):
+    tables: list[PlannedTable] = Field(default_factory=list, max_length=1024)
+
+
+def preparation_plan(doc):
+    """Dosya aktarımı kesilse de bağlantı ve adım referansları geçmişte kalır."""
+    with doc.lock:
+        sources = {s.id: s.tur for s in doc.tanim.veri_kaynaklari}
+        plan = []
+        if len(doc.tanim.tablolar) > 1024:
+            return plan  # Paket doğrulaması bu denemeyi ayrıntılı hatayla sonlandırır.
+        for table in doc.tanim.tablolar:
+            query = table.sorgu
+            try:
+                item = PlannedTable(table=table.ad, connection_id=query.kaynak if query else None,
+                                    source=sources.get(query.kaynak) if query else None,
+                                    selection=("query" if query.sql else "table") if query else None,
+                                    steps=[s.get("tur", "") for s in query.adimlar] if query else [])
+            except ValidationError:
+                continue  # Geçersiz tarif, yayın denemesinin açılmasını engellememeli.
+            plan.append(item.model_dump())
+        return plan
 
 
 class SourceReference(_Contract):
@@ -91,7 +126,7 @@ def export_snapshot(doc, archive: Path) -> None:
         package.writestr("manifest.json", manifest.model_dump_json())
 
 
-def validate_snapshot(archive: Path, destination: Path) -> list[dict]:
+def validate_snapshot(archive: Path, destination: Path, *, observed: list[dict] | None = None) -> list[dict]:
     """Sabit üye adlarını kullanır. Kataloğu istemcinin sayımlarından bağımsız üretir."""
     try:
         with ZipFile(archive) as package:
@@ -106,8 +141,9 @@ def validate_snapshot(archive: Path, destination: Path) -> list[dict]:
                 raise PreparedFileError("Veri paketinin tablo listesi içerikle uyuşmuyor.")
             if len({t.name.casefold() for t in manifest.tables}) != len(files):
                 raise PreparedFileError("Tablo adları benzersiz olmalıdır.")
-            result = []
-            for recipe, filename in zip(manifest.tables, files):
+            result = observed if observed is not None else []
+            result.extend({**recipe.model_dump(mode="json"), "rows": None, "columns": []} for recipe in manifest.tables)
+            for entry, recipe, filename in zip(result, manifest.tables, files, strict=True):
                 path = destination / filename
                 with package.open(filename) as source, path.open("xb") as out:
                     shutil.copyfileobj(source, out, length=1024 * 1024)
@@ -123,8 +159,7 @@ def validate_snapshot(archive: Path, destination: Path) -> list[dict]:
                     rows = sum(batch.num_rows for batch in parquet.iter_batches(batch_size=8192))
                     if rows != parquet.metadata.num_rows:
                         raise PreparedFileError(f"{recipe.name} satır sayısı doğrulanamadı.")
-                    result.append({**recipe.model_dump(mode="json"), "rows": rows,
-                                   "columns": [{"name": f.name, "type": str(f.type)} for f in schema]})
+                    entry.update(rows=rows, columns=[{"name": f.name, "type": str(f.type)} for f in schema])
             return result
     except PreparedFileError:
         raise

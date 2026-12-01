@@ -14,11 +14,13 @@ from sqlalchemy import select
 from ..connectors.base import json_value
 from ..prepared import PreparedFileError, validate_snapshot
 from ..transform.steps import ADIM_ADI
-from . import db
+from . import db, quality
 from .auth import CAN_PUBLISH
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
+from .semantic_binding import advance_models, binding_info
 
 assets, versions, pins = db.prepared_datasets, db.prepared_versions, db.prepared_pins
+runs = db.prepared_runs
 
 
 def prepared_retention():
@@ -59,7 +61,7 @@ class PreparedCatalog:
     def summary(row):
         return {"id": row.id, "workspace_id": row.workspace_id, "name": row.name,
                 "description": row.description, "owner": row.owner, "owner_id": row.owner_id,
-                "version": row.version, "refreshed_at": iso(row.refreshed_at)}
+                "version": row.version, "refreshed_at": iso(row.refreshed_at) if row.version else None}
 
     def asset(self, c, key, user, *, lock=False):
         # Bir sürümün sabitlenmesi, temizlenmesi ve başının ilerletilmesi aynı satırda sıralanır.
@@ -93,18 +95,69 @@ class PreparedCatalog:
                                             candidates, ~pinned).returning(versions.c.storage_key)
         return list(c.scalars(deletion))
 
-    def publish(self, wid, user, stage, target, upload_id, lock_upload, cached_result):
+    def begin_run(self, c, wid, user, target, upload_id, planned_tables=()):
+        """Yükleme kilidi altında bir kez kimlik ve kural sürümünü ayır."""
+        existing = c.execute(select(runs).where(runs.c.upload_id == upload_id)).first()
+        if existing:
+            if json.loads(existing.target_json) != target.model_dump(mode="json"):
+                raise ApiError(409, "run_target", "Bu hazırlama denemesi başka bir yayın hedefiyle başlatıldı.")
+            return existing
+        if self.role_in(c, user["id"], wid) not in CAN_PUBLISH:
+            raise FORBIDDEN()
+        if target.dataset_id:
+            key = target.dataset_id.hex
+            asset = self.asset(c, key, user, lock=True)
+            if asset.workspace_id != wid:
+                raise NOT_FOUND("Bu çalışma alanındaki veri kümesi")
+            trigger = "refresh" if asset.version else "publish"
+        else:
+            key, trigger = uuid4().hex, "publish"
+            c.execute(assets.insert().values(id=key, workspace_id=wid, owner_id=user["id"], version=0,
+                      name=target.name, description=target.description, refreshed_at=db.now()))
+        version = quality.rule_set(c, key)["version"]
+        c.execute(runs.insert().values(dataset_id=key, upload_id=upload_id, target_json=target.model_dump_json(),
+                  trigger=trigger, user_id=user["id"], rule_version=version, tables_json=json.dumps(planned_tables)))
+        return c.execute(select(runs).where(runs.c.upload_id == upload_id)).one()
+
+    @staticmethod
+    def fail_run(c, upload_id, error, tables=(), results=()):
+        run = c.execute(select(runs).where(runs.c.upload_id == upload_id)).first()
+        if run is None or run.status != "running":
+            return
+        c.execute(runs.update().where(runs.c.id == run.id).values(status="failed", finished_at=db.now(),
+                  error=error.message, tables_json=json.dumps(tables) if tables else run.tables_json,
+                  results_json=json.dumps(results)))
+        failure = {"status": error.status, "code": error.code, "message": error.message,
+                   "detail": f"Çalışma #{run.id}. Ayrıntıları veri kümesinin çalışma geçmişinde görebilirsiniz."}
+        c.execute(db.publish_uploads.update().where(db.publish_uploads.c.id == upload_id)
+                  .values(result=json.dumps({"prepared_id": run.dataset_id, "failure": failure})))
+
+    def publish(self, wid, user, stage, target, run, lock_upload, cached_result, notify_dataset):
+        key, upload_id = run.dataset_id, run.upload_id
         validated = stage / "validated"
-        validated.mkdir()
-        try:
-            tables = validate_snapshot(stage / "prepared.zip", validated)
-        except PreparedFileError as exc:
-            raise ApiError(400, "prepared_invalid", str(exc)) from exc
         storage_key = uuid4().hex
         location = self.root / storage_key
-        expired = []
-        with self.lock:
+        expired, summary, results = [], [], []
+        tables = []
+        moved = False
+        try:
+            validated.mkdir()
             try:
+                validate_snapshot(stage / "prepared.zip", validated, observed=tables)
+            except PreparedFileError as exc:
+                raise ApiError(400, "prepared_invalid", str(exc)) from exc
+            finally:
+                summary = quality.source_summary(tables)
+            with self.engine.connect() as c:
+                rules = quality.rule_set(c, key, run.rule_version)["rules"]
+            results = quality.check_rules(validated, tables, rules)
+            failed = [r for r in results if not r["passed"]]
+            if any(r.get("execution_error") for r in failed):
+                raise ApiError(500, "quality_error", "Kalite denetimi tamamlanamadı. Veri sürümü yayımlanmadı.")
+            if any(r["rule"]["severity"] == "critical" for r in failed):
+                raise ApiError(409, "quality_failed", "Kritik kalite kuralı başarısız. Veri sürümü yayımlanmadı.")
+            status = "warning" if failed else "succeeded"
+            with self.lock:
                 with self.engine.begin() as c:
                     if c.scalar(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update()) is None:
                         raise NOT_FOUND("Çalışma alanı")
@@ -114,37 +167,89 @@ class PreparedCatalog:
                     if session.result:
                         return cached_result(session, True)
                     now = db.now()
-                    fields = dict(name=target.name, description=target.description, refreshed_at=now)
-                    if target.dataset_id:
-                        key = target.dataset_id.hex
-                        row = self.asset(c, key, user, lock=True)
-                        if row.workspace_id != wid:
-                            raise NOT_FOUND("Bu çalışma alanındaki veri kümesi")
-                        number = row.version + 1
-                        c.execute(assets.update().where(assets.c.id == key).values(version=number, **fields))
-                    else:
-                        key, number = uuid4().hex, 1
-                        c.execute(assets.insert().values(id=key, workspace_id=wid, owner_id=user["id"],
-                                                         version=number, **fields))
+                    row = self.asset(c, key, user, lock=True)
+                    number = row.version + 1
+                    c.execute(assets.update().where(assets.c.id == key).values(version=number,
+                              name=target.name, description=target.description, refreshed_at=now))
                     self.root.mkdir(exist_ok=True)
                     validated.rename(location)
+                    moved = True
                     c.execute(versions.insert().values(dataset_id=key, version=number, storage_key=storage_key,
                               tables_json=json.dumps(tables, ensure_ascii=False), published_at=now, published_by=user["id"]))
-                    result = {"prepared_id": key, "workspace_id": wid, "version": number, "name": target.name}
+                    changed = advance_models(c, key, number, tables)
+                    c.execute(runs.update().where(runs.c.id == run.id).values(status=status, data_version=number,
+                              finished_at=now, tables_json=json.dumps(summary), results_json=json.dumps(results)))
+                    result = {"prepared_id": key, "workspace_id": wid, "version": number, "name": target.name,
+                              "run_id": run.id, "quality_status": status if results else "no_rules", "rule_version": run.rule_version}
                     c.execute(db.publish_uploads.update().where(db.publish_uploads.c.id == upload_id)
                               .values(result=json.dumps(result)))
                     if self.keep_versions > 0:
                         expired = self.remove_unprotected(c, key, number, versions.c.version <= number - self.keep_versions)
-            except Exception:
-                if not validated.exists():
-                    shutil.rmtree(location, ignore_errors=True)
-                raise
-            for old in expired:
-                shutil.rmtree(self.root / old, ignore_errors=True)
+        except Exception as exc:
+            if moved:
+                shutil.rmtree(location, ignore_errors=True)
+            error = exc if isinstance(exc, ApiError) else ApiError(500, "prepared_failed", "Hazırlanmış veri yayını tamamlanamadı.")
+            with self.engine.begin() as c:
+                session = lock_upload(c, wid, user, upload_id)
+                if session.result:
+                    return cached_result(session, True)
+                self.fail_run(c, upload_id, error, summary, results)
+            raise ApiError(error.status, error.code, error.message,
+                           f"Çalışma #{run.id}. Ayrıntıları veri kümesinin çalışma geçmişinde görebilirsiniz.") from None
+        for old in expired:
+            shutil.rmtree(self.root / old, ignore_errors=True)
+        for model_id, revision in changed:
+            notify_dataset(model_id, revision)
         return result
 
     def register(self, app, current_user):
         base = "/api/prepared-datasets/{dataset_id}"
+
+        @app.get(base + "/quality-rules")
+        def get_rules(dataset_id: UUID, version: int | None = Query(None, ge=0), user: dict = Depends(current_user)):
+            with self.engine.connect() as c:
+                self.asset(c, dataset_id.hex, user)
+                return quality.rule_set(c, dataset_id.hex, version)
+
+        @app.put(base + "/quality-rules")
+        def put_rules(dataset_id: UUID, body: quality.EditRules, user: dict = Depends(current_user)):
+            key = dataset_id.hex
+            with self.engine.begin() as c:
+                self.asset(c, key, user, lock=True)
+                current = quality.rule_set(c, key)
+                if current["version"] != body.expected_version:
+                    raise ApiError(409, "rules_changed", "Kalite kuralları değişti. Güncel sürümü yükleyin.")
+                definitions = [r.model_dump(mode="json", exclude_none=True) for r in body.rules]
+                if definitions == current["rules"]:
+                    return current
+                version = current["version"] + 1
+                c.execute(db.quality_rule_sets.insert().values(dataset_id=key, version=version,
+                          rules_json=json.dumps(definitions), created_by=user["id"]))
+                return {"version": version, "rules": definitions}
+
+        @app.get(base + "/runs")
+        def history(dataset_id: UUID, before: int | None = Query(None, gt=0),
+                    limit: int = Query(20, ge=1, le=50), user: dict = Depends(current_user)):
+            with self.engine.connect() as c:
+                self.asset(c, dataset_id.hex, user)
+                cols = (runs.c.id, runs.c.dataset_id, runs.c.status, runs.c.trigger, runs.c.user_id,
+                        runs.c.started_at, runs.c.finished_at, runs.c.rule_version, runs.c.data_version, runs.c.error)
+                query = select(*cols, db.users.c.name.label("user_name")).join(db.users).where(runs.c.dataset_id == dataset_id.hex)
+                if before:
+                    query = query.where(runs.c.id < before)
+                rows = c.execute(query.order_by(runs.c.id.desc()).limit(limit+1)).all()
+                return {"items": [quality.run_view(r) for r in rows[:limit]],
+                        "next_before": rows[limit-1].id if len(rows) > limit else None}
+
+        @app.get(base + "/runs/{run_id}")
+        def run_detail(dataset_id: UUID, run_id: int, user: dict = Depends(current_user)):
+            with self.engine.connect() as c:
+                self.asset(c, dataset_id.hex, user)
+                row = c.execute(select(runs, db.users.c.name.label("user_name")).join(db.users)
+                                .where(runs.c.dataset_id == dataset_id.hex, runs.c.id == run_id)).first()
+                if row is None:
+                    raise NOT_FOUND("Çalışma")
+                return quality.run_view(row, details=True)
 
         @app.get(base)
         def detail(dataset_id: UUID, user: dict = Depends(current_user)):
@@ -153,7 +258,22 @@ class PreparedCatalog:
                 asset = self.asset(c, key, user)
                 history = c.execute(select(versions.c.version, versions.c.published_at)
                                     .where(versions.c.dataset_id == key).order_by(versions.c.version.desc()))
-                return {**self.summary(asset), "versions": [
+                linked = {}
+                for r in c.execute(select(db.semantic_bindings, db.datasets.c.name, db.datasets.c.version,
+                            db.reports.c.id.label("rid"), db.reports.c.name.label("report_name"))
+                            .select_from(db.semantic_bindings).join(db.datasets).outerjoin(db.reports)
+                            .where(db.semantic_bindings.c.prepared_id == key).order_by(db.datasets.c.name, db.reports.c.name)):
+                    item = linked.setdefault(r.model_id, {"id": r.model_id, "name": r.name, "version": r.version,
+                                                         "binding": binding_info(r), "reports": []})
+                    if r.rid is not None:
+                        item["reports"].append({"id": r.rid, "name": r.report_name})
+                current = c.execute(select(runs.c.status, (runs.c.results_json != "[]").label("evaluated")).where(
+                    runs.c.dataset_id == key, runs.c.data_version == asset.version)).first()
+                last = c.execute(select(runs.c.id, runs.c.status).where(runs.c.dataset_id == key)
+                                 .order_by(runs.c.id.desc()).limit(1)).mappings().first()
+                status = (current.status if current.evaluated else "no_rules") if current else None
+                return {**self.summary(asset), "quality_status": status, "last_run": dict(last) if last else None,
+                        "models": list(linked.values()), "versions": [
                     {"version": v.version, "published_at": iso(v.published_at)} for v in history]}
 
         @app.get(base + "/versions/{number}")

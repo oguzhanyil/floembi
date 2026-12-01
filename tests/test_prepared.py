@@ -109,12 +109,14 @@ def test_immutable_publication_pin_cleanup_and_failure(server, tmp_path):
     upload = uploaded(server, admin, prepared_bytes([4]))
     event.listen(server.app_.state.db, "before_cursor_execute", reject_version)
     try:
-        with pytest.raises(RuntimeError, match="test metadata error"):
-            server.post(upload + "/prepared", headers=admin, json=target)
+        failed_commit = server.post(upload + "/prepared", headers=admin, json=target)
+        assert failed_commit.status_code == 500 and "test metadata error" not in failed_commit.text
     finally:
         event.remove(server.app_.state.db, "before_cursor_execute", reject_version)
     assert set((tmp_path / "srv/prepared").iterdir()) == before
-    assert server.get(base, headers=admin).json() == current
+    after = server.get(base, headers=admin).json()
+    assert after["last_run"]["status"] == "failed"
+    assert {**after, "last_run": current["last_run"]} == current
     assert server.get(old + "/tables/0/preview", headers=admin).json()["rows"] == [[1], [2]]
     assert server.get(base + "/versions/3/tables/0/preview", headers=admin).json()["rows"] == [[3]]
     assert server.delete(old, headers=admin).status_code == 409
@@ -152,6 +154,10 @@ def test_automatic_retention_respects_pins_and_persists_after_restart(tmp_path, 
         assert [v["version"] for v in restarted.get(base, headers=auth).json()["versions"]] == [3, 1]
         assert restarted.get(base + "/versions/1/tables/0/preview", headers=auth).json()["rows"] == [[1]]
         assert restarted.get(base + "/versions/2", headers=auth).status_code == 404
+        attempts = restarted.get(base + "/runs", headers=auth).json()["items"]
+        cleaned = next(run for run in attempts if run["data_version"] == 2)
+        retained = restarted.get(base + f"/runs/{cleaned['id']}", headers=auth).json()
+        assert retained["status"] == "succeeded" and retained["tables"][0]["rows"] == 1
         assert len(list((settings.data_dir / "prepared").iterdir())) == 2
 
 
@@ -175,6 +181,11 @@ def test_source_credentials_and_query_text_do_not_enter_export(client, server, t
         client.post("/publish/login", headers=H, json={"server_url": url, "email": YON[0], "password": YON[1]}).raise_for_status()
         receipt = client.post("/publish/workspaces/1/prepared", headers=H, json={"name": "Sorgu"})
         receipt.raise_for_status()
+    info = receipt.json()
+    history = server.get(f"/api/prepared-datasets/{info['prepared_id']}/runs/{info['run_id']}", headers=login(server, YON))
+    history.raise_for_status()
+    assert all(value not in history.text for value in (secret, "SAPSRV", "okuyucu", "password", "SELECT"))
+    assert history.json()["tables"][0]["selection"] == "query"
     with server.app_.state.db.connect() as c:
         metadata = c.scalar(select(db.prepared_versions.c.tables_json))
         assert secret not in metadata and "okuyucu" not in metadata and "SAPSRV" not in metadata
@@ -194,7 +205,7 @@ def test_existing_catalog_upgrade_keeps_report_access(server, floem_file):
     before = server.post(report + "/query", headers=viewer, json=query).json()["rows"]
     # Önceki sürümdeki metadata düzeni; yalnız testin özel SQLite veritabanını kullanır.
     with server.app_.state.db.begin() as c:
-        for table in (db.prepared_pins, db.prepared_versions, db.prepared_datasets):
+        for table in (db.semantic_bindings, db.prepared_pins, db.prepared_versions, db.prepared_datasets):
             table.drop(c)
     with TestClient(create_server(server.app_.state.settings)) as upgraded:
         content = upgraded.get("/api/workspaces/1/content", headers=admin).json()

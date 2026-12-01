@@ -14,13 +14,14 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlparse
 
 from nacl.public import PublicKey, SealedBox
 
-from ..document import DocumentError
+from ..document import DocumentError, JobConflict
 from ..publication import CHUNK_SIZE, MAX_UPLOAD, SINGLE_REQUEST_LIMIT
 
 TIMEOUT = 30
@@ -133,9 +134,10 @@ class PublishClient:
             raise DocumentError("Yayımlamak için floembi.app'te oturum açın", code="publish_unauthorized")
 
     # ------------------------------------------------------------------ yükleme
-    def _upload_parts(self, endpoint: str, path: Path, size: int, prepared_target: dict | None = None) -> dict:
+    def _upload_parts(self, endpoint: str, path: Path, size: int, prepared_target: dict | None = None,
+                      attempt: str | None = None) -> dict:
         try:
-            session = self._call("POST", endpoint + "/uploads", {"size": size})
+            session = self._call("POST", endpoint + "/uploads", {"size": size, **({"prepared_attempt": attempt} if attempt else {})})
         except DocumentError as e:
             if e.code in ("http_404", "http_405", "not_found"):
                 raise DocumentError("Büyük raporlar için yayın sunucusunu güncelleyin",
@@ -173,10 +175,9 @@ class PublishClient:
             if prepared_target is not None:
                 return retry("POST", "/prepared", body=prepared_target)
         except (DocumentError, OSError):
-            try:
-                self._call("DELETE", url)
-            except DocumentError:
-                pass  # Sunucu süresi dolan aktarımları temizler.
+            if attempt is None:
+                with suppress(DocumentError):
+                    self._call("DELETE", url)
             raise
         return retry("POST", "/complete")
 
@@ -187,12 +188,62 @@ class PublishClient:
             raise DocumentError("Veri kümesi yayımlamak için yayın sunucusunu güncelleyin.", code="server_update_required")
         return content["prepared_datasets"]
 
-    def publish_prepared(self, workspace_id: int, archive: Path, target: dict) -> dict:
+    def semantic_sources(self, wid: int) -> dict:
+        self._require()
+        content = self._call("GET", f"/api/workspaces/{wid}/content")
+        if "prepared_datasets" not in content:
+            raise DocumentError("Hazırlanmış veriye bağlanmak için yayın sunucusunu güncelleyin.", code="server_update_required")
+        return {"sources": [s for s in content["prepared_datasets"] if s["version"] > 0],
+                "models": [item for item in content["datasets"] if item.get("binding")]}
+
+    def source_versions(self, key) -> list[dict]:
+        self._require()
+        return self._call("GET", f"/api/prepared-datasets/{key.hex}")["versions"]
+
+    def semantic_publication(self, wid, body, validate):
+        self._require()
+        path = f"/api/workspaces/{wid}/semantic-publications"
+        try:
+            result = self._call("POST", path + ("/validate" if validate else ""), body)
+        except DocumentError as exc:
+            if exc.code in ("http_404", "http_405"):
+                raise DocumentError("Hazırlanmış veriye bağlanmak için yayın sunucusunu güncelleyin.", code="server_update_required") from exc
+            raise
+        if not validate:
+            result["url"] = f"{self.server_url}/reports/{result['report_id']}"
+        return result
+
+    @contextmanager
+    def preparation(self, wid: int, target: dict):
+        self._require()
+        try:
+            receipt = self._call("POST", f"/api/workspaces/{wid}/prepared-attempts", target)
+        except DocumentError as exc:
+            if exc.code not in ("http_404", "http_405"):
+                raise
+            yield None  # Önceki sunucular yalnız tamamlanan paketin hedefini alır.
+            return
+        attempt = uuid.UUID(receipt["id"]).hex
+        try:
+            yield attempt
+        except Exception as exc:
+            reason = "transfer"
+            if isinstance(exc, JobConflict):
+                reason = "busy"
+            elif isinstance(exc, DocumentError) and exc.code in ("prepared_invalid", "publish_too_large"):
+                reason = exc.code
+            elif isinstance(exc, OSError):
+                reason = "local_io"
+            with suppress(DocumentError):
+                self._call("DELETE", f"/api/workspaces/{wid}/publish/uploads/{attempt}?reason={reason}")
+            raise
+
+    def publish_prepared(self, workspace_id: int, archive: Path, target: dict, attempt=None) -> dict:
         self._require()
         size = archive.stat().st_size
         if size > MAX_UPLOAD:
             raise DocumentError("Veri paketi 2 GB sınırını aşıyor.", code="publish_too_large")
-        result = self._upload_parts(f"/api/workspaces/{workspace_id}/publish", archive, size, target)
+        result = self._upload_parts(f"/api/workspaces/{workspace_id}/publish", archive, size, target, attempt)
         result["url"] = f"{self.server_url}/prepared-datasets/{result['prepared_id']}"
         return result
 

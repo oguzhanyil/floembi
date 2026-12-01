@@ -4,6 +4,7 @@ import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
 import { ErrorBox } from "./ErrorBox";
 import { GatewaySettings } from "./GatewaySettings";
+import { SemanticPublishForm } from "./SemanticPublishForm";
 
 const CAN_PUBLISH = new Set(["admin", "member", "contributor"]);
 
@@ -29,7 +30,9 @@ export function PublishDialog({ mode, onClose }: {
   const [error, setError] = useState<UiError | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [dataOnly, setDataOnly] = useState(false);
+  const [kind, setKind] = useState("report");
+  const dataOnly = kind === "prepared";
+  const [linkedResult, setLinkedResult] = useState<{ url: string; name: string; version: number } | null>(null);
   const [preparedResult, setPreparedResult] = useState<PreparedPublishResult | null>(null);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export function PublishDialog({ mode, onClose }: {
   }, [workspaces, picked, settings]);
 
   useEffect(() => {
-    if (settings || dataOnly || picked === null || !session?.logged_in) return;
+    if (settings || kind !== "report" || picked === null || !session?.logged_in) return;
     let active = true;
     setGateways([]);
     setGatewayId(null);
@@ -64,7 +67,7 @@ export function PublishDialog({ mode, onClose }: {
       setGatewayId(registered.length === 1 ? registered[0].id : null);
     }).catch((e) => { if (active) setError(toUiError(e)); });
     return () => { active = false; };
-  }, [client, picked, session?.logged_in, settings, dataOnly]);
+  }, [client, picked, session?.logged_in, settings, kind]);
 
   const needsSave = !doc?.path || doc.dirty;
 
@@ -151,16 +154,21 @@ export function PublishDialog({ mode, onClose }: {
           </button>
         </header>
         <div className="modal-body form">
-          {!settings && !result && !preparedResult && <label>Yayın türü
-            <select disabled={!!busy} value={dataOnly ? "prepared" : "report"} onChange={e => {
-              setDataOnly(e.target.value === "prepared"); setError(null);
+          {!settings && !result && !preparedResult && !linkedResult && <label>Yayın türü
+            <select disabled={!!busy} value={kind} onChange={e => {
+              setKind(e.target.value); setError(null);
             }}>
               <option value="report">Rapor ve anlam modeli</option>
               <option value="prepared">Yalnız veri kümesini yayımla</option>
+              <option value="linked">Hazırlanmış veriye bağlı rapor yayımla</option>
             </select>
           </label>}
-          {preparedResult ? <div className="publish-done" role="status">
+          {linkedResult ? <div className="publish-done" role="status">
+            <p>{linkedResult.name} yayımlandı · Rapor sürümü {linkedResult.version}</p>
+            <a className="button primary" href={linkedResult.url} target="_blank" rel="noreferrer">Raporu aç</a>
+          </div> : preparedResult ? <div className="publish-done" role="status">
             <p><strong>{preparedResult.name}</strong> yayımlandı · Sürüm {preparedResult.version}</p>
+            {preparedResult.quality_status === "warning" && <p role="status">Kalite uyarısı var. Ayrıntıları veri kümesinin çalışma geçmişinde görebilirsiniz.</p>}
             <a className="button primary" href={preparedResult.url} target="_blank" rel="noreferrer">Veri kümesini aç</a>
           </div> : result && !settings ? (
             <div className="publish-done">
@@ -179,7 +187,7 @@ export function PublishDialog({ mode, onClose }: {
                 </p>
               )}
             </div>
-          ) : needsSave && !settings && !dataOnly ? (
+          ) : needsSave && !settings && kind === "report" ? (
             <>
               <p>Yayımlamadan önce raporu kaydetmeniz gerekiyor (yayımlanan, diske kaydedilmiş dosyadır).</p>
               <div>
@@ -264,7 +272,11 @@ export function PublishDialog({ mode, onClose }: {
               {picked !== null && dataOnly && <PreparedForm key={picked} workspace={picked} initialName={doc?.name ?? ""}
                 busy={!!busy} onBusy={value => setBusy(value ? "publish" : null)}
                 onResult={setPreparedResult} onError={showPublishError} />}
-              {picked !== null && !dataOnly && <div className="form">
+              {picked !== null && kind === "linked" && <SemanticPublishForm key={picked} wid={picked}
+                name={doc?.name ?? ""} revision={doc?.revision ?? 0} busy={!!busy}
+                onBusy={value => { if (value) setError(null); setBusy(value ? "publish" : null); }}
+                onError={showPublishError} onDone={setLinkedResult} />}
+              {picked !== null && kind === "report" && <div className="form">
                 <h3>Floemway</h3>
                 <button type="button" className="link inline-link" onClick={() => { setError(null); setManageFromPublish(true); }}>Floemway ayarları</button>
                 {gateways.length === 0 ? <p className="hint">Kayıtlı Floemway yok. Rapor yayımlanır; kaynak bağlantıları Floemway kaydından sonra bekler.</p> :
@@ -287,13 +299,13 @@ export function PublishDialog({ mode, onClose }: {
             setError(null);
             setManageFromPublish(false);
           }}>Yayına dön</button>}
-          {!settings && !dataOnly && !result && session?.logged_in && workspaces && !needsSave && (
+          {!settings && kind === "report" && !result && session?.logged_in && workspaces && !needsSave && (
             <button className="primary" onClick={publish} disabled={picked === null || !!busy}>
               {busy === "publish" ? "Yayımlanıyor…" : "Yayımla"}
             </button>
           )}
           <button onClick={onClose} disabled={!!busy || savingSettings}>
-            {settings || result || preparedResult ? "Kapat" : "İptal"}
+            {settings || result || preparedResult || linkedResult ? "Kapat" : "İptal"}
           </button>
         </footer>
       </div>

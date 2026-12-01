@@ -34,6 +34,27 @@ try {
   await dialog.getByRole("button", { name: "Yeni sürümü yayımla" }).click();
   await dialog.getByText(/Sürüm 2/).waitFor();
 
+  const modelName = "Cari anlam modeli";
+  const reports = ["Cari kart özeti", "Cari kart ayrıntısı"];
+  for (const [index, reportName] of reports.entries()) {
+    await dialog.getByRole("button", { name: "Kapat", exact: true }).last().click();
+    await desktop.getByRole("button", { name: /Yayımla/ }).first().click();
+    await dialog.getByLabel("Yayın türü").selectOption("linked");
+    if (index === 0) {
+      await dialog.getByLabel("Model adı").fill(modelName);
+    } else {
+      const models = dialog.getByRole("combobox", { name: /^Anlam modeli/ });
+      const model = models.locator("option").filter({ hasText: modelName });
+      await model.waitFor({ state: "attached" });
+      await models.selectOption(await model.getAttribute("value"));
+    }
+    await dialog.getByLabel("Rapor adı", { exact: true }).fill(reportName);
+    await dialog.getByRole("button", { name: "Tablo ve sütun eşleşmesini doğrula" }).click();
+    await dialog.getByText("Veri v2 ile uyumlu").waitFor();
+    await dialog.getByRole("button", { name: "Bağlı raporu yayımla" }).click();
+    await dialog.getByRole("link", { name: "Raporu aç" }).waitFor();
+  }
+
   const web = await browser.newPage();
   activePage = web;
   web.setDefaultTimeout(10000);
@@ -41,14 +62,52 @@ try {
   await web.getByLabel("E-posta", { exact: true }).fill(fixture.email);
   await web.getByLabel("Şifre", { exact: true }).fill(fixture.password);
   await web.getByRole("button", { name: "Oturum aç" }).click();
-  await web.getByRole("link", { name, exact: true }).click();
+  await web.getByRole("row").filter({ hasText: "Hazırlanmış veri kümesi" }).getByRole("link", { name, exact: true }).click();
   await web.getByRole("heading", { name, exact: true }).waitFor();
+  const linked = web.getByRole("listitem").filter({ has: web.getByText(modelName, { exact: true }) });
+  for (const report of reports) await linked.getByRole("link", { name: report, exact: true }).waitFor();
   await web.getByRole("combobox", { name: /^Sürüm/ }).selectOption("1");
   await web.getByRole("button", { name: "Sürümü sabitle" }).click();
   await web.getByRole("button", { name: "Sabitlemeyi kaldır" }).waitFor();
   await web.getByRole("button", { name: "İlk 25 satırı önizle" }).click();
   await web.getByRole("cell", { name: "Anadolu Gıda" }).waitFor();
   assert.equal(await web.getByRole("button", { name: "Sürümü temizle" }).count(), 0);
+
+  await web.getByRole("button", { name: "Kural ekle" }).click();
+  await web.getByRole("combobox", { name: /^Kural türü/ }).selectOption("min_rows");
+  await web.getByLabel("Açıklama", {exact: true}).fill("En az üç cari kart");
+  await web.getByLabel("En az satır").fill("3");
+  await web.getByRole("button", {name: "Kuralı kaydet"}).click();
+  await web.getByText(/Kural sürümü v1 · 1 kural/).waitFor();
+
+  async function publishAgain() {
+    activePage = desktop;
+    await desktop.getByRole("button", { name: /Yayımla/ }).first().click();
+    await dialog.getByLabel("Yayın türü").selectOption("prepared");
+    await existing.waitFor({ state: "attached" });
+    await target.selectOption(await existing.getAttribute("value"));
+    await dialog.getByRole("button", { name: "Yeni sürümü yayımla" }).click();
+  }
+  await dialog.getByRole("button", { name: "Kapat", exact: true }).last().click();
+  await publishAgain();
+  await dialog.getByText(/Kritik kalite kuralı başarısız/).waitFor();
+  await dialog.getByRole("button", { name: "İptal", exact: true }).click();
+  activePage = web;
+  await web.getByRole("button", { name: "Durumu yenile" }).click();
+  await web.getByText(/Son deneme · #\d+ · Başarısız/).waitFor();
+  await web.getByText(/Güncel veri sürümü v2/).waitFor();
+  await web.getByRole("row").filter({hasText:"Başarısız"}).getByRole("button").click();
+  await web.getByText("En az üç cari kart · Kritik · Başarısız").click();
+  await web.getByText("Eksik satır · 1").waitFor();
+  await web.getByRole("button", {name:"Düzenle", exact:true}).click();
+  await web.getByRole("combobox", {name:/^Seviye/}).selectOption("warning");
+  await web.getByRole("button", {name:"Kuralı kaydet"}).click();
+  await web.getByText(/Kural sürümü v2 · 1 kural/).waitFor();
+  await publishAgain();
+  await dialog.getByText(/Kalite uyarısı var/).waitFor();
+  activePage = web;
+  await web.getByRole("button", { name: "Durumu yenile" }).click();
+  await web.getByText(/Güncel veri sürümü v3 · Kalite: Uyarılı/).waitFor();
 } catch (error) {
   console.error((await activePage.locator("body").innerText()).slice(-1800));
   throw error;

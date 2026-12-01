@@ -287,7 +287,7 @@ function WorkspacePage({ id }: { id: number }) {
   const open = (it: (typeof items)[number]) => {
     if (it.kind === "Rapor") navigate(`/reports/${it.id}`);
     else if (it.kind === "Hazırlanmış veri kümesi") navigate(`/prepared-datasets/${it.id}`);
-    else if (canManage) navigate(`/datasets/${it.id}/refresh`);
+    else if (canManage) navigate(`/datasets/${it.id}/${it.binding ? "security" : "refresh"}`);
   };
   return (
     <div className="page-wrap">
@@ -323,7 +323,7 @@ function WorkspacePage({ id }: { id: number }) {
       ) : (
         <table className="items">
           <thead>
-            <tr><th>Ad</th><th>Tür</th><th>Sahibi</th><th>Son yayımlama</th><th>Sürüm</th></tr>
+            <tr><th>Ad</th><th>Tür</th><th>Sahibi</th><th>Son yayımlama</th><th>Sürüm</th><th>Veri bağı</th></tr>
           </thead>
           <tbody>
             {items.map((it) => (
@@ -336,7 +336,7 @@ function WorkspacePage({ id }: { id: number }) {
                 <td>
                   <span className={it.kind === "Rapor" ? "ico-report" : "ico-dataset"} aria-hidden /> {it.kind === "Hazırlanmış veri kümesi"
                     ? <Link to={`/prepared-datasets/${it.id}`}>{it.name}</Link> : it.name}
-                  {it.kind === "Anlam modeli" && canManage && <span className="muted small"> · Yenileme ve güvenlik</span>}
+                  {it.kind === "Anlam modeli" && canManage && <span className="muted small">{it.binding ? " · Güvenlik" : " · Yenileme ve güvenlik"}</span>}
                   {it.kind === "Anlam modeli" && it.gateway_source_count > 0 &&
                     <span className={it.gateway_ready ? "ok-text small" : "warn-text small"}>
                       {it.gateway_ready ? " · Floemway hazır" : " · Floemway bağlantısı bekliyor"}
@@ -344,8 +344,15 @@ function WorkspacePage({ id }: { id: number }) {
                 </td>
                 <td>{it.kind}</td>
                 <td>{it.published_by}</td>
-                <td>{when(it.published_at)}</td>
-                <td>{it.version}</td>
+                <td>{it.published_at ? when(it.published_at) : "Henüz yayımlanmadı"}</td>
+                <td>{it.version || "—"}</td>
+                <td>{it.kind === "Rapor" && data.datasets.find(d => d.id === it.dataset_id)?.name}
+                  {it.kind === "Anlam modeli" && it.binding && <>
+                    {data.workspace.role !== "viewer" && <Link to={`/prepared-datasets/${it.binding.prepared_id}`}>
+                      {data.prepared_datasets?.find(p => p.id === it.binding?.prepared_id)?.name ?? "Hazırlanmış veri"}
+                    </Link>} · Veri v{it.binding.data_version} ({it.binding.policy === "fixed" ? "sabit" : "en yeni uyumlu"})
+                    {it.binding.issue && <p className="warn-text">v{it.binding.checked_version} uyumsuz. {it.binding.issue}</p>}
+                  </>}</td>
               </tr>
             ))}
           </tbody>
@@ -703,6 +710,7 @@ function ReportPage({ id }: { id: number }) {
           <strong>{report.name}</strong>
           <span className="muted">
             {" "}· {report.workspace.name} · Son yayımlama {when(report.published_at)} ({report.published_by}) · sürüm {report.version}
+            {report.dataset.data_version && ` · Model v${report.dataset.version} · Veri v${report.dataset.data_version}`}
           </span>
         </div>
         <span className="spacer" />

@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 import pytest
 
+from floem_bi.connectors.base import ConnectionSpec
 from floem_bi.connectors.sqlserver import _SqlServerExtraction
 from floem_bi.demo.sapb1_live import SOURCE_ID, populate_model, queries
 from floem_bi.demo.sapb1_live_fixture import sample_company
@@ -36,6 +37,8 @@ def test_all_sources_rebind_and_match_posted_documents_and_periods(tmp_path):
             sql("UPDATE dbo.OADM SET CompnyName=N'İkinci sentetik şirket'")
 
             class FixtureConnector:
+                spec = ConnectionSpec("sqlserver", "ornek-sunucu", "ornek_sirket")
+
                 @contextmanager
                 def extract(self, source):
                     assert source.database == "ornek_sirket"

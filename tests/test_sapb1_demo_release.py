@@ -16,7 +16,9 @@ from floem_bi.demo.sapb1_live import SOURCE_ID, queries
 from floem_bi.desktop_service import create_app
 from floem_bi.desktop_service.connections import ConnectionStore
 from floem_bi.document import Document
+from floem_bi.prepared import export_snapshot
 from floem_bi.report import VisualQuery
+from test_prepared import uploaded
 from test_server import YON, login, publish, server
 
 
@@ -133,6 +135,39 @@ def test_publish_demo_and_open_report_and_quotation(server):
     for template in definition["paginated"]["reports"]:
         shown = server.post(route + "/paginated/run", headers=auth, json={"report": template["id"]})
         assert shown.is_success and shown.json()["navigation"]["current"] == "1210", shown.text
+
+
+def test_prepared_demo_matches_combined_measures_and_documents(server, tmp_path):
+    admin = login(server, YON)
+    combined = publish(server, admin, RELEASE)
+    combined.raise_for_status()
+    with closing(Document.open(tmp_path / "work", Path(RELEASE))) as doc:
+        archive = tmp_path / "demo.zip"
+        export_snapshot(doc, archive)
+        upload = uploaded(server, admin, archive.read_bytes())
+        source = server.post(upload + "/prepared", headers=admin, json={"name": "Demo tabloları"})
+        source.raise_for_status()
+        semantic = server.post("/api/workspaces/1/semantic-publications", headers=admin, json={
+            "target": {"prepared_id": source.json()["prepared_id"], "model_name": "Bağlı model", "report_name": "Bağlı demo"},
+            "semantic_model": doc.tanim.model_dump(mode="json"),
+            "report": dict(doc.content.report, paginated=doc.content.paginated.model_dump(mode="json")),
+        })
+        assert semantic.is_success, semantic.text
+        routes = [f"/api/reports/{reply.json()['report_id']}" for reply in (combined, semantic)]
+        for table in doc.tanim.tablolar:
+            for measure in table.olculer:
+                query = {"values": [{"measure": measure.ad}]}
+                a, b = [server.post(route + "/query", headers=admin, json=query) for route in routes]
+                assert a.is_success and b.is_success, (measure.ad, a.text, b.text)
+                expected, actual = (r.json()["rows"] for r in (a, b))
+                assert len(expected) == len(actual), measure.ad
+                for (v,), (w,) in zip(expected, actual, strict=True):
+                    assert w == (pytest.approx(v) if isinstance(v, (int, float)) else v), measure.ad
+        for template in doc.content.paginated.reports:
+            a, b = [server.post(route + "/paginated/run", headers=admin, json={"report": template.id}) for route in routes]
+            assert a.is_success and b.is_success, template.id
+            for key in ("count", "navigation"):
+                assert a.json()[key] == b.json()[key], template.id
 
 
 def test_statement_periods_and_closing_entry(tmp_path):

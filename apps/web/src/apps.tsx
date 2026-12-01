@@ -201,7 +201,9 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
         {item && current && item.id === current.id && (
           <div className="report-page">
             <div className="report-bar">
-              <div><strong>{item.title}</strong></div>
+              <div><strong>{item.title}</strong>
+                {item.dataset.data_version && <span className="muted"> · Model v{item.dataset.version} · Veri v{item.dataset.data_version}</span>}
+              </div>
               <span className="spacer" />
               {notice && <span className="live-note" role="status">⟳ {notice}</span>}
               {item.rls_roles && (

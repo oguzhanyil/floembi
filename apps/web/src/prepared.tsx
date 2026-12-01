@@ -1,6 +1,7 @@
 import type { PreparedVersion, WebClient } from "@floem/client";
 import { useEffect, useState } from "react";
 import { Link, useSession } from "./session";
+import { QualityPanel, statusLabel } from "./quality";
 
 const date = (value: string) => new Date(value).toLocaleString("tr-TR");
 const message = (e: unknown) => e instanceof Error ? e.message : "Veri kümesi açılamadı.";
@@ -25,13 +26,23 @@ export function PreparedPage({ id }: { id: string }) {
       <Link to={`/workspaces/${dataset.workspace_id}`}>Çalışma alanına dön</Link>
       <h1>{dataset.name}</h1>
       {dataset.description && <p>{dataset.description}</p>}
-      <p>Hazırlanmış veri kümesi · Sahibi {dataset.owner} · Güncel sürüm {dataset.version}</p>
-      <p>Son başarılı yenileme {date(dataset.refreshed_at)}</p>
-      <label>Sürüm <select value={number} onChange={e => setNumber(Number(e.target.value))}>
+      <p>Hazırlanmış veri kümesi · Sahibi {dataset.owner}</p>
+      <p>{dataset.version ? `Güncel veri sürümü v${dataset.version} · Kalite: ${dataset.quality_status ? statusLabel[dataset.quality_status] : "Ölçülmedi"}` : "Henüz yayımlanmış veri sürümü yok."}</p>
+      <p>Son deneme · {dataset.last_run ? `#${dataset.last_run.id} · ${statusLabel[dataset.last_run.status]}` : "Kayıt yok"}</p>
+      {dataset.refreshed_at && <p>Son başarılı yenileme {date(dataset.refreshed_at)}</p>}
+      <button onClick={() => setRevision(n => n + 1)}>Durumu yenile</button>
+      {!!dataset.models?.length && <section><h2>Bağlı anlam modelleri ve raporlar</h2><ul>{dataset.models.map(m =>
+        <li key={m.id}><strong>{m.name}</strong> · Model v{m.version} · Veri v{m.binding.data_version}
+          {m.binding.policy === "fixed" ? " (sabit)" : " (en yeni uyumlu)"}
+          {m.binding.issue && <p className="warn-text">Veri v{m.binding.checked_version} uyumsuz. {m.binding.issue}</p>}
+          <ul>{m.reports.map(r => <li key={r.id}><Link to={`/reports/${r.id}`}>{r.name}</Link></li>)}</ul>
+        </li>)}</ul></section>}
+      <QualityPanel key={id} id={id} version={dataset.version} revision={revision} />
+      {number > 0 && <><label>Sürüm <select value={number} onChange={e => setNumber(Number(e.target.value))}>
         {dataset.versions.map(v => <option value={v.version} key={v.version}>v{v.version} · {date(v.published_at)}</option>)}
       </select></label>
       <VersionView key={number} id={id} number={number} current={number === dataset.version}
-        onRemove={() => setRevision(n => n + 1)} />
+        onRemove={() => setRevision(n => n + 1)} /></>}
     </>}
   </main>;
 }
