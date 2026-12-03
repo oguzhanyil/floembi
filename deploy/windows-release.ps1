@@ -110,6 +110,7 @@ function Wait-Publisher([string]$directory,[bool]$assistant) {
         foreach ($name in 'plan','commands') {
             if ((Code ($base+'/api/workspaces/1/assistant/'+$name) -Post) -ne '401') {throw "Assistant endpoint check failed: $name"}
         }
+        if ((Code ($base+'/api/workspaces/1/assistant/evidence/00000000-0000-4000-8000-000000000001')) -ne '401') {throw 'Assistant evidence authentication check failed'}
     }
 }
 Assert-Directory $installed

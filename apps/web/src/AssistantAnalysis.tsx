@@ -70,7 +70,7 @@ export function AssistantAnalysis({context,plan,data,options,command,onDraftChan
   const rev=data.revision.split(":");
   const fingerprint=JSON.stringify([draftId,page,kind,title,updateVisual,query]);
   return <><p>Model v{rev[1]} · Veri v{rev.at(-1)} · {data.rows.length} sonuç{data.truncated?" (sınırlandı)":""}</p>
-    <p>Kırılım · {query.group.map(g=>g.table+"["+g.column+"]").join(", ")||"Tümü"}<br/>Ölçü · {query.values.map(v=>"measure" in v?v.measure:v.agg+"("+v.table+"["+v.column+"])").join(", ")}<br/>
+    <p>Kırılım · {query.group.map(g=>g.table+"["+g.column+"]"+(g.granularity==="month"?" · Ay":"")).join(", ")||"Tümü"}<br/>Ölçü · {query.values.map(v=>"measure" in v?v.measure:v.agg+"("+v.table+"["+v.column+"])").join(", ")}<br/>
       Filtre · {query.filters?.map(f=>f.table+"["+f.column+"] "+f.op+" "+f.values.map(String).join(", ")).join(" · ") || "Yok"}</p>
     {plan.analysis==="regional_change" && <MonthlyChanges data={data}/>}
     <label>Görselleştirme<select value={kind} onChange={e=>setKind(e.target.value as Kind)}>

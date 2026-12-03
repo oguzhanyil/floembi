@@ -49,7 +49,7 @@ Kaynak klasöründe `deploy/build-windows-server.py --candidate-dir build/<sür�
 Aşağıdaki komutları yayın görevinin hesabıyla kaynak klasöründe çalıştırın. İlk komut çalışmakta olan yayını etkilemeden sürümü sahneler. `Activate` ve `Rollback` aynı bilgisayardaki `FloemBI-Yayin` görevini yeniden başlatır. `FloemBI-Tunel` açık kalır. `-DataDirectory` gerektiğinde mevcut görevdeki `FLOEM_SERVER_DATA` ile aynı mutlak klasörü alır.
 
 ```powershell
-$surumAdayi = (Resolve-Path 'build/asistan-yayin-20261203-final').Path
+$surumAdayi = (Resolve-Path 'build/asistan-aylik-makbuz-20261203').Path
 $kuruluYayin = (Resolve-Path '../floembi-server').Path
 .\deploy\windows-release.ps1 -Mode Stage -CandidateDirectory $surumAdayi -InstallDirectory $kuruluYayin
 .\deploy\windows-release.ps1 -Mode Activate -CandidateDirectory $surumAdayi -InstallDirectory $kuruluYayin

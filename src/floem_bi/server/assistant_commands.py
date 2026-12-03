@@ -8,14 +8,14 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..prepared import Name
 from ..report.query import VisualQuery
 from . import db
-from .errors import ApiError, FORBIDDEN, NOT_FOUND
+from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .forecast_api import Approval, SeriesSettings
 from .model_drafts import Expression
 from .report_drafts import ExploreVisual, NewDraft, Revision
@@ -139,7 +139,33 @@ class Receipt:
         return result
 
 
-def install(app, engine, current_user, role_in, drafts, forecasts, semantic_query, validate_measure):
+def install(app, engine, current_user, admin_user, role_in, drafts, forecasts, semantic_query, validate_measure):
+    @app.get("/api/workspaces/{wid}/assistant/evidence/{request_id}")
+    def evidence(wid: int, request_id: UUID, user: dict = Depends(admin_user)):
+        with engine.connect() as c:
+            if role_in(c, user["id"], wid) != "admin":
+                raise FORBIDDEN("İşlem makbuzları için çalışma alanı yöneticiliği gerekli.")
+            audit = db.service_audit
+            latest = (
+                select(func.max(audit.c.id).label("last_id"))
+                .join(db.workspaces, (db.workspaces.c.id == audit.c.workspace_id)
+                      & (db.workspaces.c.organization_id == audit.c.organization_id))
+                .where(db.workspaces.c.id == wid, audit.c.operation_id == request_id.hex,
+                       audit.c.actor_id.is_not(None),
+                       audit.c.action.startswith("assistant_", autoescape=True))
+                .group_by(audit.c.actor_id, audit.c.action).limit(2).subquery()
+            )
+            rows = c.execute(select(audit.c.action, audit.c.outcome, audit.c.at)
+                             .join(latest, latest.c.last_id == audit.c.id)).all()
+        if not rows:
+            raise NOT_FOUND("İşlem makbuzu")
+        if len(rows) > 1:
+            raise ApiError(409, "ambiguous_evidence", "Bu kimlikle tek bir işlem makbuzu doğrulanamıyor.")
+        row = rows[0]
+        return {"contract": "floem.work/v1", "profile": "product", "request_id": str(request_id),
+                "operation": row.action.removeprefix("assistant_"), "outcome": row.outcome,
+                "recorded_at": iso(row.at)}
+
     @app.post("/api/workspaces/{wid}/assistant/commands")
     def command(wid: int, body: ProductCommand, request: Request, user: dict = Depends(current_user)):
         op, args = body.operation, body.arguments

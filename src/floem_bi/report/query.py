@@ -6,6 +6,7 @@ Desktop yerel servisi ve floembi.app aynı fonksiyonu kullanır; görsel hangi t
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Literal
 
@@ -112,6 +113,22 @@ def _value_meta(model: SemanticModel, v: ValueRef) -> dict:
     return {"type": "double" if v.agg == "avg" else col.tip, "format": col.bicim}
 
 
+def _field_key(model, field):
+    key = model.column(field.table, field.column)[0]
+    return replace(key, granularity=field.granularity) if field.granularity else key
+
+
+def group_metadata(model, group):
+    columns = []
+    for g in group:
+        field = model.sutun(g)
+        item = {"name": g.column, "ref": str(g.source), "kind": "group", "type": field.tip, "format": field.bicim}
+        if g.granularity:
+            item.update(type="string", format=None, granularity=g.granularity)
+        columns.append(item)
+    return columns
+
+
 def run_visual_query(
     model: SemanticModel, engine: DuckDBEngine, q: VisualQuery, user=None, roles: list[str] | None = None,
     revision: str = "", analytics=None, scenarios=None, data_revision: str | None = None,
@@ -128,7 +145,7 @@ def run_visual_query(
         from .analytics import evaluate_metric
         return evaluate_metric(model, engine, analytics, q.analytics, q.filters, revision=revision, user=user, roles=roles)
     try:
-        group = [model.column(g.table, g.column)[0] for g in q.group]
+        group = [_field_key(model, g) for g in q.group]
         labels: list[str] = []
         exprs: list[tuple[str, str]] = []     # (takma ad, DAX); ölçüler de [Ölçü] olarak
         meta = []
@@ -143,7 +160,10 @@ def run_visual_query(
             labels.append(name)
             meta.append(_value_meta(model, v))
             exprs.append((name, bracket_token(v.measure) if v.measure else value_dax(v)))
-        filters = [(model.column(f.table, f.column)[0], field_filter(model.column(f.table, f.column)[0], f.op, f.values)) for f in q.filters]
+        filters = []
+        for f in q.filters:
+            key = _field_key(model, f)
+            filters.append((key, field_filter(key, f.op, f.values)))
         gen = SqlGenerator(model, "duckdb", user=user, roles=roles or [])
 
         def compile_for(grp, limit, order):
@@ -164,7 +184,7 @@ def run_visual_query(
         explicit = {o.index for o in q.order_by}
         for i, field in enumerate(group):
             name = model.sutun(field).siralama_sutunu
-            if name and i not in explicit:
+            if name and not field.granularity and i not in explicit:
                 sort_key = model.column(field.table, name)[0]
                 if sort_key != field and sort_key not in gen.compiler.denied_columns:
                     sort_maps[i] = gen.compile(QueryRequest([field, sort_key], []))
@@ -185,10 +205,7 @@ def run_visual_query(
         raise QueryError(str(e)) from e
 
     rows = [[_num(v) for v in r] for r in result.rows]
-    columns = [
-        {"name": g.column, "ref": str(g), "kind": "group", "type": model.sutun(g).tip, "format": model.sutun(g).bicim}
-        for g in group
-    ] + [{"name": n, "kind": "value", **m} for n, m in zip(labels, meta)]
+    columns = group_metadata(model, group) + [{"name": n, "kind": "value", **m} for n, m in zip(labels, meta)]
     return {
         "columns": columns,
         "rows": rows[: q.limit],

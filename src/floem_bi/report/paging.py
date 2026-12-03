@@ -28,7 +28,7 @@ def ordered_rows(compiled, group, explicit, sort_maps, where, params, limit, off
 
 
 def paged_result(model, engine, q, compile_for, group, labels, meta, revision, user, roles, sort_maps):
-    from .query import QueryError, _num
+    from .query import QueryError, _num, group_metadata
     page = q.page
     snapshot = hashlib.sha256(json.dumps([revision, getattr(user, "upn", None), roles], sort_keys=True).encode()).hexdigest()
     if page.snapshot is not None and page.snapshot != snapshot:
@@ -79,7 +79,7 @@ def paged_result(model, engine, q, compile_for, group, labels, meta, revision, u
         t = engine.execute(compile_for([], None, []))
         if t.rows:
             by_name = dict(zip(t.columns, t.rows[0])); total = [_num(by_name.get(n)) for n in labels]
-    columns = [{"name": g.column, "ref": str(g), "kind": "group", "type": model.sutun(g).tip, "format": model.sutun(g).bicim} for g in group]
+    columns = group_metadata(model, group)
     columns += [{"name": n, "kind": "value", **m} for n, m in zip(labels, meta)]
     return {"columns": columns, "rows": [[_num(v) for v in row] for row in result.rows], "total": total,
             "truncated": page.offset > 0 or page.offset + len(result.rows) < total_rows,

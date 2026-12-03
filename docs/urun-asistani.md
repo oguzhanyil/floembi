@@ -8,13 +8,19 @@
 | Bölgelere göre düşüşü incele | Son gözlenen ayla bir önceki takvim ayının değerleri ve farkları görünür. Filtre, ölçü, kırılım ve veri sürümü sonuç üzerinde yer alır. Eksik aya karşılaştırma yapılmaz. |
 | Mağaza ve ürün bazında gelecek ayın Adet değerini tahmin et | Hazırlanmış veri sürümünde tarih, hedef ve iki seri alanı bulunur. **Deneyi oluştur ve önizle** ile uygun geçmişi kontrol edin. **Uygun serileri eğit** sonrasında MAE ve hesaplanabildiğinde WAPE ile adayları karşılaştırabilirsiniz. **Tahminleri yayımla** seçilen sonuç için yeni veri sürümü oluşturur. |
 
-Aylık analiz için modelde yılı ve ayı birlikte temsil eden bir alan gerekir. Panel belirsiz hedef için açıklama ister. İki farklı sayısal hedef varsa sütunun tam adını yazabilirsiniz. Semantik filtreden ham seriye geçişte eşdeğer seri filtresini FLoemML’de seçin. Kritik kalite veya eksik geçmiş hatasında neden deneyde görünür.
+Aylık analiz, semantik modeldeki tarih veya tarih-saat sütununu yıl ve ay bazında gruplar. Birden fazla tarih varsa panelde kullanacağınız dönemi seçebilirsiniz. Hazır bir yıl–ay alanı da kullanılabilir. “Satışları göster” genel toplamı, “aylık satışları göster” dönem kırılımını ister. Hesaplanacak ölçüyü veya sayısal sütunu panelde seçebilirsiniz. Tahmin için iki sayısal hedef varsa sütunun tam adını isteğe yazın. Semantik filtreden ham seriye geçişte eşdeğer seri filtresini FLoemML’de seçin. Kritik kalite veya eksik geçmiş hatasında neden deneyde görünür.
 
 ## Oturum ve doğrulama
 
 `POST /api/workspaces/{wid}/assistant/plan` oturumun erişebildiği model şemasıyla bir plan hazırlar. `POST /api/workspaces/{wid}/assistant/commands` sunucuda tanımlı işlemleri kabul eder. Örneğin `semantic.query` beklenen model/veri revizyonunu, `draft.visual` taslak revizyonunu ve `forecast.create` kaynak UUID/sürümünü kullanır. Yazma isteği için aynı UUID ve aynı argümanlar yeniden iletildiğinde aynı etki kaydı okunur. Değişmiş revizyon veya bir UUID için farklı argümanlar 409 döndürür. Rol ve kurum Floem BI oturumundan belirlenir.
 
 Analizi semantik motor çalıştırır. RLS filtresi sayı ve özete de uygulanır. Model taslağındaki ölçü denetimi mevcut FDX doğrulayıcısını, eğitim ve yayımlama FLoemML’nin ayrı yetkilerini kullanır. İzleyicinin rapor erişimi, hazırlanmış tablo önizlemesine veya bakım konsoluna geçiş sağlamaz. Ürün panelinde serbest kabuk, Python veya SQL çalıştırma işlemi yoktur.
+
+### Bir işlemin sonucunu denetleme
+
+Asistan panelinde tamamlanan işlemin UUID’sini kopyalayın. Bakım konsolunda çalışma alanı ile bu UUID’yi seçtiğinizde ürün denetim kaydından işlem adı, sonuç ve zamanı okunur. Bunun için hem güncel Floem BI sistem yöneticisi oturumu hem de ilgili çalışma alanında yönetici rolü gerekir. Ürün tarafındaki okuma ucu `GET /api/workspaces/{wid}/assistant/evidence/{request_id}` adresidir.
+
+Bir mühendislik işi de kendi çalışma UUID’siyle aynı altı alanı sunar. `profile` kaydın ürün veya mühendislik tarafından geldiğini gösterir. Aynı UUID farklı kullanıcı veya işlemde kullanılmışsa 409 döner. Konsoldan makbuz okuma bir geliştirme işi başlatmaz. Makbuzun sözleşmesinde müşteri satırı, istem metni ve oturum anahtarı bulunmaz. [Ortak kanıt şeması](contracts/floem-work-v1.schema.json)
 
 ## Windows kurulumunda yerel çıkarım
 

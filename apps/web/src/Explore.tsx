@@ -6,6 +6,7 @@ import { CategoryChart, VISUAL_DEFS } from "@floem/report";
 import { csv, message, ResultGrid } from "./ExploreResult";
 import { Link, useSession } from "./session";
 import { ExploreSql } from "./ExploreSql";
+import { semanticFields } from "./semanticFields";
 
 type Catalog = Awaited<ReturnType<WebClient["exploreCatalog"]>>;
 
@@ -58,11 +59,7 @@ function Semantic({ wid, model, drafts, report }: { wid:number;model: number; dr
     guard(client.exploreFields(model, report)).then(f => active && setFields(f)).catch(e => active && setError(message(e)));
     return () => { active = false; };
   }, [model, report, client, guard]);
-  const columns = fields?.tables.flatMap(t => t.columns.map(c => ({ key: JSON.stringify({ table: t.name, column: c.name }),
-    table: t.name, column: c.name, type: c.type, label: t.name + "[" + c.name + "]" }))) ?? [];
-  const measures = fields?.tables.flatMap(t => t.measures.map(m => ({ key: JSON.stringify({ measure: m }), label: t.name + " · " + m }))) ?? [];
-  const metricOptions = [...measures, ...columns.filter(c => ["int32", "int64", "decimal", "double"].includes(c.type)).map(c => ({
-    key: JSON.stringify({ table: c.table, column: c.column, agg: "sum" }), label: "Toplam · " + c.label }))];
+  const {columns,dates,metrics:metricOptions}=semanticFields(fields);
   const query: VisualQuery = { group: groups.map(s => JSON.parse(s)), values: values.map(s => JSON.parse(s)), filters, limit: 1000 };
   const signature = JSON.stringify(query);
   const shown = result?.signature === signature ? result : undefined;
@@ -80,7 +77,8 @@ function Semantic({ wid, model, drafts, report }: { wid:number;model: number; dr
     <AssistantEntry context={{wid,modelId:model,reportId:report,group:query.group,values:query.values,filters}}/>
     <fieldset disabled={busy} className="explore-form"><legend>Alan seçimi</legend>
       <label>Kırılımlar<select multiple value={groups} onChange={e => setGroups([...e.target.selectedOptions].map(o => o.value))}>
-        {columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
+        {columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+        {dates.map(c=><option key={c.key+"month"} value={JSON.stringify({...c.field,granularity:"month"})}>{c.label} · Ay</option>)}</select></label>
       <label>Ölçüler ve toplamlar<select multiple value={values} onChange={e => setValues([...e.target.selectedOptions].map(o => o.value))}>
         {metricOptions.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}</select></label>
       <label>Filtre alanı<select value={filterField} onChange={e => { setFilterField(e.target.value); setFilterText(""); }}>

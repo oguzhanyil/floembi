@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import re
 import threading
 import unicodedata
 from pathlib import Path
@@ -28,6 +29,15 @@ def rules(text):
     if any(word in s for word in ("incele", "analiz", "goster", "grafik", "ozetle", "karsilastir", "chart", "analy")):
         return "analyze"
     return "clarify"
+
+
+def scoped_intent(intent, text):
+    # "Satışları göster" isteğine sağlayıcı kendiliğinden aylık karşılaştırma ekleyemez.
+    if intent == "monthly_sales" and not re.search(
+        r"\b(?:ay|aya|ayi|ayin|aylar\w*|aydan|aylik\w*|month\w*)\b", normal(text)
+    ):
+        return "analyze"
+    return intent
 
 
 class ProductPlanner:
@@ -72,6 +82,7 @@ class ProductPlanner:
                     ("Dönem dönem aylık satışları çiz", "monthly_sales"),
                     ("Bölgesel satış azalışını araştır", "regional_change"),
                     ("Gelecek ay mağaza ürün satışlarını öngör", "forecast"),
+                    ("Satışları göster", "analyze"),
                     ("Kategorilere göre toplamı göster", "analyze"),
                     ("Metin dosyalarını düzenle", "clarify")):
                 data["messages"].extend([{"role":"user","content":prompt},
@@ -93,7 +104,7 @@ class ProductPlanner:
             out = json.loads(json.loads(raw)["choices"][0]["message"]["content"])
             if not isinstance(out, dict) or set(out) != {"intent"} or out["intent"] not in INTENTS:
                 raise ValueError("intent")
-            return out["intent"]
+            return scoped_intent(out["intent"], text)
         except TimeoutError:
             raise ApiError(504, "assistant_timeout", "Yerel model zaman sınırını aştı.") from None
         except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):

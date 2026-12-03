@@ -23,9 +23,15 @@ class ColKey:
     """Kanonik sütun anahtarı (modeldeki yazımıyla)."""
     table: str
     column: str
+    granularity: str = ""
+
+    @property
+    def source(self) -> "ColKey":
+        return ColKey(self.table, self.column) if self.granularity else self
 
     def __str__(self) -> str:
-        return f"{self.table}[{self.column}]"
+        ref = f"{self.table}[{self.column}]"
+        return f"{ref} (Ay)" if self.granularity == "month" else ref
 
 
 @dataclass(frozen=True)

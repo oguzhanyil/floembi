@@ -394,6 +394,7 @@ export type Agg = "sum" | "avg" | "min" | "max" | "count" | "distinctcount";
 export interface FieldRef {
   table: string;
   column: string;
+  granularity?: "month";
 }
 
 export type DataScalar = string | number | boolean | null;
@@ -416,9 +417,7 @@ export interface RepeaterDefinition {
 /** Değer alanı: modeldeki ölçü ya da sütunun örtük toplaması */
 export type ValueRef = { measure: string } | { table: string; column: string; agg: Agg };
 
-export interface FilterRef {
-  table: string;
-  column: string;
+export interface FilterRef extends FieldRef {
   op?: "in" | "not_in" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "between";
   values: (string | number | boolean | null)[];
 }

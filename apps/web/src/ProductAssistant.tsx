@@ -6,6 +6,7 @@ import { AssistantForecast } from "./AssistantForecast";
 import { useAssistantCommand } from "./assistantCommand";
 import { message } from "./ExploreResult";
 import { useSession } from "./session";
+import { semanticFields } from "./semanticFields";
 import "./assistant.css";
 
 type Catalog = Awaited<ReturnType<WebClient["exploreCatalog"]>>;
@@ -88,7 +89,11 @@ function Scope({context,options,onDraftChange}:Props & {options:Options}) {
 }
 
 function Session({context,options,fields,onDraftChange}:Props & {options:Options; fields?:ExploreFields}) {
-  const {client,guard}=useSession(), command=useAssistantCommand(context.wid);
+  const [receipt,setReceipt]=useState("");
+  const {client,guard}=useSession(), command=useAssistantCommand(context.wid,setReceipt);
+  const {dates,metrics}=semanticFields(fields);
+  const [periodKey,setPeriodKey]=useState(()=>dates.find(d=>context.group?.some(g=>g.table===d.table&&g.column===d.column))?.key??"");
+  const [metricKey,setMetricKey]=useState("");
   const [text,setText]=useState(""), [plan,setPlan]=useState<AssistantPlan>(),[data,setData]=useState<AssistantOperations["semantic.query"][1]>();
   const [busy,setBusy]=useState(false), [error,setError]=useState("");
   const current=useRef<AbortController|null>(null);
@@ -100,7 +105,8 @@ function Session({context,options,fields,onDraftChange}:Props & {options:Options
     try {
       const p=await guard(client.assistantPlan(context.wid,{text:text.trim(), model_id:context.modelId,report_id:context.reportId,
         prepared_id:context.source||undefined,version:context.version||undefined,table:context.table||undefined,
-        filters:context.filters,group:context.group,values:context.values},controller.signal));
+        filters:context.filters,group:context.group,values:metricKey?metrics.filter(m=>m.key===metricKey).map(m=>m.value):context.values,
+        period:dates.find(d=>d.key===periodKey)?.field},controller.signal));
       if(controller.signal.aborted)return;
       setPlan(p);
       if(p.intent==="analyze" && context.modelId) {
@@ -112,8 +118,16 @@ function Session({context,options,fields,onDraftChange}:Props & {options:Options
   }
   return <>{fields && <details><summary>Modeldeki alanlar ve ölçüler</summary><dl>{fields.tables.map(t=><div key={t.name}>
     <dt>{t.name}</dt><dd>{[...t.columns.map(c=>c.name),...t.measures].join(", ")}</dd></div>)}</dl></details>}
-    <form onSubmit={e=>{e.preventDefault();void ask();}}><label>Ne yapmak istiyorsun?
-      <textarea value={text} maxLength={2000} onChange={e=>setText(e.target.value)} placeholder="Örneğin, bu veriden aylık satış grafiği oluştur" required/></label>
+    <form onSubmit={e=>{e.preventDefault();void ask();}}>
+      {fields&&<fieldset disabled={busy}><legend>Analiz alanları</legend><div className="choices">
+        {!!dates.length&&<label>Aylık analiz tarihi<select aria-label="Aylık analiz tarihi" value={periodKey} onChange={e=>{setPeriodKey(e.target.value);setPlan(undefined);setData(undefined);}}>
+          <option value="">İstekten belirle</option>{dates.map(d=><option key={d.key} value={d.key}>{d.label}</option>)}</select></label>}
+        {!!metrics.length&&<label>Analiz ölçüsü<select aria-label="Analiz ölçüsü" value={metricKey} onChange={e=>{setMetricKey(e.target.value);setPlan(undefined);setData(undefined);}}>
+          <option value="">{context.values?.length?"Seçili görselin ölçüleri":"İstekten belirle"}</option>
+          {metrics.map(m=><option key={m.key} value={m.key}>{m.label}</option>)}</select></label>}
+      </div></fieldset>}
+      <label>Ne yapmak istiyorsun?
+      <textarea value={text} maxLength={1800} onChange={e=>setText(e.target.value)} placeholder="Örneğin, bu veriden aylık satış grafiği oluştur" required/></label>
       <div className="actions"><button type="submit" className="primary" disabled={busy || !text.trim() || (!fields && !context.table)}>İsteği çalıştır</button>
         {busy && <><span role="status">İstek işleniyor…</span><button type="button" onClick={()=>{
           current.current?.abort();current.current=null;setBusy(false);setPlan(undefined);setError("İstek iptal edildi.");
@@ -125,7 +139,19 @@ function Session({context,options,fields,onDraftChange}:Props & {options:Options
     </section>}
     {context.experiment && !plan && options.forecasts && <AssistantForecast wid={context.wid} initialId={context.experiment} rights={options.forecasts.permissions} command={command}/>}
     {context.modelDraft && <Expression draft={context.modelDraft} command={command}/>}
+    {receipt && <ReceiptId key={receipt} id={receipt}/>}
   </>;
+}
+
+function ReceiptId({id}:{id:string}) {
+  const field=useRef<HTMLInputElement>(null);
+  const [copied,setCopied]=useState(false);
+  return <div className="actions"><label>Son işlem kimliği<input ref={field} type="text" value={id}
+    readOnly size={38} onFocus={e=>e.currentTarget.select()}/></label>
+    <button type="button" onClick={async()=>{
+      try{await navigator.clipboard.writeText(id);setCopied(true);}
+      catch{field.current?.focus();field.current?.select();}
+    }}>{copied?"Kopyalandı":"Kimliği kopyala"}</button></div>;
 }
 
 function Expression({draft,command}:{draft:{id:string;revision:number};command:ReturnType<typeof useAssistantCommand>}) {

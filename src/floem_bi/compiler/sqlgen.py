@@ -187,6 +187,8 @@ class SqlGenerator:
         if e is None:
             return out
         if isinstance(e, ir.Col):
+            if e.key.granularity:
+                return self._cols_in(ir.Col(e.key.source), out)
             calc = self._calc(e.key)
             if calc is None:
                 out.add(e.key)
@@ -224,6 +226,8 @@ class SqlGenerator:
             finally:
                 self._extrema.remove(e.key)
         if isinstance(e, ir.Col):
+            if e.key.granularity:
+                return exp.TimeToStr(this=r(ir.Col(e.key.source)), format=_lit("%Y-%m"))
             calc = self._calc(e.key)
             return exp.Paren(this=r(calc)) if calc is not None else col_fn(e.key)
         if isinstance(e, (ir.Slot, ir.Nested, ir.FrozenScalar)):

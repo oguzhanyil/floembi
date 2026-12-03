@@ -1,7 +1,7 @@
 import type { FieldRef, FilterRef, Visual, VisualQuery, VisualResult, VisualState } from "@floem/client";
 import { FloemApiError } from "@floem/client";
 import { useEffect, useMemo, useState } from "react";
-import { VISUAL_DEFS } from "./reportUtils";
+import { VISUAL_DEFS, groupValueFilters } from "./reportUtils";
 import { resultDiagnostic, useQueryDiagnostic } from "./diagnostics";
 
 export const CHART_CATEGORY_LIMIT = 50;
@@ -34,7 +34,7 @@ export function currentAxis(v: Visual): FieldRef | undefined {
 /** Üst düzeylerde seçilen değerler → filtre (Yıl=2026 içindeki aylar gibi). */
 function drillFilters(v: Visual): FilterRef[] {
   const { path } = drillOf(v);
-  return path.map((val, i) => ({ table: v.group[i].table, column: v.group[i].column, op: "in" as const, values: [val] }));
+  return path.flatMap((val,i)=>groupValueFilters(v.group[i],val));
 }
 
 // ------------------------------------------------------------------ sorgular
@@ -55,7 +55,7 @@ export function buildQuery(v: Visual, extra: FilterRef[]): VisualQuery | null {
       // Eksen × gösterge: tek değer, istemcide seriye çevrilir
       return { group: [axis, legend[0]], values: v.values.slice(0, 1), filters, limit: 5000 };
     }
-    const byValue = !def.category.line && v.format.categoryOrder !== "axis";
+    const byValue = !def.category.line && (v.format.categoryOrder==="value" || v.format.categoryOrder!=="axis"&&axis.granularity!=="month");
     const top = Number.isInteger(v.format.categoryLimit) ? Math.max(1, Math.min(CHART_CATEGORY_LIMIT, v.format.categoryLimit!)) : CHART_CATEGORY_LIMIT;
     return {
       group: [axis], values: v.values, filters,
@@ -164,14 +164,14 @@ export function slicerFilters(visuals: Visual[], states: Record<string, VisualSt
   for (const v of visuals) {
     if (v.type !== "slicer" || v.id === exceptId || !v.group[0]) continue;
     const st = states[v.id] ?? v.state ?? {};
-    const { table, column } = v.group[0];
+    const field = v.group[0];
     if (v.format.slicerStyle === "range") {
       const [lo, hi] = st.range ?? [null, null];
-      if (lo !== null && hi !== null) out.push({ table, column, op: "between", values: [lo, hi] });
-      else if (lo !== null) out.push({ table, column, op: "ge", values: [lo] });
-      else if (hi !== null) out.push({ table, column, op: "le", values: [hi] });
+      if (lo !== null && hi !== null) out.push({ ...field, op: "between", values: [lo, hi] });
+      else if (lo !== null) out.push({ ...field, op: "ge", values: [lo] });
+      else if (hi !== null) out.push({ ...field, op: "le", values: [hi] });
     } else if (st.selected?.length) {
-      out.push({ table, column, op: "in", values: st.selected });
+      out.push({ ...field, op: "in", values: st.selected });
     }
   }
   return out;

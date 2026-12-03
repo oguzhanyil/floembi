@@ -5,7 +5,7 @@ from threading import Event, Thread
 import pytest
 
 from floem_bi.server.assistant_plan import RequestPlan, semantic_plan
-from floem_bi.server.assistant_provider import ProductPlanner
+from floem_bi.server.assistant_provider import ProductPlanner, scoped_intent
 from floem_bi.server.errors import ApiError
 
 
@@ -24,6 +24,31 @@ def test_plan_only_uses_authorized_fields_and_periods():
     with pytest.raises(ApiError) as denied:
         semantic_plan(hidden, "analyze", schema)
     assert denied.value.status == 403
+
+
+def test_monthly_date_selection_is_scoped_and_does_not_require_a_calendar_column():
+    def table(name, fields, measures=()):
+        return {"name":name, "columns":[{"name":field, "type":"date"} for field in fields], "measures":list(measures)}
+
+    schema = {"revision":"2:1:4", "tables":[
+        table("Faturalar", ["BelgeTarihi", "VadeTarihi"], ["Net Satış"]),
+        table("Satın Alma", ["BelgeTarihi"]),
+    ]}
+    req = RequestPlan(text="Aylık satışları çiz")
+    plan = semantic_plan(req, "monthly_sales", schema)
+    assert plan["query"]["group"] == [{"table":"Faturalar", "column":"BelgeTarihi", "granularity":"month"}]
+    hidden = RequestPlan(text=req.text, period={"table":"Satın Alma","column":"Özel"})
+    with pytest.raises(ApiError) as denied:
+        semantic_plan(hidden, "monthly_sales", schema)
+    assert denied.value.status == 403
+    schema["tables"][0] = table("Faturalar", ["Açılış", "Kapanış"], ["Net Satış"])
+    req = RequestPlan(text="Bu veriden aylık satış grafiği oluştur")
+    assert semantic_plan(req, "monthly_sales", schema)["intent"] == "clarify"
+    req = RequestPlan(text=req.text, group=[{"table":"Faturalar","column":"Açılış"}],
+                      period={"table":"Faturalar","column":"Kapanış"})
+    assert semantic_plan(req, "monthly_sales", schema)["query"]["group"][0]["column"] == "Kapanış"
+    assert scoped_intent("monthly_sales","Satışları göster") == "analyze"
+    assert scoped_intent("monthly_sales","Bu veriden aylık satış grafiği oluştur") == "monthly_sales"
 
 
 def test_local_provider_failure_and_timeout_do_not_expand_capabilities(tmp_path):

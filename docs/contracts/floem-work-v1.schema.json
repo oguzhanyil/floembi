@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Floem BI işlem kanıtı",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "profile", "request_id", "operation", "outcome", "recorded_at"],
+  "properties": {
+    "contract": {"const": "floem.work/v1"},
+    "profile": {"enum": ["product", "engineering"]},
+    "request_id": {"type": "string", "format": "uuid"},
+    "operation": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_.-]+$"},
+    "outcome": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_.-]+$"},
+    "recorded_at": {"type": "string", "format": "date-time"}
+  }
+}

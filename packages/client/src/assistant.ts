@@ -15,6 +15,7 @@ export interface AssistantPlanInput {
   table?: string;
   filters?: FilterRef[];
   group?: FieldRef[];
+  period?: FieldRef;
   values?: ValueRef[];
 }
 

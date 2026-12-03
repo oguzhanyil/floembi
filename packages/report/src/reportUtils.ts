@@ -1,4 +1,18 @@
-import type { Agg, ColumnType, FieldRef, ModelColumn, ValueRef, Visual, VisualType } from "@floem/client";
+import type { Agg, ColumnType, DataScalar, FieldRef, FilterRef, ModelColumn, ValueRef, Visual, VisualType } from "@floem/client";
+
+export function groupLabel(field:FieldRef):string {
+  return field.granularity==="month"?field.column+" · Ay":field.column;
+}
+
+/** An ISO month represents all source instants until the next calendar month. */
+export function groupValueFilters(field:FieldRef,value:DataScalar,op:"in"|"eq"="in"):FilterRef[] {
+  const ref={table:field.table,column:field.column};
+  const match=field.granularity==="month"&&typeof value==="string"&&/^(\d{4})-(0[1-9]|1[0-2])$/.exec(value);
+  if(!match)return [{...ref,op,values:[value]}];
+  const year=Number(match[1]),month=Number(match[2]);
+  const upper=String(month===12?year+1:year).padStart(4,"0")+"-"+String(month===12?1:month+1).padStart(2,"0")+"-01";
+  return [{...ref,op:"ge",values:[value+"-01"]},{...ref,op:"lt",values:[upper]}];
+}
 
 export const GRID = 8;
 

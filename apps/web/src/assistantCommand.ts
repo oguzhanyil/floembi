@@ -11,7 +11,7 @@ function uuid() {
   return Array.from(bytes,(byte,i)=>([4,6,8,10].includes(i)?"-":"")+byte.toString(16).padStart(2,"0")).join("");
 }
 
-export function useAssistantCommand(wid:number):Command {
+export function useAssistantCommand(wid:number,onCompleted:(id:string)=>void):Command {
   const {client,guard,user}=useSession();
   const pending=useRef(new Map<string,string>());
   return useCallback(async <K extends keyof AssistantOperations>(op:K,args:AssistantOperations[K][0])=>{
@@ -30,6 +30,7 @@ export function useAssistantCommand(wid:number):Command {
     const response=await guard(client.assistantCommand(wid,op,key,args));
     pending.current.delete(signature);
     if(storage) try{sessionStorage.removeItem(storage);}catch{/* yalnız bellek */}
+    if(op!=="forecast.status")onCompleted(response.request_id);
     return response.result;
-  },[client,guard,wid,user?.id]);
+  },[client,guard,wid,user?.id,onCompleted]);
 }

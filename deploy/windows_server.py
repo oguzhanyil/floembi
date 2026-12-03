@@ -67,7 +67,8 @@ def check(web: Path) -> None:
             with opener.open(base + page.script, timeout=8) as response:
                 if "javascript" not in response.headers.get_content_type() or not response.read(1):
                     raise RuntimeError("Web arayüzü yüklenemedi.")
-            checks = [urllib.request.Request(base + "/api/reports/1")]
+            checks = [urllib.request.Request(base + "/api/reports/1"),
+                      urllib.request.Request(base + "/api/workspaces/1/assistant/evidence/00000000-0000-4000-8000-000000000001")]
             for action, body in (("plan", {"text":"Aylık satış grafiği"}), ("commands", {
                     "operation":"draft.open","request_id":"00000000-0000-4000-8000-000000000001","arguments":{"report_id":1}})):
                 checks.append(urllib.request.Request(base + "/api/workspaces/1/assistant/" + action,

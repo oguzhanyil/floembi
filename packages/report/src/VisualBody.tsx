@@ -1,7 +1,7 @@
 import { FloemIcon, iconMap } from "./FloemIcon";
 import { GridIcon } from "./GridIcon";
 import { themedVisual, useReportTheme } from "./theme";
-import type { ColumnType, FilterRef, ReportPage, Visual, VisualAction, VisualResult, VisualState } from "@floem/client";
+import type { ColumnType, FieldRef, FilterRef, ReportPage, Visual, VisualAction, VisualResult, VisualState } from "@floem/client";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActionGlyph } from "./ActionGlyph";
 import { safeActionIcon } from "./visualActions";
@@ -10,7 +10,7 @@ import { ServerTable, ServerTree } from "./ServerGrid";
 import { CategoryChart, FunnelVisual, PieChartVisual } from "./charts";
 import { GaugeVisual, HeatmapVisual, ScatterVisual, TreemapVisual, WaterfallVisual } from "./charts2";
 import { MatrixVisual, ProgressVisual } from "./matrix";
-import { VISUAL_DEFS, formatValue, groupFields, valueLabel } from "./reportUtils";
+import { VISUAL_DEFS, formatValue, groupFields, groupLabel, groupValueFilters, valueLabel } from "./reportUtils";
 import {
   buildQuery, currentAxis, drillOf, supportsDrill, trendQuery, useMatrixData, useQueryData, useVisualData, type QueryFn,
 } from "./useVisualData";
@@ -27,13 +27,11 @@ import { ScenarioVisual } from "./ScenarioVisual";
 
 type Scalar = string | number | boolean | null;
 
-export interface CrossFilter {
+export interface CrossFilter extends FieldRef {
   visualId: string;
-  table: string;
-  column: string;
   value: Scalar;
   /** Tablo satırı seçimi (ana-ayrıntı): satırın diğer gruplama alanları */
-  and?: { table: string; column: string; value: Scalar }[];
+  and?: (FieldRef & {value: Scalar})[];
   /** Seçili satırın anahtarı (gruplama değerlerinin JSON'u) */
   key?: string;
 }
@@ -44,7 +42,7 @@ export function visualTitle(v: Visual): string {
   const vals = v.values.map(valueLabel);
   // Drill-down'da başlık o an görünen düzeyi gösterir (Power BI'daki gibi)
   const axis = supportsDrill(v) && v.group.length > 1 ? currentAxis(v) : undefined;
-  const grp = axis ? [axis.column, ...(v.legend ?? []).map((g) => g.column)] : groupFields(v).map((g) => g.column);
+  const grp = (axis ? [axis, ...(v.legend ?? [])] : groupFields(v)).map(groupLabel);
   if (v.type === "card" || v.type === "kpi" || v.type === "text" || v.type === "shape" || v.type === "image" || v.type === "button" || v.type === "ticker") return "";
   if (v.type === "slicer") return grp[0] ?? VISUAL_DEFS.slicer.label;
   if (!vals.length && !grp.length) return VISUAL_DEFS[v.type].label;
@@ -59,7 +57,7 @@ export function crossFiltersFor(v: Visual, cross: CrossFilter | null): FilterRef
 
 /** Seçimin tüm alanları → filtreler */
 export function selectionFilters(cross: CrossFilter): FilterRef[] {
-  return [cross, ...(cross.and ?? [])].map((x) => ({ table: x.table, column: x.column, op: "in" as const, values: [x.value] }));
+  return [cross, ...(cross.and ?? [])].flatMap(x=>groupValueFilters(x,x.value));
 }
 
 /** Tablo satırına tıklama: satırın tüm gruplama alanlarıyla filtre (OINV satırı → INV1 kalemleri). */
@@ -67,8 +65,8 @@ export function toggleCrossRow(v: Visual, cross: CrossFilter | null, row: unknow
   const key = JSON.stringify(row.slice(0, v.group.length));
   if (cross && cross.visualId === v.id && cross.key === key) return null;
   const pairs = v.group
-    .map((g, i) => ({ table: g.table, column: g.column, value: row[i] }))
-    .filter((x): x is { table: string; column: string; value: Scalar } =>
+    .map((g, i) => ({ ...g, value: row[i] }))
+    .filter((x): x is FieldRef & {value: Scalar} =>
       v.type === "repeater" && x.value === null || x.value !== null && x.value !== undefined && typeof x.value !== "object");
   if (!pairs.length) return cross;
   return { visualId: v.id, ...pairs[0], and: pairs.slice(1), key };
@@ -152,7 +150,7 @@ export function toggleCross(v: Visual, cross: CrossFilter | null, value: unknown
   const g = supportsDrill(v) ? currentAxis(v) : v.group[0];
   if (!g || value === null || value === undefined || typeof value === "object") return cross;
   const same = cross && cross.visualId === v.id && cross.value === value;
-  return same ? null : { visualId: v.id, table: g.table, column: g.column, value: value as string | number | boolean };
+  return same ? null : { visualId: v.id, ...g, value: value as string | number | boolean };
 }
 
 function ErrorView({ message, detail, onRetry }: { message: string; detail?: string; onRetry: () => void }) {

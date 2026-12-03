@@ -1,8 +1,13 @@
-import type { FilterRef, ReportPage, Visual, VisualAction } from "@floem/client";
-import { formatValue } from "./reportUtils";
+import type { FieldRef, FilterRef, ReportPage, Visual, VisualAction } from "@floem/client";
+import { formatValue,groupValueFilters } from "./reportUtils";
 import type { QueryFn } from "./useVisualData";
 
-export type ActionValue = { value: string | number | boolean | null; table?: string; column?: string };
+export type ActionValue = { value: string | number | boolean | null } & Partial<FieldRef>;
+
+export function actionValueFilters(source?: ActionValue):FilterRef[]{
+  return source?.table && source.column && source.value!==null
+    ? groupValueFilters({table:source.table,column:source.column,granularity:source.granularity},source.value):[];
+}
 
 export function safeActionIcon(data: string | undefined): string | undefined {
   return data && data.length < 360000 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data)
@@ -11,7 +16,8 @@ export function safeActionIcon(data: string | undefined): string | undefined {
 
 export function rowActionValue(visual: Visual, index: number, value: ActionValue["value"]): ActionValue {
   const field = visual.group[index] ?? (["table", "treegrid", "repeater"].includes(visual.type) ? visual.values[index - visual.group.length] : undefined);
-  return field && "table" in field ? { value, table: field.table, column: field.column } : { value };
+  return field && "table" in field ? { value, table: field.table, column: field.column,
+    ...("granularity" in field && {granularity:field.granularity}) } : { value };
 }
 
 export type ResolvedVisualAction =
@@ -48,9 +54,8 @@ export function resolveVisualAction(visual: Visual, pages: ReportPage[], current
     const target = pages.find(page => page.id === action.pageId);
     if (!target) return null;
     const visibility = action.visibility && Object.fromEntries(target.visuals.filter(v => typeof action.visibility?.[v.id] === "boolean").map(v => [v.id, action.visibility![v.id]]));
-    const filters: FilterRef[] | undefined = source?.table && source.column && source.value !== null
-      ? [{ table: source.table, column: source.column, op: "in", values: [source.value] }] : undefined;
-    return { type: "page", pageId: action.pageId!, filters, label: filters ? `${source!.column} = ${source!.value}` : undefined,
+    const filters=actionValueFilters(source);
+    return { type: "page", pageId: action.pageId!, filters:filters.length?filters:undefined, label: filters.length ? `${source!.column} = ${source!.value}` : undefined,
       ...(visibility ? { visibility } : {}), ...(action.keepContext ? { keepContext: true } : {}) };
   }
   if (action.type === "next" || action.type === "previous") {

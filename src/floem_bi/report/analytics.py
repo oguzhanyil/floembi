@@ -45,7 +45,10 @@ def canonical_filters(filters: list[FilterRef]) -> list[dict]:
     normalized = []
     for f in filters:
         values = f.values if f.op == "between" else sorted(f.values, key=lambda v: json.dumps(v, sort_keys=True))
-        normalized.append({"table": f.table.lower(), "column": f.column.lower(), "op": f.op, "values": values})
+        field = {"table": f.table.lower(), "column": f.column.lower(), "op": f.op, "values": values}
+        if f.granularity:
+            field["granularity"] = f.granularity
+        normalized.append(field)
     return [json.loads(s) for s in sorted({json.dumps(f, sort_keys=True, ensure_ascii=False) for f in normalized})]
 
 

@@ -23,6 +23,7 @@ class RequestPlan(BaseModel):
     prepared_id: UUID | None = None
     version: int | None = Field(None, ge=1)
     table: str | None = Field(None, max_length=256)
+    period: FieldRef | None = None
     group: list[FieldRef] = Field(default_factory=list, max_length=16)
     values: list[ValueRef] = Field(default_factory=list, max_length=16)
     filters: list[FilterRef] = Field(default_factory=list, max_length=32)
@@ -43,6 +44,7 @@ def numeric(dtype):
 MONTH = ("YılAy", "YearMonth", "AyBaşlangıcı", "MonthStart", "YılAyAnahtarı", "AyYıl")
 REGION = ("Bölge", "Region", "BölgeAdı", "RegionName")
 SALES = ("NetSatış", "NetSales", "NetSatışTutarı", "Satış", "Sales", "SatışTutarı", "Ciro", "Tutar")
+SALES_DATE = ("SatışTarihi", "SalesDate", "FaturaTarihi", "InvoiceDate", "BelgeTarihi", "DocDate", "Tarih", "Date")
 
 
 def match(names, aliases):
@@ -56,28 +58,44 @@ def match(names, aliases):
     return None
 
 
+def monthly_field(req, schema, columns, value_tables):
+    dates = {ref for ref, dtype in columns.items() if str(dtype).lower().startswith(("date", "timestamp"))}
+    month_names = {key(alias) for alias in MONTH}
+
+    def as_month(ref):
+        return FieldRef(table=ref[0], column=ref[1], granularity="month") if ref in dates else FieldRef(table=ref[0], column=ref[1])
+
+    if req.period is not None:
+        ref = (req.period.table, req.period.column)
+        if ref in dates or key(ref[1]) in month_names:
+            return as_month(ref)
+        return None
+    selected_dates = [(g.table, g.column) for g in req.group if (g.table, g.column) in dates
+                      or key(g.column) in month_names]
+    if len(selected_dates) == 1:
+        return as_month(selected_dates[0])
+    period = match(columns, MONTH)
+    if period:
+        return as_month(period)
+    calendars = [(t["name"], t["date_key"]) for t in schema["tables"]
+                 if t.get("date_key") and (t["name"], t["date_key"]) in dates]
+    if len(calendars) == 1:
+        return as_month(calendars[0])
+    # Finans ve sipariş tabloları aynı modelde olabilir. Önce seçili ölçünün tablosundaki tarihleri çöz.
+    related = {ref for ref in dates if ref[0] in value_tables}
+    candidates = related or dates
+    date = next(iter(candidates)) if len(candidates) == 1 else match(candidates, SALES_DATE)
+    return as_month(date) if date else None
+
+
 def semantic_plan(req, intent, schema):
     columns = {(t["name"], c["name"]): c["type"] for t in schema["tables"] for c in t["columns"]}
     measures = {(m,) for t in schema["tables"] for m in t["measures"]}
-    for ref in [*req.filters, *req.group, *(v for v in req.values if not v.measure)]:
+    for ref in [*req.filters, *req.group, *([req.period] if req.period else []), *(v for v in req.values if not v.measure)]:
         if (ref.table, ref.column) not in columns:
             raise FORBIDDEN("Seçili alan bu model bağlamında kullanılamıyor.")
     if any((v.measure,) not in measures for v in req.values if v.measure):
         raise FORBIDDEN("Seçili ölçü bu model bağlamında kullanılamıyor.")
-    groups = list(req.group)
-    period = match(columns, MONTH)
-    region = match(columns, REGION)
-    if intent in ("monthly_sales", "regional_change"):
-        if not period:
-            return clarify("Aylık karşılaştırma için modelde yılı ve ayı birlikte tanımlayan bir alan gerekli.")
-        needed = [period]
-        if intent == "regional_change":
-            if not region:
-                return clarify("Bölge kırılımını sağlayan bir model alanı seçin.")
-            needed.insert(0, region)
-        if groups and [(g.table, g.column) for g in groups] != needed:
-            return clarify("Seçili kırılımlar istenen dönem veya bölge ile uyuşmuyor. Keşfet alan seçimini güncelleyin.")
-        groups = [FieldRef(table=t, column=c) for t,c in needed]
     values = list(req.values)
     if not values:
         explicit = [m for m in measures if key(m[0]) in key(req.text)]
@@ -87,8 +105,31 @@ def semantic_plan(req, intent, schema):
         else:
             field = match([f for f,d in columns.items() if numeric(d)], SALES)
             if not field:
-                return clarify("Hesaplama için Keşfet’te bir ölçü veya toplanacak sayısal sütun seçin.")
+                return clarify("Hesaplama için bir ölçü veya toplanacak sayısal sütun seçin.")
             values = [ValueRef(table=field[0], column=field[1], agg="sum")]
+    groups = list(req.group)
+    if intent in ("monthly_sales", "regional_change"):
+        value_tables = {v.table for v in values if v.table}
+        value_tables.update(t["name"] for t in schema["tables"] if any(v.measure in t["measures"] for v in values))
+        period = monthly_field(req, schema, columns, value_tables)
+        if not period:
+            return clarify("Aylık analiz için dönem alanından bir tarih sütunu seçin. Tarih veya yıl–ay alanı bulunmuyorsa modelde sütunun veri türünü kontrol edin.")
+        needed = [period]
+        if intent == "regional_change":
+            region = match(columns, REGION)
+            if not region:
+                return clarify("Bölge kırılımını sağlayan bir model alanı seçin.")
+            needed.insert(0, FieldRef(table=region[0], column=region[1]))
+        required = {(f.table, f.column) for f in needed}
+        for g in groups:
+            ref = (g.table, g.column)
+            if req.period and (str(columns[ref]).lower().startswith(("date", "timestamp")) or
+                               key(g.column) in {key(alias) for alias in MONTH}):
+                continue
+            if ref in required:
+                continue
+            return clarify("Seçili kırılımlar istenen dönem veya bölge ile uyuşmuyor. Keşfet alan seçimini güncelleyin.")
+        groups = needed
     q = VisualQuery(group=groups, values=values, filters=req.filters, limit=1000)
     title = {"monthly_sales":"Aylık satış", "regional_change":"Bölgelere göre dönem değişimi"}.get(intent, "Semantik analiz")
     return {"intent":"analyze", "analysis":intent, "title":title, "revision":schema["revision"],

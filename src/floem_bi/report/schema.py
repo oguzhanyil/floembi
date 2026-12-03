@@ -7,6 +7,7 @@ taşımaz. Aynı tanımı Desktop tasarlar, floembi.app görüntüler.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
@@ -35,6 +36,7 @@ class FieldRef(_B):
     """Gruplama alanı: Tablo[Sütun]."""
     table: str
     column: str
+    granularity: Literal["month"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ValueRef(_B):
@@ -56,11 +58,16 @@ class ValueRef(_B):
         return self
 
 
-class FilterRef(_B):
-    table: str
-    column: str
+class FilterRef(FieldRef):
     op: Literal["in", "not_in", "eq", "ne", "lt", "le", "gt", "ge", "between"] = "in"
     values: list[str | int | float | bool | None]
+
+    @model_validator(mode="after")
+    def _month_values(self):
+        if self.granularity and any(v is not None and
+                (not isinstance(v, str) or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", v)) for v in self.values):
+            raise ValueError("Aylık filtre değerini YYYY-MM biçiminde girin.")
+        return self
 
 
 class LayoutItem(_B):

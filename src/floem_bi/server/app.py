@@ -2966,7 +2966,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     forecast_jobs = forecast_api.install(app, prepared, current_user, lock_upload, cached_upload_result,
                                          notify_dataset, forecast_actions)
     from .assistant_commands import install as install_assistant_commands
-    install_assistant_commands(app, engine, current_user, role_in, draft_actions, forecast_actions,
+    install_assistant_commands(app, engine, current_user, admin_user, role_in, draft_actions, forecast_actions,
                                semantic_query, validate_measure)
 
     def notify_app(aid: int, version: int) -> None:

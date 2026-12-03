@@ -13,7 +13,7 @@ import {
 } from "./VisualBody";
 import { slicerFilters, type QueryFn } from "./useVisualData";
 import { visualMotion, visualStyle } from "./visualStyle";
-import { resolveVisualAction, rowActionValue, runMeasureAction, visualIsVisible, type ActionValue } from "./visualActions";
+import { actionValueFilters, resolveVisualAction, rowActionValue, runMeasureAction, visualIsVisible, type ActionValue } from "./visualActions";
 import { usePageLayout } from "./usePageLayout";
 import { visibleInLayout, inheritedLayoutStyle } from "./layout";
 import { choosePageLayout, resolvePageVariant } from "./pageLayouts";
@@ -110,8 +110,7 @@ export function ReportViewer({
     } else if (action.type === "url") {
       if (!embedded) window.open(action.url, "_blank", "noopener,noreferrer");
     } else if (action.type === "measure") {
-      const sourceFilter: FilterRef[] = action.source?.table && action.source.column && action.source.value !== null
-        ? [{ table: action.source.table, column: action.source.column, op: "in", values: [action.source.value] }] : [];
+      const sourceFilter=actionValueFilters(action.source);
       const filters = [...visual.filters, ...pageFilters, ...crossFiltersFor(visual, cross),
         ...slicerFilters(page.visuals, states), ...rowFilters, ...sourceFilter];
       setActionNotice("FDX ölçüsü hesaplanıyor…");
@@ -121,7 +120,7 @@ export function ReportViewer({
       if (action.name === "refresh") setActionRev((rev) => rev + 1);
       else if (action.name === "clearSelection") { setCross(null); setDrill(null); journey.clear(); }
       else if (action.name === "filterByValue" && action.source?.table && action.source.column && action.source.value !== null)
-        setCross({ visualId: visual.id, table: action.source.table, column: action.source.column, value: action.source.value });
+        setCross({ visualId: visual.id, table: action.source.table, column: action.source.column, granularity:action.source.granularity, value: action.source.value });
     } else {
       const target = page.visuals.find((item) => item.id === action.visualId);
       if (!target) return;

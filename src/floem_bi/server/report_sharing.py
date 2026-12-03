@@ -110,7 +110,7 @@ def check_visual(definition, q):
             if binding.source.value:
                 values.append(binding.source.value)
         if v.type == "slicer" and v.group and v.format.get("slicerStyle") == "range":
-            values += [ValueRef(**v.group[0].model_dump(), agg=a) for a in ("min", "max")]
+            values += [ValueRef(table=v.group[0].table, column=v.group[0].column, agg=a) for a in ("min", "max")]
         if (q.group or q.values) and all(g in groups for g in q.group) and all(val in values for val in q.values):
             return
     raise FORBIDDEN("Bu sorgu yayımlanmış raporun görsel alanları dışında.")

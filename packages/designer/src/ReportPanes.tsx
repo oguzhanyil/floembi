@@ -1,6 +1,6 @@
 import type { ActionIcon, Agg, FieldRef, ModelTable, ReportPage, ValueRef, Visual, VisualAction, VisualFormat, VisualType } from "@floem/client";
 import {
-  GridOptionButton, type GridOption, AGG_LABEL, SERIES, VISUAL_DEFS, VISUAL_GROUPS, safeActionIcon, valueLabel, type WellDef, type WellKey,
+  GridOptionButton, type GridOption, AGG_LABEL, SERIES, VISUAL_DEFS, VISUAL_GROUPS, groupLabel, safeActionIcon, valueLabel, type WellDef, type WellKey,
 } from "@floem/report";
 import { useEffect, useState, type ReactNode } from "react";
 import { FIELD_MIME, isMeasure, readPayload, usesField, type FieldPayload } from "./fields";
@@ -105,7 +105,7 @@ function Well({
           }}
         >
           <span className="well-name" title={"measure" in it ? it.measure : `${it.table}[${it.column}]`}>
-            {isValueWell(def.key) ? valueLabel(it as ValueRef) : (it as FieldRef).column}
+            {isValueWell(def.key) ? valueLabel(it as ValueRef) : groupLabel(it as FieldRef)}
           </span>
           {isValueWell(def.key) && "agg" in it && (
             <select value={it.agg} onChange={(e) => setAgg(i, e.target.value as Agg)} aria-label="Toplama türü" title="Bu alanın nasıl özetleneceği">

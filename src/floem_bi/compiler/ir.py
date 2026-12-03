@@ -117,19 +117,19 @@ class Context:
         return Context(frozenset(group), tuple(sorted(filters.items(), key=lambda kv: kv[0])), time, frozenset(rels))
 
     def remove_columns(self, cols) -> "Context":
-        cols = set(cols)
-        fm = {k: v for k, v in self.filter_map().items() if k not in cols}
-        return Context.make((g for g in self.group if g not in cols), fm, self.time, self.rels)
+        cols = {c.source for c in cols}
+        fm = {k: v for k, v in self.filter_map().items() if k.source not in cols}
+        return Context.make((g for g in self.group if g.source not in cols), fm, self.time, self.rels)
 
     def remove_group(self, cols) -> "Context":
         """ALLSELECTED: görselin kendi gruplamasını kaldırır, dış filtreleri (dilimleyici vb.) korur."""
-        cols = set(cols)
-        return Context(frozenset(g for g in self.group if g not in cols), self.filters, self.time, self.rels)
+        cols = {c.source for c in cols}
+        return Context(frozenset(g for g in self.group if g.source not in cols), self.filters, self.time, self.rels)
 
     def replace_filter(self, col: ColKey, preds: tuple[Expr, ...]) -> "Context":
-        fm = self.filter_map()
+        fm = {k:v for k,v in self.filters if k.source != col.source}
         fm[col] = preds
-        return Context.make((g for g in self.group if g != col), fm, self.time, self.rels)
+        return Context.make((g for g in self.group if g.source != col.source), fm, self.time, self.rels)
 
     def keep_filter(self, col: ColKey, preds: tuple[Expr, ...]) -> "Context":
         fm = self.filter_map()

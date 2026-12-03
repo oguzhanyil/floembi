@@ -26,8 +26,18 @@ try {
     await button("İsteği çalıştır").click();
   };
   await dialog.getByText("Modeldeki alanlar ve ölçüler").waitFor();
+  const period=dialog.getByRole("combobox",{name:"Aylık analiz tarihi"});
+  assert.equal(await period.locator("option").count(),3);
+  await period.selectOption({label:"Satış[Tarih]"});
+  await dialog.getByRole("combobox",{name:"Analiz ölçüsü"}).selectOption({label:"Satış · Net Satış"});
+  const monthly=page.waitForResponse(r=>r.url().endsWith("/assistant/commands")&&r.request().postDataJSON().operation==="semantic.query").then(r=>r.json());
   await ask("Bu veriden aylık satış grafiği oluştur");
   await dialog.getByLabel("Grafik önizlemesi").waitFor();
+  const receipt=()=>dialog.getByLabel("Son işlem kimliği",{exact:true}).inputValue();
+  const answer=await monthly;
+  assert.equal(await receipt(),answer.request_id);
+  assert.deepEqual(answer.result.query.group,[{table:"Satış",column:"Tarih",granularity:"month"}]);
+  assert(answer.result.rows.length===30 && answer.result.rows.some(row=>row[1]===2800));
   await dialog.getByText("Model v1 · Veri v1 · 30 sonuç").waitFor();
   await capture("aylik-satis");
   await field("Yeni rapor adı").fill("Aylık pano");
@@ -46,8 +56,10 @@ try {
   await ask("Mağaza ve ürün bazında gelecek ayın Adet değerini tahmin et");
   await button("Deneyi oluştur ve önizle").click();
   await dialog.getByText("4 seri eğitime uygun.",{exact:true}).waitFor();
+  const trainingId=page.waitForResponse(r=>r.url().endsWith("/assistant/commands") && r.request().postDataJSON().operation==="forecast.train").then(r=>r.json()).then(r=>r.request_id);
   await button("Uygun serileri eğit").click();
   await dialog.getByRole("heading",{name:"Seri sonuçları"}).waitFor();
+  assert.equal(await receipt(),await trainingId);
   await field("Tahmin veri kümesinin adı").fill("Mağaza tahmini");
   await button("Tahminleri yayımla").click();
   await dialog.getByText("Tahmin yayımlandı · Veri v1",{exact:true}).waitFor();
@@ -68,6 +80,7 @@ try {
   await field("Eşit olduğu değer").fill("A");
   await page.getByRole("button",{name:"Filtre ekle"}).click();
   await page.getByRole("button",{name:"Asistan",exact:true}).click();
+  await period.selectOption({label:"Satış[Tarih]"});
   const authorized=page.waitForResponse(r=>r.url().endsWith("/assistant/commands") && r.request().method()==="POST");
   await ask("Bölgelere göre düşüşü incele");
   const {result}=await (await authorized).json();

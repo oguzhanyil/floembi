@@ -147,6 +147,8 @@ class TablePlan:
         return self.gen.compiler.resolve_column(node)
 
     def kind(self, key):
+        if key.granularity == "month":
+            return "string"
         tip = self.model.sutun(key).tip
         return tip if tip in ("date", "datetime", "string", "bool") else "number"
 
@@ -254,12 +256,13 @@ class TablePlan:
         return Rows(name, scope.key, rebound)
 
     def without(self, scope, keys, axis_only=False):
+        sources = {k.source for k in keys}
         return replace(
             scope,
             filters=tuple(
                 f
                 for f in scope.filters
-                if not (set(keys).intersection(f.keys) and (not axis_only or f.axis))
+                if not (any(k.source in sources for k in f.keys) and (not axis_only or f.axis))
             ),
         )
 

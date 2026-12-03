@@ -119,8 +119,10 @@ class MeasureCompiler:
         return CompileError(message, node.span if node is not None else None, self._source or None)
 
     def readable(self, key: ColKey) -> ColKey:
-        if key in self.denied_columns:
+        if key.source in self.denied_columns:
             raise self.err("Bu alan için okuma izniniz yok.")
+        if key.granularity and (key.granularity != "month" or self.model.sutun(key).tip not in ("date", "datetime")):
+            raise self.err("Aylık kırılım tarih veya tarih-saat türünde bir sütun gerektirir.")
         return key
 
     def resolve_column(self, node: ast.Node) -> ColKey:
@@ -505,7 +507,7 @@ class MeasureCompiler:
                 raise self.err("ALLEXCEPT bir tablo ve en az bir sütun alır", node)
             table = self.resolve_table(node.args[0])
             keep = {self.resolve_column(a) for a in node.args[1:]}
-            drop = [c for c in ctx.columns() if c.table == table and c not in keep]
+            drop = [c for c in ctx.columns() if c.table == table and c.source not in keep]
             return ctx.remove_columns(drop)
         if not node.args:  # ALL() / REMOVEFILTERS(): tüm filtreler
             return ir.Context(frozenset(), (), ctx.time, ctx.rels)

@@ -20,7 +20,8 @@ from test_server import IZL, YON, login
 def test_analysis_design_and_multi_series_from_assistant(tmp_path):
     root = Path(__file__).resolve().parents[1]
     app = create_server(ServerSettings(data_dir=tmp_path/"test-server", web_dist=root/"apps/web/dist", secret="f"*48))
-    records = [{"Tarih": date(2023+i//12, 1+i%12, 1), "YılAy": f"{2023+i//12}-{1+i%12:02}",
+    records = [{"Tarih": date(2023+i//12, 1+i%12, 3 if product=="X" else 18),
+                "TeslimTarihi": date(2023+i//12, 1+i%12, 24),
                 "Bölge": region, "Mağaza": shop, "Ürün": product, "Adet": 80-i if shop=="A" else 60,
                 "Tutar": 10*(80-i if shop=="A" else 60)}
                for i in range(30) for region,shop in [("Doğu","A"),("Batı","B")] for product in ["X","Y"]]
@@ -30,7 +31,7 @@ def test_analysis_design_and_multi_series_from_assistant(tmp_path):
         auth = login(client, YON)
         asset = publish_source(client, auth, table=pa.Table.from_pylist(records))
         model = {"model":{"ad":"Perakende modeli"}, "tablolar":[{"ad":"Satış","kaynak":{"tablo":"satıs"},
-                 "sutunlar":[{"ad":name,"tip":"date" if name=="Tarih" else "int64" if name in ("Adet","Tutar") else "string"}
+                 "sutunlar":[{"ad":name,"tip":"date" if name in ("Tarih","TeslimTarihi") else "int64" if name in ("Adet","Tutar") else "string"}
                             for name in records[0]], "olculer":[{"ad":"Net Satış","ifade":"SUM('Satış'[Tutar])","bicim":"#,0.00"}]}],
                  "roller":[{"ad":"Doğu ekibi","tablo_izinleri":[{"tablo":"Satış","filtre":'[Bölge] = "Doğu"'}]},
                            {"ad":"Tasarım ekibi","tablo_izinleri":[{"tablo":"Satış","filtre":'[Adet] >= 0'}]}]}
@@ -45,5 +46,5 @@ def test_analysis_design_and_multi_series_from_assistant(tmp_path):
         assert len(reports)==1 and reports[0]["dataset_id"]==result["dataset_id"]
         definition=checked(client.get(f"/api/reports/{reports[0]['id']}", headers=auth))["definition"]
         visual=definition["pages"][0]["visuals"][0]
-        assert visual["type"]=="column" and visual["group"][0]["column"]=="YılAy"
+        assert visual["type"]=="column" and visual["group"][0]=={"table":"Satış","column":"Tarih","granularity":"month"}
         assert any(d["name"]=="Mağaza tahmini" for d in items["prepared_datasets"])

@@ -55,6 +55,9 @@ def install_routes(app, engine, current_user, role_in, query_context, dataset_qu
         with query_context(mid, user, "viewer", scope) as (model, _, roles, revision):
             denied = SqlGenerator(model, "duckdb", roles=roles or []).compiler.denied_columns
             return {"revision": revision, "tables": [{"name": t.ad,
+                    **({"date_key": t.tarih_tablosu.anahtar_sutun} if t.tarih_tablosu and any(
+                        col.ad == t.tarih_tablosu.anahtar_sutun and not col.gizli
+                        and model.column(t.ad, col.ad)[0] not in denied for col in t.sutunlar) else {}),
                     "columns": [{"name": col.ad, "type": col.tip} for col in t.sutunlar
                                 if not col.gizli and model.column(t.ad, col.ad)[0] not in denied],
                     "measures": [m.ad for m in t.olculer]} for t in model.tanim.tablolar if not t.gizli]}

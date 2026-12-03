@@ -1,7 +1,7 @@
 import { ImportCompatibility, ReportThemeControls } from "@floem/report";
 import type { ComponentLibraryStore, FilterRef, ModelColumn, ModelTable, ReportDefinition, ReportPage, ValueRef, Visual, VisualAction, VisualState, VisualType } from "@floem/client";
 import {
-  DrillBanner, VISUAL_DEFS, crossFiltersFor, defaultAgg, defaultRole, newId, resolveVisualAction, runMeasureAction,
+  DrillBanner, VISUAL_DEFS, actionValueFilters, crossFiltersFor, defaultAgg, defaultRole, newId, resolveVisualAction, runMeasureAction,
   sameField, slicerFilters, snap, visualIsVisible,
   type ActionValue, type CrossFilter, type QueryFn, type WellKey,
   containerOptions, lockedInLayout, ancestors, usePageLayout,
@@ -485,8 +485,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
     } else if (action.type === "url") {
       window.open(action.url, "_blank", "noopener,noreferrer");
     } else if (action.type === "measure") {
-      const sourceFilter: FilterRef[] = action.source?.table && action.source.column && action.source.value !== null
-        ? [{ table: action.source.table, column: action.source.column, op: "in", values: [action.source.value] }] : [];
+      const sourceFilter=actionValueFilters(action.source);
       const filters = [...v.filters, ...pageFilters, ...crossFiltersFor(v, cross),
         ...slicerFilters(page.visuals, previewStates), ...rowFilters, ...sourceFilter];
       setActionNotice("FDX ölçüsü hesaplanıyor…");
@@ -496,7 +495,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
       if (action.name === "refresh") setActionRev((rev) => rev + 1);
       else if (action.name === "clearSelection") { setCross(null); setDrill(null); journey.clear(); }
       else if (action.name === "filterByValue" && action.source?.table && action.source.column && action.source.value !== null)
-        setCross({ visualId: v.id, table: action.source.table, column: action.source.column, value: action.source.value });
+        setCross({ visualId: v.id, table: action.source.table, column: action.source.column, granularity:action.source.granularity, value: action.source.value });
     } else {
       const target = page.visuals.find((item) => item.id === action.visualId);
       if (!target) return;
