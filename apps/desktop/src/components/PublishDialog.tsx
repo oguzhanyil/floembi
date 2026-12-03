@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { GatewayInfo, PreparedDataset, PreparedPublishResult, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
@@ -160,7 +161,7 @@ export function PublishDialog({ mode, onClose }: {
   }
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && !busy && !savingSettings && onClose()}>
+    <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && !busy && !savingSettings && onClose()}>
       <div className={`modal publish-dialog${settings ? " gateway-dialog" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
           <h2>{title}</h2>
@@ -326,7 +327,7 @@ export function PublishDialog({ mode, onClose }: {
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
 

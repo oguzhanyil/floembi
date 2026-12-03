@@ -178,6 +178,8 @@ class PublishIn(BaseModel):
 
 
 class DaxIn(BaseModel):
+    row_table: str | None = None
+    preview: bool = False
     expression: str
     table: str | None = None
 
@@ -605,7 +607,9 @@ def create_app(
     def python_capability():
         try:
             python_step.verify_installation()
-            return {"available": True, "reason": ""}
+            return {"available": True, "reason": "", "operations": {
+                "pc": sorted(python_step.protocol.KERNELS), "batch": sorted(python_step.protocol.BATCH_METHODS),
+            }}
         except python_step.PythonStepError as exc:
             return {"available": False, "reason": str(exc)}
 
@@ -642,7 +646,7 @@ def create_app(
 
     @app.post("/document/dax/validate", dependencies=[Depends(auth)])
     def dax_validate(body: DaxIn):
-        return doc().validate_dax(body.expression, body.table)
+        return doc().validate_dax(body.expression, body.table, row_table=body.row_table, preview=body.preview)
 
     @app.post("/document/{document_id}/relationships/detect", dependencies=[Depends(auth)])
     def detect_relationships(document_id: str, body: RelationshipSelection):

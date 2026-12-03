@@ -20,6 +20,8 @@ Aynı modele bağlı ve düzenleme yetkiniz olan bir taslak seçin, sayfayı ve 
 
 ## Sürümlü Parquet üzerinde SQL
 
+**Ctrl+Boşluk** seçili sürümün erişebildiğiniz tablo ve sütunlarını önerir. Sürümü değiştirdiğinizde öneriler yeni şemadan gelir. **Ctrl+Enter** en fazla 50 satırlık önizlemeyi çalıştırır.
+
 Keşfet’i yeniden açıp **Uzman SQL** bölümünde veri kümesini ve sürümü seçin. **Tablolar ve sütunlar** listesindeki adları kullanın. Örneğin seçilen sürümde bu tablolar varsa:
 
 ```sql

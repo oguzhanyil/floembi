@@ -307,25 +307,25 @@ class Document:
                 except CompileError as e:
                     raise ModelError(f"'{rol.ad}' rolü, {iz.tablo} filtresi: {e.message}") from e
 
-    def validate_dax(self, expression: str, table: str | None = None) -> dict:
-        """Formül çubuğu için: hataları konumlarıyla döndürür (kaydetmeden)."""
-        from ..compiler import CompileError, QueryRequest, SqlGenerator
-        from ..dax import DaxSyntaxError, parse
+    def validate_dax(self, expression: str, table: str | None = None, *, row_table=None, preview=False) -> dict:
+        from ..compiler import QueryRequest
+        from ..compiler.diagnostics import validate_expression
+        from ..model.schema import Rol, TabloIzni
 
-        try:
-            parse(expression)
-        except DaxSyntaxError as e:
-            return {"ok": False, "errors": [{"message": e.message, "start": e.span.start, "end": e.span.end}]}
         with self.lock:
-            model, _ = self._semantic_engine()
-        try:
-            SqlGenerator(model).compile(QueryRequest([], [], expressions=[("değer", expression)]))
-        except (CompileError, ModelError) as e:
-            span = getattr(e, "span", None)
-            return {"ok": False, "errors": [{
-                "message": getattr(e, "message", str(e)), "start": span.start if span else None, "end": span.end if span else None,
-            }]}
-        return {"ok": True, "errors": []}
+            model, engine = self._semantic_engine()
+            result = validate_expression(model, expression, row_table)
+            if not preview or not result["ok"]:
+                return result
+            generator = SqlGenerator(model)
+            if row_table is not None:
+                role = Rol(ad="Önizleme", tablo_izinleri=[TabloIzni(tablo=row_table, filtre=expression)])
+                scoped = SemanticModel(self.tanim.model_copy(update={"roller": [role]}))
+                generator = SqlGenerator(scoped, roles=[role.ad])
+                expression = "COUNTROWS('" + row_table.replace("'", "''") + "')"
+            compiled = generator.compile(QueryRequest([], [], expressions=[("değer", expression)]))
+            rows = engine.execute(compiled).rows
+            return {**result, "value": preview_value(rows[0][0]) if rows else None}
 
     def set_diagram(self, tables: dict[str, dict], mark_dirty: bool = True) -> None:
         with self.lock:

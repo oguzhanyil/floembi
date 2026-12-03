@@ -1,31 +1,59 @@
 import type { PreparedVersion, WebClient } from "@floem/client";
+import { AssistantEntry } from "./AssistantEntry";
 import { useEffect, useState } from "react";
 import { Link, useSession } from "./session";
-import { QualityPanel, statusLabel } from "./quality";
+import { Sections, DataTable, Empty, Feedback, userMessage as message } from "./Studio";
+import { QualityPanel, RunHistory, statusLabel } from "./quality";
 
 const date = (value: string) => new Date(value).toLocaleString("tr-TR");
-const message = (e: unknown) => e instanceof Error ? e.message : "Veri kümesi açılamadı.";
 type Detail = Awaited<ReturnType<WebClient["preparedDataset"]>>;
 
-export function PreparedPage({ id }: { id: string }) {
+function displayType(type: string) {
+  if (/^(timestamp|datetime)/i.test(type)) return "Tarih ve saat";
+  if (/^date/i.test(type)) return "Tarih";
+  if (/^(u?int|bigint|smallint|tinyint)/i.test(type)) return "Tam sayı";
+  if (/^(double|float|decimal|numeric|real)/i.test(type)) return "Ondalık sayı";
+  if (/^(large_string|string|utf8|varchar|text)/i.test(type)) return "Metin";
+  if (/^bool/i.test(type)) return "Mantıksal";
+  return type;
+}
+
+export function PreparedPage({ id,initialVersion }: { id: string;initialVersion?:number }) {
   const { client, guard, workspaces } = useSession();
   const [dataset, setDataset] = useState<Detail | null>(null);
+  const [tableName, setTableName] = useState("");
   const [number, setNumber] = useState(0);
   const [error, setError] = useState("");
+  const [section,setSection]=useState("Önizleme");
+  const [failure, setFailure] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
     guard(client.preparedDataset(id)).then(data => {
-      if (active) { setDataset(data); setNumber(data.version); setError(""); }
+      if (active) { setDataset(data); setNumber(initialVersion??data.version); setError(""); }
     }).catch(e => { if (active) setError(message(e)); });
     return () => { active = false; };
-  }, [id, client, guard, revision]);
-  return <main className="page-wrap">
+  }, [id, client, guard, revision, initialVersion]);
+  const failedRun = dataset?.last_run?.status === "failed" ? dataset.last_run.id : null;
+  useEffect(() => {
+    let current = true;
+    setFailure("");
+    if (failedRun) guard(client.preparedRun(id, failedRun)).then(run => { if (current) setFailure(run.error); })
+      .catch(e => { if (current) setFailure(message(e)); });
+    return () => { current = false; };
+  }, [id, failedRun, client, guard]);
+  return <div className="page-wrap">
     {error && <p role="alert">{error}</p>}
     {!dataset ? !error && <p>Yükleniyor…</p> : <>
       <Link to={`/workspaces/${dataset.workspace_id}`}>Çalışma alanına dön</Link>
       <h1>{dataset.name}</h1>
-      {dataset.description && <p>{dataset.description}</p>}
+      <AssistantEntry context={{wid:dataset.workspace_id,source:id,version:number,table:tableName}}/>
+      {failedRun && <div className="studio-feedback error" role="status">
+        Son deneme başarısız. {failure} {dataset.version > 0 ? `Güncel sağlam veri sürümü v${dataset.version}.` : "Henüz sağlam sürüm yok."}
+        {dataset.models?.map(m => <div key={m.id}>{m.name} · Veri v{m.binding.data_version}</div>)}
+      </div>}
+      <Sections labels={["Önizleme","Şema","Floem Query","Özet","Kalite","Yenileme geçmişi","Bağlı modeller"]} active={section} onChange={setSection}/>
+      {section==="Özet" && <section className="studio-card">{dataset.description && <p>{dataset.description}</p>}
       <p>Hazırlanmış veri kümesi · Sahibi {dataset.owner}</p>
       <p>{dataset.version ? `Güncel veri sürümü v${dataset.version} · Kalite: ${dataset.quality_status ? statusLabel[dataset.quality_status] : "Ölçülmedi"}` : "Henüz yayımlanmış veri sürümü yok."}</p>
       <p>Son deneme · {dataset.last_run ? `#${dataset.last_run.id} · ${statusLabel[dataset.last_run.status]}` : "Kayıt yok"}</p>
@@ -33,20 +61,24 @@ export function PreparedPage({ id }: { id: string }) {
       <button onClick={() => setRevision(n => n + 1)}>Durumu yenile</button>
       {workspaces.some(w => w.id === dataset.workspace_id && w.role === "admin") && <SqlPermission id={id} />}
       {dataset.version > 0 && <RefreshPrepared key={id} id={id} revision={revision} onDone={() => setRevision(n => n + 1)} />}
-      {!!dataset.models?.length && <section><h2>Bağlı anlam modelleri ve raporlar</h2><ul>{dataset.models.map(m =>
+      </section>}
+      {section==="Bağlı modeller" && !dataset.models?.length && <Empty>Bağlı model yok.</Empty>}
+      {section==="Bağlı modeller" && !!dataset.models?.length && <section><h2>Bağlı anlam modelleri ve raporlar</h2><ul>{dataset.models.map(m =>
         <li key={m.id}><strong>{m.name}</strong> · Model v{m.version} · Veri v{m.binding.data_version}
           {m.binding.policy === "fixed" ? " (sabit)" : " (en yeni uyumlu)"}
           {m.binding.issue && <p className="warn-text">Veri v{m.binding.checked_version} uyumsuz. {m.binding.issue}</p>}
           <ul>{m.reports.map(r => <li key={r.id}><Link to={`/reports/${r.id}`}>{r.name}</Link></li>)}</ul>
         </li>)}</ul></section>}
-      <QualityPanel key={id} id={id} version={dataset.version} revision={revision} />
-      {number > 0 && <><label>Sürüm <select value={number} onChange={e => setNumber(Number(e.target.value))}>
-        {dataset.versions.map(v => <option value={v.version} key={v.version}>v{v.version} · {date(v.published_at)}</option>)}
+      {section==="Kalite" && <QualityPanel key={id} id={id} version={dataset.version} revision={revision} />}
+      {section==="Yenileme geçmişi" && <RunHistory id={id} revision={revision}/> }
+      {(["Şema","Önizleme","Floem Query"].includes(section)) && !number && <Empty>Başarılı bir veri sürümü bekleniyor.</Empty>}
+      {(["Şema","Önizleme","Floem Query"].includes(section)) && number > 0 && <><label className="studio-picker">Sürüm <select value={number} onChange={e => setNumber(Number(e.target.value))}>
+        {dataset.versions.map(v => <option value={v.version} key={v.version}>Veri v{v.version} · {date(v.published_at)}</option>)}
       </select></label>
-      <VersionView key={number} id={id} number={number} current={number === dataset.version}
+      <VersionView tableName={tableName} onTableChange={setTableName} section={section} key={`${id}:${number}`} id={id} number={number} current={number === dataset.version}
         onRemove={() => setRevision(n => n + 1)} /></>}
     </>}
-  </main>;
+  </div>;
 }
 
 function RefreshPrepared({ id, revision, onDone }: { id: string; revision: number; onDone(): void }) {
@@ -94,12 +126,12 @@ function SqlPermission({ id }: { id: string }) {
     <button disabled={!email.trim()} onClick={() => void apply(false)}>Yetkiyi kaldır</button>{note && <p role="status">{note}</p>}</details>;
 }
 
-function VersionView({ id, number, current, onRemove }: { id: string; number: number; current: boolean; onRemove(): void }) {
+function VersionView({ id, number, current, onRemove, section, tableName, onTableChange }: { tableName:string; onTableChange(name:string):void; section:string; id: string; number: number; current: boolean; onRemove(): void }) {
   const { client, guard } = useSession();
   const [data, setData] = useState<PreparedVersion | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [index, setIndex] = useState(0);
+  const index = Math.max(0, data?.tables.findIndex(table => table.name === tableName) ?? 0);
   useEffect(() => {
     let active = true;
     guard(client.preparedVersion(id, number)).then(v => { if (active) setData(v); })
@@ -123,26 +155,27 @@ function VersionView({ id, number, current, onRemove }: { id: string; number: nu
   const table = data?.tables[index];
   return <section>
     {error && <p role="alert">{error}</p>}
+    {!data && !error && <Feedback>Tablo bilgileri yükleniyor…</Feedback>}
     {data && table && <>
-      <p>
+      <details className="version-actions"><summary>Sürüm yönetimi</summary>
         <button disabled={busy} onClick={() => void change("pin")}>{data.pins.includes("manual") ? "Sabitlemeyi kaldır" : "Sürümü sabitle"}</button>{" "}
         {!current && !data.pins.length && <button disabled={busy} onClick={() => void change("remove")}>Sürümü temizle</button>}
         {data.pins.length > 0 && " · Sabitlenmiş sürüm"}
-      </p>
-      <label>Tablo <select value={index} onChange={e => setIndex(Number(e.target.value))}>
+      </details>
+      <label className="studio-picker">Tablo <select value={index} onChange={e => onTableChange(data.tables[Number(e.target.value)].name)}>
         {data.tables.map((t, i) => <option key={t.name} value={i}>{t.name} · {t.rows.toLocaleString("tr-TR")} satır</option>)}
       </select></label>
       <h2>{table.name}</h2>
       <p>{table.rows.toLocaleString("tr-TR")} satır · {table.columns.length} sütun</p>
-      <p>{table.source ? `Kaynak · ${table.source.kind} · Bağlantı ${table.source.connection_id} · ${table.source.selection === "query" ? "Özel sorgu" : [table.source.schema_name, table.source.table].filter(Boolean).join(".")}` : "Kaynak · Belgedeki anlık görüntü"}</p>
+      {section === "Önizleme" && <TablePreview key={index} id={id} number={number} index={index} />}
+      {section === "Floem Query" && <><p>{table.source ? `Kaynak · ${table.source.kind} · Bağlantı ${table.source.connection_id} · ${table.source.selection === "query" ? "Özel sorgu" : [table.source.schema_name, table.source.table].filter(Boolean).join(".")}` : "Kaynak · Belgedeki anlık görüntü"}</p>
       <h3>Floem Query adımları</h3>
       {table.steps.length ? <ol>{table.steps.map((step, i) => <li key={i}><details>
         <summary>{table.step_labels[i]}</summary><pre>{JSON.stringify(step, null, 2)}</pre>
       </details></li>)}</ol> : <p>Uygulanmış dönüşüm yok.</p>}
-      <table className="items"><thead><tr><th>Sütun</th><th>Veri tipi</th></tr></thead>
-        <tbody>{table.columns.map(col => <tr key={col.name}><td>{col.name}</td><td>{col.type}</td></tr>)}</tbody>
-      </table>
-      <TablePreview key={index} id={id} number={number} index={index} />
+      </>}
+      {section === "Şema" && <DataTable label="Tablo şeması" columns={["Sütun","Veri tipi"]} rows={table.columns.map(c=>[c.name,
+        <details><summary>{displayType(c.type)}</summary><code>{c.type}</code></details>])}/>}
     </>}
   </section>;
 }
@@ -159,11 +192,8 @@ function TablePreview({ id, number, index }: { id: string; number: number; index
     finally { setBusy(false); }
   }
   return <section>
-    <p><button disabled={busy} onClick={() => void load()}>{busy ? "Yükleniyor…" : "İlk 25 satırı önizle"}</button></p>
+    <p>Seçili sürümün ilk 25 satırından örnek gösterilir.</p><p><button disabled={busy} onClick={() => void load()}>{busy ? "Yükleniyor…" : "İlk 25 satırı önizle"}</button></p>
     {error && <p role="alert">{error}</p>}
-    {preview && <div style={{ overflowX: "auto" }}><table className="items">
-      <thead><tr>{preview.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
-      <tbody>{preview.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{v === null ? "∅" : String(v)}</td>)}</tr>)}</tbody>
-    </table>{!preview.rows.length && <p>Tabloda satır yok.</p>}</div>}
+    {preview && <DataTable label="Örnek veri" columns={preview.columns} rows={preview.rows.map(r=>r.map(v=>v===null?null:String(v)))}/>}
   </section>;
 }

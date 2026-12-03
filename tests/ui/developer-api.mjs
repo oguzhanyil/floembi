@@ -11,6 +11,7 @@ try {
   await label("E-posta").fill("yonetici@floembi.test");
   await label("Şifre").fill("Floem.Yonetici1");
   await button("Oturum aç").click();
+  await page.locator("details.studio-admin:not(.studio-create) summary").click();
   await page.getByRole("link",{name:"Geliştirici API’si"}).click();
   await label("Servis adı").fill("Talep planlama");
   await label("Satır erişimi").selectOption("equals");

@@ -3,14 +3,26 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DEFAULT_THEME, THEME_FAMILIES, createTheme, themeStyle } from "./theme";
 import { ReportViewer } from "./ReportViewer";
+import { FloemIcon } from "./FloemIcon";
 import "./theme.css";
 
-export function ThemePicker({ value, onChange, label }: { value: ThemeSnapshot; onChange: (v: ThemeSnapshot) => void; label: string }) {
+function studioTheme(mode: ThemeSnapshot["mode"] = "light"): ThemeSnapshot {
+  const base = createTheme("indigo", mode);
+  const light = mode === "light";
+  return { ...base, id: "studio", colors: { ...base.colors, bg: light ? "#F8FAFC" : "#101827",
+    surface: light ? "#FFFFFF" : "#192435", surface2: light ? "#F8FAFC" : "#141E2D", text: light ? "#1E293B" : "#F1F5F9",
+    muted: light ? "#64748B" : "#B6C3D4", border: light ? "#E2E8F0" : "#35465B", primary: light ? "#635BFF" : "#AEA8FF",
+    selected: light ? "#EEEDFF" : "#302E50", success: light ? "#166534" : "#86EFAC", warning: light ? "#92400E" : "#FCD34D", danger: light ? "#B91C1C" : "#FDA4AF" } };
+}
+
+export function ThemePicker({ value, onChange, label, studio = false }: { studio?: boolean; value: ThemeSnapshot; onChange: (v: ThemeSnapshot) => void; label: string }) {
+  const make = (id: string, mode: ThemeSnapshot["mode"]) => studio && id === "studio" ? studioTheme(mode) : createTheme(id, mode);
   return <div className="theme-picker" aria-label={label}>
-    <label>{label}<select aria-label={label} value={value.id} onChange={(e) => onChange({ ...createTheme(e.target.value, value.mode), density: value.density, reducedMotion: value.reducedMotion })}>
+    <label>{label}<select aria-label={label} value={value.id} onChange={(e) => onChange({ ...make(e.target.value, value.mode), density: value.density, reducedMotion: value.reducedMotion })}>
+      {studio && <option value="studio">Floem Studio</option>}
       {THEME_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
     </select></label>
-    <label>Görünüm<select aria-label={`${label} görünümü`} value={value.mode} onChange={(e) => onChange({ ...createTheme(value.id, e.target.value as "light" | "dark"), density: value.density, reducedMotion: value.reducedMotion })}>
+    <label>Görünüm<select aria-label={`${label} görünümü`} value={value.mode} onChange={(e) => onChange({ ...make(value.id, e.target.value as "light" | "dark"), density: value.density, reducedMotion: value.reducedMotion })}>
       <option value="light">Açık</option><option value="dark">Koyu</option></select></label>
     <label>Yoğunluk<select aria-label={`${label} yoğunluğu`} value={value.density} onChange={(e) => onChange({ ...value, density: e.target.value as ThemeSnapshot["density"] })}>
       <option value="compact">Yoğun</option><option value="comfortable">Rahat</option></select></label>
@@ -68,9 +80,9 @@ const STORAGE = "floem.application-theme.v1";
 export function ApplicationThemeControl() {
   const [theme, setTheme] = useState<ThemeSnapshot>(() => {
     try { const v = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
-      if (v && THEME_FAMILIES.some((f) => f.id === v.id) && ["light", "dark"].includes(v.mode)) return { ...createTheme(v.id, v.mode), density: v.density === "comfortable" ? "comfortable" : "compact", reducedMotion: v.reducedMotion === true };
+      if (v && (v.id === "studio" || THEME_FAMILIES.some((f) => f.id === v.id)) && ["light", "dark"].includes(v.mode)) return { ...(v.id === "studio" ? studioTheme(v.mode) : createTheme(v.id, v.mode)), density: v.density === "comfortable" ? "comfortable" : "compact", reducedMotion: v.reducedMotion === true };
     } catch { /* Depolama kapalıysa varsayılan tema kullanılır. */ }
-    return DEFAULT_THEME;
+    return studioTheme();
   });
   const [open, setOpen] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -81,8 +93,8 @@ export function ApplicationThemeControl() {
     document.documentElement.dataset.reducedMotion = String(theme.reducedMotion);
     try { localStorage.setItem(STORAGE, JSON.stringify(theme)); } catch { /* Tema bu oturumda kullanılabilir. */ }
   }, [theme]);
-  return <div className="app-theme-control"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>◐ Tema</button>
-    {open && <div className="app-theme-popover"><ThemePicker value={theme} onChange={setTheme} label="Uygulama renk ailesi" />
+  return <div className="app-theme-control"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><FloemIcon name="theme"/> Tema</button>
+    {open && <div className="app-theme-popover"><ThemePicker studio value={theme} onChange={setTheme} label="Uygulama renk ailesi" />
       <p>Uygulama görünümü bu cihazda saklanır. Raporların kendi temaları korunur.</p>
       <button type="button" onClick={() => setCompare(true)}>10 temayı karşılaştır</button><button type="button" onClick={() => setOpen(false)}>Kapat</button>
     </div>}{compare && <ThemeComparison onClose={() => setCompare(false)} />}</div>;

@@ -1,14 +1,18 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FloemApiError, type ModelDraft, type ModelImpact, type ModelRole, type ModelTable, type Relationship, type VisualResult, type WebModelOp } from "@floem/client";
-import { Link, useSession } from "./session";
+import { modelSchema, type SchemaTable } from "@floem/designer/src/code";
+import { ExpressionEditor } from "@floem/designer/src/code/ExpressionEditor";
+import { Confirm, Feedback, userMessage } from "./Studio";
+import { navigate, Link, useSession } from "./session";
 import { ResultGrid } from "./ExploreResult";
 
 type Save = (ops: WebModelOp[]) => void;
-const errorText = (e: unknown) => e instanceof FloemApiError ? [e.message, e.detail].filter(Boolean).join("\n")
-  : e instanceof Error ? e.message : "İşlem tamamlanamadı.";
+const errorText = (e: unknown) => e instanceof FloemApiError && e.status < 500 ? [e.message, e.detail].filter(Boolean).join("\n")
+  : userMessage(e);
 const options = (names: string[]) => names.map(n => <option key={n} value={n}>{n}</option>);
 const value = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 
+import { AssistantEntry } from "./AssistantEntry";
 export default function ModelEditor({ id }: { id: string }) {
   const { client, guard } = useSession();
   const [draft, setDraft] = useState<ModelDraft>();
@@ -19,6 +23,7 @@ export default function ModelEditor({ id }: { id: string }) {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [discard,setDiscard]=useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
@@ -40,6 +45,7 @@ export default function ModelEditor({ id }: { id: string }) {
   const d = draft;
   const model = d.model;
   const table = model.tablolar.find(t => t.ad === selected) ?? model.tablolar[0];
+  const editor = {id,revision:d.revision,schema:modelSchema(model.tablolar),busy};
   const refs = model.tablolar.flatMap(t => t.sutunlar.map(c => t.ad + "[" + c.ad + "]"));
   const measures = model.tablolar.flatMap(t => t.olculer.map(m => m.ad));
   async function refresh() {
@@ -58,8 +64,13 @@ export default function ModelEditor({ id }: { id: string }) {
   const compare = comparison ?? (d.published_version !== d.base_version ? d : undefined);
   return <main className="page-wrap model-editor">
     <Link to={`/workspaces/${d.workspace_id}`}>Çalışma alanına dön</Link>
+    <button disabled={busy} onClick={()=>setDiscard(true)}>Taslağı sil</button>
+    {discard && <Confirm title="Model taslağını sil" disabled={busy} onClose={()=>setDiscard(false)} onConfirm={()=>void run(async()=>{await guard(client.discardDraft("model",id,d.revision));navigate(`/workspaces/${d.workspace_id}`);}).finally(()=>setDiscard(false))}><p>“{d.name}” taslağının düzenleme geçmişi ve yayımlanmamış değişiklikleri silinecek. Kaynak veri ve mevcut yayınlar korunur.</p></Confirm>}
     <h1>{d.name}</h1><p>Taslak r{d.revision} · {d.published_version ? "Yayında v" + d.published_version : "Henüz yayımlanmadı"} · Hazırlanmış veri v{d.data_version}</p>
-    {error && <pre role="alert">{error}</pre>}{status && <p role="status">{status}</p>}
+    <AssistantEntry context={{wid:d.workspace_id,modelId:d.model_id??undefined,modelDraft:{id:d.id,revision:d.revision}}}/>
+    {error && <Feedback error>{error.split("\n")[0]}</Feedback>}
+    {error.includes("\n") && <details><summary>Doğrulama ayrıntısı</summary><pre>{error.slice(error.indexOf("\n")+1)}</pre></details>}
+    {busy ? <Feedback>İşlem sürüyor…</Feedback> : status && <p role="status">{status}</p>}
     {compare && <section><h2>Sürüm farkı</h2><pre>{compare.diff || compare.published_diff || "Tanım aynı."}</pre>
       <button disabled={busy} onClick={() => void run(refresh)}>Sunucudaki taslağı yeniden yükle</button>
       {compare.published_version !== compare.base_version && <button disabled={busy} onClick={() => void run(async () => {
@@ -75,8 +86,8 @@ export default function ModelEditor({ id }: { id: string }) {
       }}>{options(model.tablolar.map(t => t.ad))}</select></label>}
       {table && tab === "Alanlar" && <Fields key={table.ad + d.revision} table={table} save={save} />}
       {tab === "İlişkiler" && <Relations key={d.revision} fields={refs} relations={model.iliskiler} save={save} />}
-      {table && tab === "FDX ölçüleri" && <Measures key={table.ad + d.revision} table={table} save={save} preview={sample} />}
-      {tab === "RLS rolleri" && d.can_secure && <Roles key={d.revision} roles={model.roller ?? []}
+      {table && tab === "FDX ölçüleri" && <Measures key={table.ad + d.revision} table={table} editor={editor} save={save} preview={sample} />}
+      {tab === "RLS rolleri" && d.can_secure && <Roles key={d.revision} roles={model.roller ?? []} editor={editor}
         tables={model.tablolar.map(t => t.ad)} fields={refs} measures={measures} save={save} sample={sample} />}
       {tab === "Yayın" && <>
         <button onClick={() => void run(async () => setImpact(await guard(client.modelImpact(id, d.revision))))}>Etki analizini çalıştır</button>
@@ -145,7 +156,24 @@ function Relations({fields, relations, save}: {fields:string[]; relations:Relati
 }
 
 type Sample = (ops:WebModelOp[], measure?:string, group?:string, role?:string, upn?:string) => void;
-function Measures({table:t, save, preview}: {table:ModelTable; save:Save; preview:Sample}) {
+interface DraftEditorContext { id:string; revision:number; schema:SchemaTable[]; busy:boolean }
+function DraftExpression({editor,label,name,initial="",table,onEdit}:{editor:DraftEditorContext; label:string; name:string; initial?:string; table?:string; onEdit?(text:string):void}) {
+  const {client,guard} = useSession();
+  const [text,setText] = useState(initial);
+  const box = useRef<HTMLDivElement>(null);
+  return <div ref={box} className="draft-expression"><span>{label}</span>
+    <input type="hidden" name={name} value={text}/>
+    <ExpressionEditor dialect={table ? "rls" : "fdx"} label={label} table={table} schema={editor.schema}
+      scope={JSON.stringify([editor.id,editor.revision,table])} height={90} value={text} onChange={v => {setText(v); onEdit?.(v);}} readOnly={editor.busy}
+      validate={expr => guard(client.validateModelExpression(editor.id,editor.revision,expr,table))}
+      onPreview={() => {
+        const form = box.current?.closest("form");
+        const button = form?.querySelector<HTMLButtonElement>('button[value="preview"]');
+        if (button && !editor.busy) form?.requestSubmit(button);
+      }}/>
+  </div>;
+}
+function Measures({table:t, save, preview,editor}: {table:ModelTable; save:Save; preview:Sample; editor:DraftEditorContext}) {
   const [selected,setSelected] = useState("");
   const m = t.olculer.find(x => x.ad === selected);
   function submit(e:FormEvent<HTMLFormElement>) {
@@ -158,13 +186,25 @@ function Measures({table:t, save, preview}: {table:ModelTable; save:Save; previe
   return <><label>Ölçü<select aria-label="Ölçü" value={selected} onChange={e => setSelected(e.target.value)}><option value="">Yeni ölçü</option>
     {options(t.olculer.map(m => m.ad))}</select></label>
     <form key={selected} className="draft-create" onSubmit={submit}><label>Ölçü adı<input required name="name" defaultValue={m?.ad}/></label>
-      <label>FDX ifadesi<textarea name="fdx" rows={3} required defaultValue={m?.ifade} spellCheck={false}/></label>
+      <DraftExpression editor={editor} label="FDX ifadesi" name="fdx" initial={m?.ifade}/>
       <label>Ölçü biçimi<input name="format" defaultValue={m?.bicim}/></label>
       <button value="preview">Ölçüyü doğrula ve önizle</button><button>Ölçüyü taslağa kaydet</button>
       {m && <button type="button" onClick={() => save([{op:"delete_measure", name:m.ad}])}>Ölçüyü kaldır</button>}</form></>;
 }
 
-function Roles({roles, tables, fields, measures, save, sample}: {
+function RoleRules({tables,role,editor}:{tables:string[]; role?:ModelRole; editor:DraftEditorContext}) {
+  const [rules,setRules] = useState<Record<string,string>>(() => Object.fromEntries((role?.tablo_izinleri ?? []).map(r => [r.tablo,r.filtre])));
+  const [active,setActive] = useState(role?.tablo_izinleri?.[0]?.tablo ?? tables[0]);
+  return <><label>Filtre tablosu<select aria-label="Filtre tablosu" value={active} onChange={e => setActive(e.target.value)}>{options(tables)}</select></label>
+    {tables.map((t,i) => t === active
+      ? <DraftExpression key={t} editor={editor} table={t} label={t+" · Satır filtresi"} name={"rule"+i} initial={rules[t]}
+          onEdit={v => setRules(current => ({...current,[t]:v}))} />
+      : <input key={t} type="hidden" name={"rule"+i} value={rules[t] ?? ""} />)}
+  </>;
+}
+
+function Roles({roles, tables, fields, measures, save, sample, editor}: {
+  editor:DraftEditorContext;
   roles:ModelRole[]; tables:string[]; fields:string[]; measures:string[]; save:Save; sample:Sample;
 }) {
   const [selected,setSelected] = useState("");
@@ -181,8 +221,7 @@ function Roles({roles, tables, fields, measures, save, sample}: {
       } else save([op]);
     }}>
       <label>Rol adı<input name="name" required defaultValue={role?.ad}/></label>
-      {tables.map((t,i) => <label key={t}>{t} · Satır filtresi<textarea name={"rule"+i} rows={2}
-        defaultValue={role?.tablo_izinleri?.find(f => f.tablo === t)?.filtre} spellCheck={false}/></label>)}
+      <RoleRules tables={tables} role={role} editor={editor}/>
       <button>Rolü taslağa kaydet</button>
       {role && <button type="button" onClick={() => save([{op:"delete_role", name:role.ad}])}>Rolü kaldır</button>}
       <fieldset className="explore-form"><legend>Farklı görüntüle</legend>

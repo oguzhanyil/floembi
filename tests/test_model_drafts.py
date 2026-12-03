@@ -47,6 +47,7 @@ def test_create_compile_preview_rename_and_privacy(server):
     assert server.post(create, headers=viewer, json=params).status_code == 403
     for method, path, payload in [("GET", d, None), ("PUT", d, {"revision":1,"ops":[REL]}),
                                   ("POST", d+"/preview", {"revision":1,"group":"Bölge[Ad]"}),
+                                  ("POST", d+"/validate-expression", {"revision":1,"expression":"1"}),
                                   ("POST", d+"/impact", {"revision":1}), ("POST",d+"/publish",{"revision":1,"review":"x"})]:
         assert server.request(method, path, headers=viewer, json=payload).status_code == 403
     catalog = checked(server.get("/api/workspaces/1/content", headers=viewer))
@@ -143,6 +144,9 @@ def test_concurrent_editors_desktop_and_rls_permission(server):
     role = {"revision":1,"ops":[ROLE]}
     assert server.put(d,headers=other,json=role).status_code == 403
     assert server.post(d+"/preview",headers=other,json={**role,"role":"Doğu"}).status_code == 403
+    check = {"revision": 1, "row_table": "Bölge", "expression": '[Ad] = "Doğu"'}
+    assert server.post(d+"/validate-expression", headers=other, json=check).status_code == 403
+    assert checked(server.post(d+"/validate-expression", headers=a, json=check))["ok"]
     grant = "/api/workspaces/1/model-security-editors"
     checked(server.put(grant,headers=a,json={"email":IZL[0],"enabled":True}))
     edit(server,d,other,1,ROLE)

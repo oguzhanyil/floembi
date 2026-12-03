@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..compiler import CompileError, UserInfo
+from ..compiler.diagnostics import validate_expression
+from ..model.semantic import SemanticModel
 from ..dax import DaxSyntaxError
 from ..document.floemfile import dump_model
 from ..document.ops import MarkDateTable, Op, OpContext, _check_relationship
@@ -20,6 +22,7 @@ from ..model.schema import ModelTanimi
 from ..prepared import Name
 from ..report.query import QueryError, VisualQuery, run_visual_query
 from . import db, model_versions as versions
+from .catalog_lifecycle import audit, clean_files, dependencies, schedule_cleanup
 from .auth import CAN_PUBLISH
 from .errors import ApiError, FORBIDDEN, NOT_FOUND
 from .semantic_binding import compatible_type, match_tables, protect
@@ -36,6 +39,11 @@ class NewModel(BaseModel):
 
 class Revision(BaseModel):
     revision: int = Field(ge=1)
+
+
+class Expression(Revision):
+    expression: str = Field(max_length=16000)
+    row_table: str | None = None
 
 
 class RemoveColumn(BaseModel):
@@ -204,6 +212,50 @@ def install_routes(app, engine, lock, current_user, role_in, prepared, notify):
             return insert(c, ds.workspace_id, user, ds.prepared_id, ds.data_version, ds.policy,
                           versions.definition(ds.model_yaml), ds)
 
+    @app.delete("/api/model-drafts/{did}")
+    def discard(did: str, revision: int, user: dict = Depends(current_user)):
+        with transaction(did=did) as c:
+            d = get(c, did, user, revision)
+            versions.protect_data(c, d.prepared_id, "model-draft:" + did)
+            c.execute(drafts.delete().where(drafts.c.id == did))
+            audit(c, "model_draft_deleted", d.workspace_id, user["id"], did, revision)
+        return {"ok": True}
+
+    def removal(c, mid, user, wid):
+        ds = c.execute(select(models).where(models.c.id == mid).with_for_update()).first()
+        if not ds or (wid is not None and ds.workspace_id != wid):
+            raise NOT_FOUND("Anlam modeli")
+        if role_in(c, user["id"], ds.workspace_id) not in ("admin", "member"):
+            raise FORBIDDEN()
+        link = c.execute(select(links).where(links.c.model_id == mid)).first()
+        return ds, link
+
+    @app.get("/api/datasets/{mid}/removal")
+    def removal_info(mid: int, wid: int | None = None, user: dict = Depends(current_user)):
+        with transaction(mid=mid) as c:
+            ds, link = removal(c, mid, user, wid)
+            return {"version": ds.version, "prepared_id": link.prepared_id if link else None,
+                    "data_version": link.data_version if link else 0, "dependencies": dependencies(c, mid, ds.workspace_id)}
+
+    @app.delete("/api/datasets/{mid}")
+    def remove_model(mid: int, version: int, data_version: int, wid: int | None = None, user: dict = Depends(current_user)):
+        with transaction(mid=mid) as c:
+            ds, link = removal(c, mid, user, wid)
+            if ds.version != version or (link.data_version if link else 0) != data_version:
+                raise conflict("Model veya veri sürümü değişti. Silme ayrıntılarını yeniden açın.")
+            if dependencies(c, mid, ds.workspace_id):
+                raise conflict("Modele bağlı öğeler var. Silme ayrıntılarını yeniden açın.")
+            if link:
+                versions.protect_data(c, link.prepared_id, f"model:{mid}")
+            if not link:
+                schedule_cleanup(c, "datasets", [mid])
+            c.execute(models.delete().where(models.c.id == mid))
+            audit(c, "model_deleted", ds.workspace_id, user["id"], mid, version)
+        notify(mid, version)
+        if not link:
+            clean_files(engine, prepared.root.parent)
+        return {"ok": True}
+
     @app.get("/api/model-drafts/{did}")
     def detail(did: str, since: int | None = None, user: dict = Depends(current_user)):
         with engine.connect() as c:
@@ -241,6 +293,16 @@ def install_routes(app, engine, lock, current_user, role_in, prepared, notify):
         with closing(DuckDBEngine.from_prepared(model, prepared.root / data.storage_key, mapped)) as eng:
             eng.validate_checks(ctx.checks)
             yield model, eng
+
+    @app.post("/api/model-drafts/{did}/validate-expression")
+    def validate_draft_expression(did: str, body: Expression, user: dict = Depends(current_user)):
+        with engine.connect() as c:
+            d = get(c, did, user, body.revision)
+            prepared.asset(c, d.prepared_id, user)
+            if body.row_table is not None and not versions.can_secure(c, d.workspace_id, user["id"]):
+                raise FORBIDDEN("RLS düzenleme yetkisi gerekli.")
+            model = SemanticModel(versions.definition(raw_revision(c, did, d.revision)))
+            return validate_expression(model, body.expression, body.row_table)
 
     @app.post("/api/model-drafts/{did}/preview")
     def preview(did: str, body: Preview, user: dict = Depends(current_user)):
@@ -339,7 +401,7 @@ def install_routes(app, engine, lock, current_user, role_in, prepared, notify):
             else:
                 if c.scalar(select(models.c.id).where(models.c.workspace_id == d.workspace_id, models.c.name == d.name)):
                     raise conflict("Bu adla başka bir model yayımlandı.")
-                mid = c.execute(models.insert().values(workspace_id=d.workspace_id, name=d.name,
+                mid = c.execute(db.catalog_insert(c, models).values(workspace_id=d.workspace_id, name=d.name,
                                 snapshot="", size_bytes=0, **values)).inserted_primary_key[0]
             number = info["data_version"]
             binding = dict(prepared_id=d.prepared_id, data_version=number, policy=d.policy, issue=info["issue"],
@@ -400,3 +462,5 @@ def install_routes(app, engine, lock, current_user, role_in, prepared, notify):
             if body.enabled:
                 c.execute(g.insert().values(workspace_id=wid, user_id=uid))
             return {"enabled": body.enabled}
+
+    return validate_draft_expression

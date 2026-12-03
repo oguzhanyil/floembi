@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+const {chromium}=createRequire(new URL("../../build/h9-browser/package.json",import.meta.url))("playwright-core");
+const browser=await chromium.launch({executablePath:process.env.FLOEM_TEST_BROWSER});
+try {
+  const page=await browser.newPage({viewport:{width:1366,height:768},locale:"tr-TR"});
+  page.setDefaultTimeout(15000);
+  await page.goto(process.argv[2]+"/workspaces/1");
+  const field=name=>page.getByLabel(name,{exact:true});
+  await field("E-posta").fill("yonetici@floembi.test");
+  await field("Şifre").fill("Floem.Yonetici1");
+  await page.getByRole("button",{name:"Oturum aç"}).click();
+  await page.getByRole("button",{name:"Asistan",exact:true}).press("Enter");
+  const dialog=page.getByRole("dialog",{name:"Floem BI Asistanı"});
+  async function capture(name){
+    const dir=process.env.FLOEM_ASSISTANT_SHOTS;
+    if(!dir)return;
+    await mkdir(dir,{recursive:true});
+    await dialog.screenshot({path:join(dir,name+".png")});
+  }
+  const button=name=>dialog.getByRole("button",{name,exact:true});
+  const ask=async text=>{
+    await dialog.getByLabel("Ne yapmak istiyorsun?").fill(text);
+    await button("İsteği çalıştır").click();
+  };
+  await dialog.getByText("Modeldeki alanlar ve ölçüler").waitFor();
+  await ask("Bu veriden aylık satış grafiği oluştur");
+  await dialog.getByLabel("Grafik önizlemesi").waitFor();
+  await dialog.getByText("Model v1 · Veri v1 · 30 sonuç").waitFor();
+  await capture("aylik-satis");
+  await field("Yeni rapor adı").fill("Aylık pano");
+  await button("Rapor taslağı oluştur").click();
+  await button("Görseli taslağa ekle").click();
+  await dialog.getByText("Görsel taslağa eklendi.",{exact:true}).waitFor();
+  assert(await button("Görseli taslağa ekle").isDisabled());
+  await button("Raporu yayımla").click();
+  await dialog.getByRole("link",{name:"Yayımlanan raporu aç"}).waitFor();
+  await ask("Bölgelere göre düşüşü incele");
+  const change=dialog.getByRole("row").filter({hasText:"Doğu"});
+  await change.getByRole("cell",{name:"-20",exact:true}).waitFor();
+  await capture("bolgesel-degisim");
+  await ask("Mağaza ve ürün bazında gelecek ayı tahmin et");
+  await dialog.getByText("Seçimi netleştirin",{exact:true}).waitFor();
+  await ask("Mağaza ve ürün bazında gelecek ayın Adet değerini tahmin et");
+  await button("Deneyi oluştur ve önizle").click();
+  await dialog.getByText("4 seri eğitime uygun.",{exact:true}).waitFor();
+  await button("Uygun serileri eğit").click();
+  await dialog.getByRole("heading",{name:"Seri sonuçları"}).waitFor();
+  await field("Tahmin veri kümesinin adı").fill("Mağaza tahmini");
+  await button("Tahminleri yayımla").click();
+  await dialog.getByText("Tahmin yayımlandı · Veri v1",{exact:true}).waitFor();
+  await capture("floemml-yayin");
+  await page.setViewportSize({width:390,height:844});
+  assert(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"detached"});
+  await page.setViewportSize({width:1366,height:768});
+  await page.getByRole("button",{name:"Çıkış",exact:true}).click();
+  await field("E-posta").fill("izleyici@floembi.test");
+  await field("Şifre").fill("Floem.Izleyici1");
+  await page.getByRole("button",{name:"Oturum aç"}).click();
+  await page.getByRole("button",{name:"Çıkış",exact:true}).waitFor();
+  await page.goto(process.argv[2]+"/workspaces/1/explore");
+  const filterField=page.getByRole("combobox",{name:/^Filtre alanı/});
+  try {await filterField.selectOption({label:"Satış[Mağaza]"});}catch(e){throw Error((await page.locator("main").innerText())+"\n"+String(e));}
+  await field("Eşit olduğu değer").fill("A");
+  await page.getByRole("button",{name:"Filtre ekle"}).click();
+  await page.getByRole("button",{name:"Asistan",exact:true}).click();
+  const authorized=page.waitForResponse(r=>r.url().endsWith("/assistant/commands") && r.request().method()==="POST");
+  await ask("Bölgelere göre düşüşü incele");
+  const {result}=await (await authorized).json();
+  assert(result.rows.length===30 && result.rows.every(r=>r[0]==="Doğu"));
+  assert.deepEqual(result.query.filters.map(f=>[f.table,f.column,f.values]),[["Satış","Mağaza",["A"]]]);
+  assert.equal(await dialog.getByRole("button",{name:"Rapor taslağı oluştur"}).count(),0);
+}finally{await browser.close();}

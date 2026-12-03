@@ -11,6 +11,9 @@ button.danger { color: var(--danger); border-color: #f1bbbc; }
 .warnings { margin: 6px 0 0; padding-left: 18px; color: #8a5300; font-size: 12px; }
 .toolbar input[type="text"] { min-width: 140px; color: var(--text); font-size: 13px; }
 
+.modal-body.form :is(select,input:not([type="checkbox"],[type="radio"])) {min-height:40px;border-radius:8px}
+.modal-body.form :is(input[type=checkbox],input[type=radio]) {width:1rem;flex:none}
+.modal-backdrop:focus {outline:none}
 /* İçe aktarım / yenileme penceresi */
 .job-dialog { width: min(620px, 94vw); }
 .job-table { width: 100%; border-collapse: collapse; }

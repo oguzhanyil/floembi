@@ -60,9 +60,10 @@ class ServiceAudit:
         path = scope.get("path", "")
         management = re.fullmatch(r"/api/workspaces/[^/]+/developer(?:/.*)?", path) is not None
         report = re.fullmatch(r"/api/reports/([^/]+)(?:/(share|access|pending|query|paginated/run|integrations)(?:/[^/]+)?)?", path)
+        assistant = re.fullmatch(r"/api/workspaces/[^/]+/assistant/(commands|plan)", path)
         embedding = path.startswith(("/api/embed/", "/embed/"))
         invitation = path.startswith("/api/invitations/")
-        if scope["type"] != "http" or not (report or embedding or invitation or management or path == "/api/v1" or path.startswith("/api/v1/")):
+        if scope["type"] != "http" or not (report or assistant or embedding or invitation or management or path == "/api/v1" or path.startswith("/api/v1/")):
             return await self.app(scope, receive, send)
         state = scope.setdefault("state", {})
         context = state["service_event"] = {"action": "manage" if management else "read"}
@@ -74,6 +75,8 @@ class ServiceAudit:
             context.update(action=action)
             if re.fullmatch(r"[0-9]{1,10}", report[1]) and 0 < int(report[1]) < 2**31:
                 context["report_id"] = int(report[1])
+        elif assistant:
+            context["action"] = "assistant_" + assistant[1]
         elif embedding:
             context["action"] = {"tickets": "embed_issue", "exchange": "embed_exchange"}.get(path.rsplit("/", 1)[-1], "embed_view")
         elif invitation:

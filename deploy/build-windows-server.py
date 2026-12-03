@@ -1,6 +1,10 @@
 """Paketlenmiş Windows yayın sunucusu, derlenmiş web ve temiz proje kopyası."""
 
+import argparse
+import hashlib
+import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -20,20 +24,35 @@ def run(*args):
 def main():
     if os.name != "nt":
         raise SystemExit("Windows x64 paketi Windows üzerinde derlenir.")
-    version = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip()
-    web = BUILD / "web"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate-dir", type=Path, help="API ve web dosyalarını yan yana ayrı bir yerel sürüm olarak hazırla.")
+    candidate = parser.parse_args().candidate_dir
+    build = candidate.resolve() if candidate else BUILD
+    build.mkdir(parents=True, exist_ok=True)
+    web = build / "web"
     run(shutil.which("npm.cmd") or "npm.cmd", "run", "build", "-w", "@floem/web", "--", "--outDir", web)
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--noupx",
-        "--name", "FloemBI-Sunucu", "--paths", "src", "--collect-submodules", "uvicorn",
+        "--name", "FloemBI-Sunucu", *(["--contents-directory", "_internal-asst-" + secrets.token_hex(8)] if candidate else []),
+        "--paths", "src", "--collect-submodules", "uvicorn",
         "--collect-submodules", "sqlglot.dialects", "--hidden-import", "keyring.backends.Windows",
         "--recursive-copy-metadata", "floem-bi", "--copy-metadata", "sqlalchemy",
         "--copy-metadata", "argon2-cffi", "--copy-metadata", "cryptography",
         "--exclude-module", "PyInstaller", "--exclude-module", "IPython", "--exclude-module", "matplotlib",
         "--exclude-module", "tkinter", "--exclude-module", "pytest", "--exclude-module", "numpy.tests",
-        "--specpath", BUILD, "--distpath", BUILD / "dist", "--workpath", BUILD / "work", "deploy/windows_server.py")
-    service = BUILD / "dist" / "FloemBI-Sunucu"
+        "--specpath", build, "--distpath", build / "dist", "--workpath", build / "work", "deploy/windows_server.py")
+    service = build / "dist" / "FloemBI-Sunucu"
     shutil.copytree(web, service / "web", dirs_exist_ok=True)
     run(service / "FloemBI-Sunucu.exe", "kontrol")
+    if candidate:
+        hashes = {}
+        for file in sorted(service.rglob("*")):
+            if file.is_file():
+                with file.open("rb") as contents:
+                    hashes[file.relative_to(service).as_posix()] = hashlib.file_digest(contents, "sha256").hexdigest()
+        (build/"manifest.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
+        print(service)
+        return
+    version = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip()
     output = ROOT / "output" / "yayin"
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:

@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { Connection, DataSource } from "@floem/client";
 import { useState, type FormEvent } from "react";
 import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
@@ -62,7 +63,7 @@ function SourceForm({ sources, source, connections, choose, onConnected, onClose
   }
   if (adding) return <GetDataDialog sourceKind={source.tur} onClose={() => setAdding(false)}
     onConnected={c => { onConnected(c); select(c); setAdding(false); }} />;
-  return <div className="modal-backdrop">
+  return <ModalBackdrop role="dialog" aria-modal="true" aria-label="Bağlantıyı değiştir" className="modal-backdrop">
     <form className="modal" onSubmit={submit} aria-label="Bağlantıyı değiştir">
       <header className="modal-head"><h2>Bağlantıyı değiştir</h2>
         <button type="button" className="link" onClick={onClose} disabled={busy} aria-label="Kapat">✕</button>
@@ -92,5 +93,5 @@ function SourceForm({ sources, source, connections, choose, onConnected, onClose
         <button className="primary" disabled={busy || !target}>{busy ? "Başlatılıyor…" : "Bağlantıyı uygula ve yenile"}</button>
       </footer>
     </form>
-  </div>;
+  </ModalBackdrop>;
 }

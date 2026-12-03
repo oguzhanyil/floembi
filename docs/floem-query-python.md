@@ -2,6 +2,8 @@
 
 Python adımı, aynı tablo üzerindeki görsel ve SQL adımları arasına yerleştirilebilir. Her girdi parçasını bir Arrow `RecordBatch` olarak alır, bir `RecordBatch` döndürür. Satır bazlı hesaplama, filtreleme ve sütun seçimi için kullanılır. Gruplama ve tablolar arası birleştirme için Floem Query’nin görsel veya SQL adımlarını kullanın.
 
+Editörde **Ctrl+Boşluk** ile `transform(batch)` şablonunu, önceki adımdan gelen sütunları ve işçinin izin verdiği işlemleri görebilirsiniz. `pc.` hesaplama işlemlerini, `batch.` parça yöntemlerini, `batch["` ise sütunları önerir. **Ctrl+Enter** doğrulamayı ve önizlemeyi çalıştırır. Sözdizimi hatası varsa satır ve sütun editörde işaretlenir.
+
 ## İlk dönüşüm
 
 1. Floem Query’de tablonuzu ve önceki adımı seçin. **Python dönüşümü** penceresini açın.

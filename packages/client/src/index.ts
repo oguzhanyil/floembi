@@ -138,7 +138,7 @@ export interface HttpConfig {
 export class HttpClient {
   constructor(private readonly config: HttpConfig) {}
 
-  async request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | string[]>): Promise<T> {
+  async request<T>(method: string, path: string, body?: unknown, params?: Record<string, string | string[]>, signal?: AbortSignal): Promise<T> {
     const url = new URL(path, this.config.baseUrl);
     if (params) {
       for (const [k, v] of Object.entries(params)) {
@@ -150,10 +150,11 @@ export class HttpClient {
     try {
       res = await fetch(url, {
         method,
-        headers: { ...this.config.headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+        signal, headers: { ...this.config.headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
+      if (signal?.aborted) throw e;
       throw new FloemApiError(0, "service_unreachable", this.config.unreachableMessage ?? "Sunucuya ulaşılamadı", String(e));
     }
     const text = await res.text();
@@ -788,6 +789,8 @@ export type ModelOp =
   | { op: "set_role"; name: string; new_name?: string; filters: { table: string; filtre: string }[] }
   | { op: "delete_role"; name: string };
 
+export interface PythonCapability {available:boolean; reason:string; operations?:{pc:string[]; batch:string[]}}
+export interface ExpressionCheck { ok: boolean; errors: DaxDiagnostic[]; value?: unknown }
 export interface DaxDiagnostic {
   message: string;
   start: number | null;
@@ -850,9 +853,9 @@ export interface DocumentClient {
   query(q: VisualQuery, viewAs?: ViewAs | null): Promise<VisualResult>;
   detectRelationships(documentId: string, tables: string[]): Promise<{ added: number; warnings: string[] }>;
   relationshipProfile(kimden: string, kime: string): Promise<RelationshipProfile>;
-  validateDax(expression: string): Promise<{ ok: boolean; errors: DaxDiagnostic[] }>;
+  validateDax(expression: string, rowTable?: string, preview?: boolean): Promise<ExpressionCheck>;
   transformPreview(table: string, steps: TransformStep[], upto?: number | null, limit?: number, operationId?: string): Promise<TransformPreview>;
-  pythonCapability(): Promise<{available: boolean; reason: string}>;
+  pythonCapability(): Promise<PythonCapability>;
   pythonDraft(table: string, steps: TransformStep[], code: string, output: ArrowField[] | null, id: string): Promise<PythonStep>;
   cancelTransform(operationId: string): Promise<{ cancelled: boolean }>;
   applyStepBatch(id: string, changes: { table: string; adimlar: TransformStep[] }[], operationId?: string): Promise<{ warnings: string[]; document: DocumentState }>;
@@ -943,8 +946,8 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
       : undefined;
     return this.doc.request<VisualResult>("POST", "/document/query", q, params);
   }
-  validateDax(expression: string) {
-    return this.doc.request<{ ok: boolean; errors: DaxDiagnostic[] }>("POST", "/document/dax/validate", { expression });
+  validateDax(expression: string, rowTable?: string, preview = false) {
+    return this.doc.request<ExpressionCheck>("POST", "/document/dax/validate", {expression, row_table:rowTable, preview});
   }
   tableRows(table: string, req: DataViewRequest) {
     return this.doc.request<DataViewRows>("POST", `/document/tables/${encodeURIComponent(table)}/rows`, req);
@@ -958,7 +961,7 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
     return this.doc.request<TransformPreview>("POST", "/document/transform/preview", { table, adimlar: steps, upto, limit, operation_id });
   }
   pythonCapability() {
-    return this.doc.request<{available: boolean; reason: string}>("GET", "/document/transform/python");
+    return this.doc.request<PythonCapability>("GET", "/document/transform/python");
   }
   pythonDraft(table: string, steps: TransformStep[], code: string, output: ArrowField[] | null, operation_id: string) {
     return this.doc.request<PythonStep>("POST", "/document/transform/python/draft", {table, adimlar: steps, code, output_schema: output, operation_id});
@@ -1113,6 +1116,8 @@ export interface PreparedDataset {
   owner_id: number;
   version: number;
   refreshed_at: string | null;
+  last_status?: RunStatus | null;
+  last_activity?: string | null;
 }
 
 export interface QualityRule {
@@ -1192,10 +1197,10 @@ export interface ModelImpact {
   review: string; data_version: number; issue: string; revision: number;
 }
 export interface WorkspaceContent {
-  model_drafts?: Pick<ModelDraft, "id" | "model_id" | "name">[];
+  model_drafts?: (Pick<ModelDraft, "id" | "model_id" | "name" | "revision"> & {updated_at?:string|null;author?:string})[];
   can_secure_models?: boolean;
   can_forecast?: boolean;
-  report_drafts?: Pick<ReportDraft, "id" | "report_id" | "name">[];
+  report_drafts?: (Pick<ReportDraft, "id" | "report_id" | "name" | "revision"> & {updated_at?:string|null;author?:string})[];
   workspace: WorkspaceInfo;
   prepared_datasets?: PreparedDataset[];
   datasets: (PublishedItem & { size_bytes: number; gateway_ready: boolean; gateway_source_count: number; binding?: SemanticBinding })[];
@@ -1515,7 +1520,7 @@ export type ExploreRun = { id: string; version: number; status: string; rows: nu
 export type ForecastRights = {train:boolean; results:boolean; publish:boolean};
 export interface ForecastSettings {
   dataset_id:string; version:number; table:string; date:string; target:string; filter_column:string; filter_value:string;
-  series_by?:string[]; automatic?:boolean;
+  series_by?:string[]; automatic?:boolean; filter_null?:boolean;
   frequency:"daily"|"weekly"|"monthly"; aggregation:"sum"|"mean"; missing:"reject"|"forward"; horizon:number;
 }
 export interface ForecastPreview {
@@ -1555,7 +1560,17 @@ export interface ServiceCatalog {
   assets: {id: string; name: string; version: number; forecast_version: number | null}[];
 }
 
+export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection } from "./assistant";
+import type { AssistantPlanInput, AssistantPlan, AssistantOperations } from "./assistant";
+
 export class WebClient {
+  assistantPlan(wid: number, input: AssistantPlanInput, signal?: AbortSignal) {
+    return this.http.request<AssistantPlan>("POST", `/api/workspaces/${wid}/assistant/plan`, input, undefined, signal);
+  }
+  assistantCommand<K extends keyof AssistantOperations>(wid: number, operation: K, request_id: string, args: AssistantOperations[K][0]) {
+    return this.http.request<{request_id:string; operation:K; result:AssistantOperations[K][1]}>(
+      "POST", `/api/workspaces/${wid}/assistant/commands`, {operation, request_id, arguments: args});
+  }
   serviceCatalog(wid: number) {
     return this.http.request<ServiceCatalog>("GET", `/api/workspaces/${wid}/developer`);
   }
@@ -1569,8 +1584,32 @@ export class WebClient {
     return this.http.request<{ok:boolean}>("DELETE", `/api/workspaces/${wid}/developer/keys/${key}`);
   }
   forecasts(wid:number) {
-    return this.http.request<{permissions:ForecastRights; manage:boolean; sources:{id:string;name:string}[];
+    return this.http.request<{permissions:ForecastRights; manage:boolean; can_open_data?:boolean; sources:{id:string;name:string}[];
+      published_sources:{id:number;name:string;version:number}[];
       experiments:{id:string;name:string;version:number;target:string;status:string;created_at:string}[]}>("GET", `/api/workspaces/${wid}/forecasts`);
+  }
+  forecastFilterValues(wid:number, body:{dataset_id:string;version:number;table:string;column:string;search:string;after:string|null}) {
+    return this.http.request<{values:(string|null)[];next:string|null;overlong?:boolean}>("POST",`/api/workspaces/${wid}/forecasts/filter-values`,body);
+  }
+  discardDraft(type:"report"|"model", id:string, revision:number) {
+    return this.http.request("DELETE",`/api/${type}-drafts/${id}?revision=${revision}`);
+  }
+  catalogRemoval(wid:number, kind:"report"|"prepared", id:number|string) {
+    return this.http.request<{name:string;version:number;revision:string;dependencies:{kind:string;name:string;url:string|null}[];
+      versions?:number[];shares?:number;embeds?:number;invitations?:number}>("GET", `/api/workspaces/${wid}/catalog/${kind}/${id}/removal`);
+  }
+  removeCatalogItem(wid:number, kind:"report"|"prepared", id:number|string, revision:string) {
+    return this.http.request("DELETE", `/api/workspaces/${wid}/catalog/${kind}/${id}/removal?revision=${revision}`);
+  }
+  modelRemoval(id:number,wid?:number) {
+    return this.http.request<{version:number;prepared_id:string|null;data_version:number;dependencies:{kind:string;name:string;url:string|null}[]}>("GET",`/api/datasets/${id}/removal${wid===undefined?"":"?wid="+wid}`);
+  }
+  removeModel(id:number,version:number,dataVersion:number,wid?:number) {
+    return this.http.request("DELETE",`/api/datasets/${id}?version=${version}&data_version=${dataVersion}${wid===undefined?"":"&wid="+wid}`);
+  }
+  prepareForecastSource(wid:number, modelId:number, version:number) {
+    return this.http.request<{id:string;version:number}>("POST",
+      `/api/workspaces/${wid}/forecasts/published-sources/${modelId}/prepare`,{version});
   }
   forecastRights(wid:number, email:string, rights:ForecastRights) {
     return this.http.request("PUT",`/api/workspaces/${wid}/forecasts/permissions`,{email,...rights});
@@ -1605,6 +1644,9 @@ export class WebClient {
   }
   saveModelOps(id: string, revision: number, ops: WebModelOp[]) {
     return this.http.request<{revision:number}>("PUT", `/api/model-drafts/${id}`, {revision,ops});
+  }
+  validateModelExpression(id:string, revision:number, expression:string, rowTable?:string) {
+    return this.http.request<ExpressionCheck>("POST", "/api/model-drafts/"+id+"/validate-expression", {revision,expression,row_table:rowTable});
   }
   modelPreview(id: string, revision: number, ops: WebModelOp[], measure?: string, group?: string, role?: string, upn?: string) {
     return this.http.request<{result:VisualResult;data_version:number}>("POST", `/api/model-drafts/${id}/preview`,

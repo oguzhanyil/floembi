@@ -8,7 +8,9 @@
   "types": "src/index.ts",
   "dependencies": {
     "@floem/client": "*",
-    "@floem/report": "*"
+    "@floem/report": "*",
+    "lucide-react": "0.468.0",
+    "monaco-editor": "^0.57.0"
   },
   "peerDependencies": {
     "react": "^19.3.1"

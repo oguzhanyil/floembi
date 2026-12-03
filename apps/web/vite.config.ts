@@ -5,5 +5,5 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   server: { port: 5299, proxy: { "/api": "http://127.0.0.1:8800" } },
-  build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 2000 },
+  build: { license: { fileName: "THIRD-PARTY-LICENSES.md" }, outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 2000 },
 });

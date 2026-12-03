@@ -59,7 +59,7 @@ export function QualityPanel({ id, version, revision }: { id: string; version: n
             }} />}
       </>}
     </section>
-    <RunHistory id={id} revision={revision} />
+
   </>;
 }
 
@@ -108,7 +108,7 @@ function RuleForm({ initial, tables, busy, cancel, save }: { initial?: QualityRu
   </fieldset></form>;
 }
 
-function RunHistory({ id, revision }: { id: string; revision: number }) {
+export function RunHistory({ id, revision }: { id: string; revision: number }) {
   const { client, guard } = useSession();
   const [page, setPage] = useState<{items: PreparedRun[]; next_before: number | null}>();
   const [cursors, setCursors] = useState<number[]>([]);

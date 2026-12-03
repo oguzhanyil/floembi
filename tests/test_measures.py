@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+import subprocess
+
 import pytest
 
 from test_document import ALL, H, client, do_import, doc, ops  # noqa: F401  (client fixture)
@@ -81,6 +85,20 @@ def test_validate_endpoint_reports_position(sap):
     assert bad["errors"][0]["start"] == 4                          # INV1[Yok] başladığı yer
     syn = sap.post("/document/dax/validate", headers=H, json={"expression": "SUM(INV1[LineTotal]"}).json()
     assert syn["ok"] is False and syn["errors"][0]["start"] is not None
+
+
+@pytest.mark.skipif(not os.environ.get("FLOEM_TEST_ELECTRON"), reason="Yerel Electron kabul testi seçilmedi")
+def test_desktop_editors_electron(client, tmp_path):
+    from test_preparation_sql import STEPS
+    from test_transform import apply
+
+    do_import(client, ["OCRD"])
+    apply(client, "OCRD", STEPS).raise_for_status()
+    path = tmp_path / "editor.floem"
+    client.post("/document/save", headers=H, json={"path": str(path)}).raise_for_status()
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["node", str(root / "tests/ui/desktop-code.mjs"), str(path), str(tmp_path)],
+                   cwd=root, check=True, timeout=90)
 
 
 def test_create_date_table_and_time_intelligence(sap):

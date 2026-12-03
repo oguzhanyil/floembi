@@ -1,3 +1,4 @@
+import { enterCode, suggestions } from "./code-editor.mjs";
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 
@@ -14,6 +15,7 @@ try {
   await label("E-posta").fill("yonetici@floembi.test");
   await label("Şifre").fill("Floem.Yonetici1");
   await button("Oturum aç").click();
+  await page.locator("summary").filter({hasText:/^Oluştur$/}).click();
   await button("Model oluştur").click();
   await label("Model adı").fill("Mağaza satışları");
   await button("Model taslağı oluştur").click();
@@ -24,15 +26,23 @@ try {
   await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
   await button("FDX ölçüleri").click();
   await label("Ölçü adı").fill("Ciro");
-  await label("FDX ifadesi").fill("SUM('Satış'[Tutar])");
+  await enterCode(page,"fdx","SUM('Satış'[");
+  await suggestions(page,"Tutar");
+  await enterCode(page,"fdx","SUM('Satış'[Tutar])");
   const response = page.waitForResponse(r => r.url().endsWith("/preview") && r.status() === 200);
-  await button("Ölçüyü doğrula ve önizle").click();
+  await page.keyboard.press("Control+Enter");
   assert.deepEqual((await (await response).json()).result.rows, [[30]]);
   await button("Ölçüyü taslağa kaydet").click();
   await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
   await button("RLS rolleri").click();
   await label("Rol adı").fill("Doğu");
-  await label("Bölge · Satır filtresi").fill('[Ad] = "Doğu"');
+  await label("Filtre tablosu").selectOption("Bölge");
+  await enterCode(page,"rls","[Ci","Bölge · Satır filtresi");
+  await suggestions(page,"Ciro");
+  await enterCode(page,"rls","[Ciro] > 0","Bölge · Satır filtresi");
+  await page.locator(".draft-expression").getByRole("alert").filter({hasText:/ölçüler/}).waitFor();
+  await page.locator('[data-floem-editor="rls"] .squiggly-error').first().waitFor();
+  await enterCode(page,"rls",'[Ad] = "Doğu"',"Bölge · Satır filtresi");
   await label("Önizleme alanı").selectOption("Bölge[Ad]");
   await label("Önizleme ölçüsü").selectOption("Ciro");
   const restricted = page.waitForResponse(r => r.url().endsWith("/preview") && r.status() === 200);
@@ -48,6 +58,21 @@ try {
   await page.getByRole("link",{name:"Çalışma alanına dön"}).click();
   await button("Modeli düzenle").click();
   await page.getByText(/Yayında v1/).waitFor();
+  await page.getByRole("link",{name:"Çalışma alanına dön"}).click();
+  await page.locator("summary").filter({hasText:/^Oluştur$/}).click();
+  await button("Model oluştur").click();
+  await label("Model adı").fill("İkinci model");
+  await button("Model taslağı oluştur").click();
+  await button("FDX ölçüleri").click();
+  await label("Ölçü adı").fill("Ciro yeni");
+  await enterCode(page,"fdx","SUM('Satış'[Tutar])");
+  await button("Ölçüyü taslağa kaydet").click();
+  await page.getByText("Taslak kaydedildi.",{exact:true}).waitFor();
+  await enterCode(page,"fdx","[Ci");
+  await page.keyboard.press("Control+Space");
+  const choices=page.locator(".suggest-widget.visible");
+  await choices.getByText("Ciro yeni",{exact:true}).waitFor();
+  assert.equal(await choices.getByText("Ciro",{exact:true}).count(),0);
   assert.deepEqual(errors, []);
 } catch(e) {
   console.error("Model kabul testi", await page.locator('[role="alert"]').allTextContents(), errors);

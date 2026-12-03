@@ -262,9 +262,11 @@ def test_version_quality_missing_preview_and_independent_grants(server):
 
 @pytest.mark.skipif(not os.environ.get("FLOEM_TEST_BROWSER"),reason="Edge tarayıcısı seçilmedi")
 def test_forecast_edge(tmp_path):
+    from test_forecast_published_sources import sales_file
+    from test_server import publish
     root=Path(__file__).resolve().parents[1]
     app=create_server(ServerSettings(data_dir=tmp_path/"srv",web_dist=root/"apps/web/dist",secret="z"*48))
     with TestClient(app) as c:
-        source(c,login(c,YON))
+        checked(publish(c,login(c,YON),sales_file(tmp_path)))
         with local_http(app) as url:
             subprocess.run(["node",str(root/"tests/ui/forecast.mjs"),url],cwd=root,check=True,timeout=100)

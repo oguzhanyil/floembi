@@ -1,3 +1,6 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
+import { StudioNavigation, type StudioNavItem } from "@floem/designer/src/StudioNavigation";
 import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
 import { ApplicationThemeControl } from "@floem/report";
 import type { ConnectResult, Connection, ImportItem, ViewAs } from "@floem/client";
@@ -23,12 +26,12 @@ import { FloemQueryEditor } from "./transform/FloemQueryEditor";
 
 type View = "rapor" | "veri" | "model" | "sql" | "belge";
 
-const VIEWS: { id: View; label: string; icon: string; ready: boolean; note?: string }[] = [
-  { id: "rapor", label: "Rapor görünümü", icon: "▤", ready: true },
-  { id: "belge", label: "Belge Tasarımcısı", icon: "▧", ready: true },
-  { id: "veri", label: "Tablo görünümü", icon: "▦", ready: true },
-  { id: "model", label: "Model görünümü", icon: "⛁", ready: true },
-  { id: "sql", label: "SQL sorgusu", icon: "⌨", ready: true },
+const VIEWS: { id: View; label: string; icon: StudioNavItem["icon"] }[] = [
+  { id: "rapor", label: "Rapor görünümü", icon: "report" },
+  { id: "belge", label: "Belge Tasarımcısı", icon: "document" },
+  { id: "veri", label: "Tablo görünümü", icon: "table" },
+  { id: "model", label: "Model görünümü", icon: "model" },
+  { id: "sql", label: "SQL sorgusu", icon: "sql" },
 ];
 
 export function App() {
@@ -147,16 +150,16 @@ function Shell() {
       <nav className="ribbon" aria-label="Giriş">
         <div className="ribbon-group">
           <button className="ribbon-btn" onClick={() => void newDocument()} title="Ctrl+N">
-            <span className="ribbon-ico">＋</span>Yeni
+            <FloemIcon name="add" size={22}/>Yeni
           </button>
           <button className="ribbon-btn" onClick={() => void open()} title="Ctrl+O">
-            <span className="ribbon-ico">📂</span>Aç
+            <FloemIcon name="open" size={22}/>Aç
           </button>
           <button className="ribbon-btn" onClick={() => void save()} title="Ctrl+S" disabled={busy}>
-            <span className="ribbon-ico">💾</span>Kaydet
+            <FloemIcon name="save" size={22}/>Kaydet
           </button>
           <button className="ribbon-btn" onClick={() => void save(true)} title="Ctrl+Shift+S" disabled={busy}>
-            <span className="ribbon-ico">✎</span>Farklı kaydet
+            <FloemIcon name="save-as" size={22}/>Farklı kaydet
           </button>
           <span className="ribbon-label">Dosya</span>
         </div>
@@ -166,7 +169,7 @@ function Shell() {
         </div>}
         <div className="ribbon-group">
           <button className="ribbon-btn" onClick={() => setGetData("tables")}>
-            <span className="ribbon-ico">⛃</span>Veri al
+            <FloemIcon name="import" size={22}/>Veri al
           </button>
           <button
             className="ribbon-btn"
@@ -174,10 +177,10 @@ function Shell() {
             disabled={busy || !doc?.model.tablolar.some((t) => t.sorgu)}
             title="Floem Query düzenleyicisi: sütun böl, filtrele, birleştir…"
           >
-            <span className="ribbon-ico">⚙</span>Verileri dönüştür
+            <FloemIcon name="transform" size={22}/>Verileri dönüştür
           </button>
           <button className="ribbon-btn" onClick={() => setView("sql")}>
-            <span className="ribbon-ico">⌨</span>SQL sorgusu
+            <FloemIcon name="sql" size={22}/>SQL sorgusu
           </button>
           <ToolButton className="ribbon-btn" icon="connect" label="Bağlantıyı değiştir"
             onClick={() => setEditSourceDoc(doc!.id)} disabled={busy || !sources.length} />
@@ -194,10 +197,10 @@ function Shell() {
             disabled={busy || tableCount === 0}
             title="Raporu veya hazırlanmış veri kümesini yayımla"
           >
-            <span className="ribbon-ico">☁</span>Yayımla
+            <FloemIcon name="publish" size={22}/>Yayımla
           </button>
           <button className="ribbon-btn" title="Floemway ayarları" onClick={() => setPublishMode("settings")}>
-            <span className="ribbon-ico" aria-hidden="true">⚙</span>Floemway
+            <FloemIcon name="gateway" size={22}/>FloemWay
           </button>
           <span className="ribbon-label">Paylaş</span>
         </div>
@@ -208,21 +211,21 @@ function Shell() {
             disabled={tableCount === 0}
             title="Yeni FDX ölçüsü (formül çubuğu)"
           >
-            <span className="ribbon-ico">ƒx</span>Yeni ölçü
+            <FloemIcon name="add" size={22}/>Yeni ölçü
           </button>
           <button className="ribbon-btn" onClick={() => setDateDialog(true)} disabled={tableCount === 0} title="Takvim tablosu oluştur">
-            <span className="ribbon-ico">📅</span>Tarih tablosu
+            <FloemIcon name="date-table" size={22}/>Tarih tablosu
           </button>
           <span className="ribbon-label">Hesaplamalar</span>
         </div>
         <div className="ribbon-group">
           <button className="ribbon-btn" onClick={() => setRolesOpen(true)} disabled={tableCount === 0}
             title="Satır düzeyi güvenlik rolleri ve FDX filtreleri">
-            <span className="ribbon-ico">🛡</span>Rolleri yönet
+            <FloemIcon name="security" size={22}/>Rolleri yönet
           </button>
           <button className="ribbon-btn" onClick={() => setViewAsOpen(true)} disabled={tableCount === 0}
             title="Raporu seçilen rollerin gözünden görüntüle">
-            <span className="ribbon-ico">👁</span>Farklı görüntüle
+            <FloemIcon name="preview" size={22}/>Farklı görüntüle
           </button>
           <span className="ribbon-label">Güvenlik</span>
         </div>
@@ -249,18 +252,8 @@ function Shell() {
       </div>
 
       <div className="workspace">
-        <nav className="view-rail" aria-label="Görünümler">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              className={`rail-btn ${view === v.id ? "active" : ""}`}
-              onClick={() => setView(v.id)}
-              title={v.ready ? v.label : `${v.label} (${v.note})`}
-            >
-              {v.icon}
-            </button>
-          ))}
-        </nav>
+        <StudioNavigation label="Görünümler" storageKey="floem.desktop.nav.compact"
+          items={VIEWS.map(v => ({ ...v, current: view === v.id }))} onSelect={id => setView(id as View)} />
         <main className="canvas">
           {error && (
             <div className="floating-error">
@@ -361,7 +354,7 @@ function Shell() {
       )}
       {navigator && <Navigator connection={navigator} onClose={() => setNavigator(null)} onLoad={loadFromNavigator}
         onOpenSql={(database) => openSql(navigator, database)} />}
-      {opening && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Dosya açılıyor"><div className="modal" role="status" aria-busy="true"><h2><span className="loading-spinner" aria-hidden="true" /> Dosya açılıyor…</h2><p>Power BI dosyalarında yerleşim, model ve gömülü veri aktarımı biraz sürebilir.</p></div></div>}
+      {opening && <ModalBackdrop className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Dosya açılıyor"><div className="modal" role="status" aria-busy="true"><h2><span className="loading-spinner" aria-hidden="true" /> Dosya açılıyor…</h2><p>Power BI dosyalarında yerleşim, model ve gömülü veri aktarımı biraz sürebilir.</p></div></ModalBackdrop>}
       {job && <JobDialog onShowModel={() => setView("model")} />}
       {publishMode && <PublishDialog mode={publishMode} onClose={() => setPublishMode(null)} />}
       {rolesOpen && <RolesDialog onClose={() => setRolesOpen(false)} />}

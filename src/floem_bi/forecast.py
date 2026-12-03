@@ -80,8 +80,13 @@ def partitions(path, cfg, max_series, scope=None):
         for batch in source.iter_batches(batch_size=8192, columns=list(dict.fromkeys(fields))):
             columns = batch.to_pydict()
             for i, day in enumerate(columns[cfg["date"]]):
-                if predicate and (columns[predicate][i] is None or str(columns[predicate][i]) != cfg["filter_value"]):
-                    continue
+                if predicate:
+                    cell = columns[predicate][i]
+                    if cfg.get("filter_null"):
+                        if cell is not None:
+                            continue
+                    elif cell is None or str(cell) != cfg["filter_value"]:
+                        continue
                 if scope:
                     value = columns[scope["column"]][i]
                     if value is None or str(value) not in scope["values"]:

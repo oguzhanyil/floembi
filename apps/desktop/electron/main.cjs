@@ -116,11 +116,11 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1024,
+    minWidth: 380,
     minHeight: 640,
     title: "Floem BI Desktop",
     icon,
-    backgroundColor: "#f3f2f1",
+    backgroundColor: "#F8FAFC",
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

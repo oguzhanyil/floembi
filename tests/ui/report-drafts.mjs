@@ -21,6 +21,7 @@ try {
   await page.getByLabel("E-posta", { exact: true }).fill("yonetici@floembi.test");
   await page.getByLabel("Şifre", { exact: true }).fill("Floem.Yonetici1");
   await button("Oturum aç").click();
+  await page.locator("summary").filter({hasText:/^Oluştur$/}).click();
   await button("Rapor oluştur").click();
   await page.getByLabel("Rapor adı").fill("Tarayıcı kabul raporu");
   await button("Taslak oluştur").click();
@@ -47,6 +48,27 @@ try {
   await drag(page.locator("[data-visual-id] .visual-resize").first(), 32, 25);
   const moved = (await snapshot()).definition.pages[0].visuals[0];
   assert.ok(moved.x > original.x && moved.w > original.w);
+  const card = page.locator("[data-visual-id]").first();
+  await card.press("Escape");
+  assert.equal(await page.locator(".visual.selected").count(), 0);
+  await card.press("Enter");
+  for (let i = 0; i < 2; i++) {
+    await card.locator(".v-card-value").click();
+    assert.equal(await page.locator(".visual.selected").getAttribute("data-visual-id"), original.id);
+  }
+  await card.press("Escape");
+  await button("Şekil").click();
+  const shape = page.locator(".shape-frame").last();
+  await shape.press("Escape");
+  const unselectedBounds = await shape.boundingBox();
+  await shape.click();
+  assert.deepEqual(await shape.boundingBox(), unselectedBounds);
+  assert.equal(await shape.locator(".visual-head").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
+  assert.notEqual(await page.locator(".visual.selected").getAttribute("data-visual-id"), original.id);
+  await card.locator(".v-card-value").click();
+  assert.equal(await page.locator(".visual.selected").getAttribute("data-visual-id"), original.id);
+  await page.locator(".page").click({position:{x:2,y:2}});
+  assert.equal(await page.locator(".visual.selected").count(), 0);
   await page.getByTitle("Yeni sayfa", { exact: true }).click();
   await button("Tablo").click();
   await page.getByTitle("Yeni sayfa", { exact: true }).click();
@@ -58,6 +80,7 @@ try {
   const query = page.waitForResponse(r => r.url().endsWith("/query") && r.url().includes("/report-drafts/") && r.status() === 200);
   await button("Taslağı önizle").click();
   assert.deepEqual((await (await query).json()).rows, [[10]]);
+  assert.equal(await page.locator(".visual.selected,.visual-resize").count(), 0);
   await button("Yayımla").click();
   await page.waitForURL(/\/reports\/\d+$/);
   const publishedUrl = page.url();

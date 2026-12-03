@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
+const browser = await chromium.launch({ executablePath: process.env.FLOEM_TEST_BROWSER });
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(9000);
+  const field = name => page.getByLabel(name, { exact: true });
+  const button = name => page.getByRole("button", { name, exact: true });
+  await page.goto(process.argv[2]+"/workspaces/1/forecasts");
+  await field("E-posta").fill("izleyici@floembi.test");
+  await field("Şifre").fill("Floem.Izleyici1");
+  await button("Oturum aç").click();
+  await button("Yeni tahmin").click();
+  await field("Veri sürümü").selectOption("1");
+  await button("Tahmini ayarla").click();
+  await field("Seri filtresi").selectOption("Mağaza");
+  const choices = field("Filtre değeri");
+  await choices.selectOption({label:"Van"});
+  assert.deepEqual(await choices.locator("option").allTextContents(), ["Değer seçin","Van"]);
+  let release, notify;
+  const held = new Promise(resolve=>{ release=resolve; });
+  const started = new Promise(resolve=>{ notify=resolve; });
+  await page.route("**/forecasts/filter-values", async route=>{
+    if(route.request().postDataJSON().version!==1) return route.continue();
+    const response=await route.fetch();
+    notify(); await held; await route.fulfill({response});
+  });
+  await field("Filtre değeri ara").fill("Van");
+  await started;
+  await button("Veri seçimine dön").click();
+  await field("Veri sürümü").selectOption("2");
+  await button("Tahmini ayarla").click();
+  assert.equal(await field("Seri filtresi").inputValue(),"");
+  await field("Seri filtresi").selectOption("Mağaza");
+  await choices.selectOption({label:"Kars"});
+  const late = page.waitForResponse(r=>r.url().endsWith("/filter-values") && r.request().postDataJSON().version===1);
+  release(); await late;
+  await page.evaluate(()=>new Promise(requestAnimationFrame));
+  assert.deepEqual(await choices.locator("option").allTextContents(),["Değer seçin","Kars"]);
+  assert.equal(await choices.inputValue(),"1Kars");
+} finally { await browser.close(); }

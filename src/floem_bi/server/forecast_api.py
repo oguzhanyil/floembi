@@ -10,7 +10,7 @@ from zipfile import ZipFile
 import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import Depends
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from ..forecast import OUTPUT_FIELDS, output_table
@@ -21,6 +21,8 @@ from .auth import CAN_PUBLISH
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .forecast_jobs import ForecastJobs, event, experiments
 from . import forecast_recipes as fr
+from . import forecast_sources
+from . import forecast_values
 
 assets, runs, grants = db.prepared_datasets, db.prepared_runs, db.forecast_grants
 RIGHTS = ("train", "results", "publish")
@@ -41,7 +43,8 @@ class SeriesSettings(Contract):
     missing: Literal["reject","forward"]
     horizon: int = Field(ge=1, le=60)
     filter_column: str = Field(default="", max_length=256)
-    filter_value: str = Field(default="", max_length=256)
+    filter_value: Annotated[str, StringConstraints(strip_whitespace=False,max_length=256)] = ""
+    filter_null: bool = False
     series_by: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(default_factory=list, max_length=8)
     automatic: bool = False
 
@@ -59,6 +62,15 @@ class Policy(Contract):
 
 class RunVersion(Contract):
     version: int = Field(ge=1)
+
+
+class ValueSearch(RunVersion):
+    dataset_id: UUID
+    table: str = Field(min_length=1, max_length=256)
+    column: str = Field(min_length=1, max_length=256)
+    search: str = Field(default="", max_length=256)
+    after: Annotated[str, Field(max_length=257)] | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
 
 class SeriesRole(Contract):
@@ -100,7 +112,7 @@ def version_quality(c, key, number):
     return "warning" if run.status == "warning" or failed else ("passed" if run.results_json != "[]" else "no_rules")
 
 
-def install(app, prepared, current_user, cached_upload_result, notify):
+def install(app, prepared, current_user, lock_upload, cached_upload_result, notify, assistant_actions=None):
     engine = prepared.engine
     jobs = ForecastJobs(engine)
     base = "/api/workspaces/{wid}/forecasts"
@@ -245,9 +257,47 @@ def install(app, prepared, current_user, cached_upload_result, notify):
                 except ApiError:
                     continue
                 rows.append(r)
-            return {"permissions":acl,"manage":role == "admin","sources":[{"id":s["id"],"name":s["name"]} for s in sources if s["version"]],
+            return {"permissions":acl,"manage":role == "admin","can_open_data":role in CAN_PUBLISH,"sources":[{"id":s["id"],"name":s["name"]} for s in sources if s["version"]],
+                    "published_sources": forecast_sources.listing(c, wid) if acl["train"] else [],
                     "experiments":[{"id":r.id,"name":r.name,"version":r.version,"status":r.status,
                                     "target":json.loads(r.settings)["target"],"created_at":iso(r.created_at)} for r in rows]}
+
+    @app.post(base+"/published-sources/{mid}/prepare")
+    def prepare_published(wid: int, mid: int, body: RunVersion, user: dict = Depends(current_user)):
+        return forecast_sources.prepare(prepared, wid, mid, body.version, user, permissions,
+                                        lock_upload, cached_upload_result, notify)
+
+    @app.post(base+"/filter-values")
+    def filter_values(wid: int, body: ValueSearch, user: dict = Depends(current_user)):
+        key = body.dataset_id.hex
+        def context(c):
+            permissions(c, wid, user, "train")
+            if not c.scalar(select(assets.c.id).where(assets.c.id == key, assets.c.workspace_id == wid)):
+                raise NOT_FOUND("Veri kümesi")
+            ver = prepared.version(c, key, body.version)
+            scope = None
+            if prepared.role_in(c, user["id"], wid) != "admin":
+                raw = c.scalar(select(fr.roles.c.scope_json).where(fr.roles.c.dataset_id == key,
+                    fr.roles.c.table_name == body.table, fr.roles.c.user_id == user["id"],
+                    fr.roles.c.workspace_id == wid, fr.roles.c.organization_id == fr.organization(c, wid)))
+                role = json.loads(raw) if raw else {}
+                if role.get("mode") not in ("all", "equals"):
+                    raise FORBIDDEN("Bu tablo için FLoemML seri veri rolü gerekli.")
+                scope = role if role["mode"] == "equals" else None
+            for index, table in enumerate(json.loads(ver.tables_json)):
+                names = {col["name"] for col in table["columns"]}
+                if table["name"] == body.table and body.column in names and (not scope or scope["column"] in names):
+                    path = prepared.root / ver.storage_key / f"{index}.parquet"
+                    return path, scope
+            raise NOT_FOUND("Bu sürümde tablo veya sütun")
+
+        with engine.connect() as c:
+            path, scope = context(c)
+        result = forecast_values.page(path, body.column, scope, body.search, body.after)
+        with engine.connect() as c:
+            if context(c) != (path, scope):
+                raise FORBIDDEN("Değer araması sırasında erişim değişti.")
+        return result
 
     @app.put(base+"/permissions")
     def grant(wid:int, body:Grant, user:dict=Depends(current_user)):
@@ -291,6 +341,9 @@ def install(app, prepared, current_user, cached_upload_result, notify):
 
     @app.post(base,status_code=202)
     def create(wid:int, body:SeriesSettings,user:dict=Depends(current_user)):
+        return new_experiment(wid, body, user)
+
+    def new_experiment(wid, body, user, receipt=None):
         cfg = body.model_dump(exclude={"dataset_id","version"})
         key, source = uuid4().hex, body.dataset_id.hex
         with engine.begin() as c:
@@ -299,11 +352,15 @@ def install(app, prepared, current_user, cached_upload_result, notify):
             data = task(c,source,body.version,cfg,True)
             quality = version_quality(c,source,body.version)
             data["scope"] = access(c, wid, user["id"], source, cfg)
+            if receipt:
+                receipt.claim(c, wid)
             tables = json.loads(prepared.version(c, source, body.version).tables_json)
             recipe = fr.create_recipe(c, key, fr.organization(c,wid), source, user["id"], cfg,
                                       fr.used_schema(tables,cfg), body.automatic)
             fr.add_run(c, recipe, body.version, quality, data["scope"], "initial", run_id=key, actor=user["id"])
             job = jobs.reserve(c,key,True)
+            if receipt:
+                receipt.finish(c, {"id": key})
         jobs.start(key,job,data)
         return {"id":key}
 
@@ -401,6 +458,9 @@ def install(app, prepared, current_user, cached_upload_result, notify):
 
     @app.post(base+"/{eid}/train",status_code=202)
     def train(wid:int,eid:UUID,user:dict=Depends(current_user)):
+        return train_experiment(wid, eid, user)
+
+    def train_experiment(wid, eid, user, receipt=None):
         with engine.begin() as c:
             row = experiment(c,wid,eid,True)
             require_manager(c,wid,row,user)
@@ -408,6 +468,8 @@ def install(app, prepared, current_user, cached_upload_result, notify):
             frozen = fr.saved_scope(c,row.id)
             if not fr.covers(run_access(c,wid,row,user),frozen,cfg):
                 raise FORBIDDEN()
+            if receipt:
+                receipt.claim(c, wid)
             if not row.preview or row.status != "ready":
                 raise ApiError(409,"forecast_state","Eğitim için tamamlanmış bir önizleme gerekir.")
             reason = json.loads(row.preview)["reason"]
@@ -417,26 +479,43 @@ def install(app, prepared, current_user, cached_upload_result, notify):
             data = dict(task(c,row.dataset_id,row.version,cfg,False), scope=frozen)
             job = jobs.reserve(c,row.id,False)
             event(c,row.id,"train",user["id"])
+            if receipt:
+                receipt.finish(c, {"id": row.id})
         jobs.start(row.id,job,data)
         return {"id":row.id}
 
     @app.post(base+"/{eid}/cancel")
     def cancel(wid:int,eid:UUID,user:dict=Depends(current_user)):
+        return cancel_experiment(wid, eid, user)
+
+    def cancel_experiment(wid, eid, user, receipt=None):
         with engine.begin() as c:
             row = experiment(c,wid,eid,True)
             require_manager(c,wid,row,user)
+            if receipt:
+                receipt.claim(c, wid)
             if row.job or row.status == "queued":
                 c.execute(experiments.update().where(experiments.c.id==row.id).values(job=None,status="cancelled",
                           finished_at=db.now(),error="İş kullanıcı tarafından iptal edildi."))
                 event(c,row.id,"cancelled",user["id"])
+            elif receipt and row.status != "cancelled":
+                raise ApiError(409,"forecast_state","Bu deneyde iptal edilecek etkin bir iş yok.")
+            if receipt:
+                receipt.finish(c, {"ok": True})
         return {"ok":True}
 
     @app.post(base+"/{eid}/publish")
     def publish(wid:int,eid:UUID,body:Approval,user:dict=Depends(current_user)):
+        return publish_experiment(wid, eid, body, user)
+
+    def publish_experiment(wid, eid, body, user, command=None):
         def allowed(c,row):
             permissions(c,wid,user,"publish")
             if not fr.covers(run_access(c,wid,row,user),fr.saved_scope(c,row.id),json.loads(row.settings)):
                 raise FORBIDDEN("Yayın için çalışmanın tüm serilerine erişim gerekir.")
+
+        def recorded_version(run):
+            return {"prepared_id": run.dataset_id, "version": run.data_version}
 
         def check_order(recipe):
             if recipe and row.version < recipe.approved_source:
@@ -446,6 +525,8 @@ def install(app, prepared, current_user, cached_upload_result, notify):
             c.execute(select(db.workspaces.c.id).where(db.workspaces.c.id == wid).with_for_update())
             row = experiment(c,wid,eid,True)
             allowed(c,row)
+            if command:
+                command.claim(c, wid)
             result = json.loads(row.result) if row.result else {}
             grouped = "series" in result
             choices = ["best"] if grouped else result.get("models", {})
@@ -458,7 +539,8 @@ def install(app, prepared, current_user, cached_upload_result, notify):
                 if target.name != body.name or row.chosen != body.model:
                     raise ApiError(409,"forecast_approved","Bu deney için başka bir yayın onaylanmış.")
                 if run.data_version:
-                    return {"prepared_id":run.dataset_id,"version":run.data_version}
+                    result_version = recorded_version(run)
+                    return command.finish(c, result_version) if command else result_version
                 check_order(recipe)
                 upload = run.upload_id
             else:
@@ -486,6 +568,8 @@ def install(app, prepared, current_user, cached_upload_result, notify):
             if recipe:
                 c.execute(fr.recipes.update().where(fr.recipes.c.id==recipe.id).values(approved_source=row.version))
             event(c,row.id,"published",user["id"],body.model,version)
+            if command:
+                command.finish(c, {"prepared_id":run.dataset_id, "version":version})
 
         try:
             with temporary_stage(prepared.root.parent / "tmp") as stage:
@@ -513,7 +597,18 @@ def install(app, prepared, current_user, cached_upload_result, notify):
         except Exception as exc:
             error = exc if isinstance(exc,ApiError) else ApiError(500,"forecast_publish","Tahmin veri kümesi yayımlanamadı.")
             with engine.begin() as c:
+                # Commit sonrasındaki bir bildirim veya geçici dizin hatası yayını geri alamaz.
+                # Aynı yükleme başka bir istekle tamamlanmış da olabilir.
+                current = experiment(c, wid, eid, True)
+                saved = c.execute(select(runs).where(runs.c.upload_id == upload).with_for_update()).one()
+                if saved.data_version is not None:
+                    allowed(c, current)
+                    return recorded_version(saved)
                 prepared.fail_run(c,upload,error)
                 event(c,row.id,"publish_failed",user["id"],body.model)
             raise error from None
+    if assistant_actions is not None:
+        assistant_actions.update({"forecast.create": new_experiment, "forecast.train": train_experiment,
+                                  "forecast.status": detail, "forecast.cancel": cancel_experiment,
+                                  "forecast.publish": publish_experiment})
     return jobs

@@ -20,6 +20,8 @@ import { choosePageLayout, resolvePageVariant } from "./pageLayouts";
 import { BindingProvider, RuntimeFrame } from "./BindingRuntime";
 import { ScenarioProvider } from "./ScenarioContext";
 import type { ScenarioWorkflow } from "@floem/client";
+import type { ReportSelection } from "@floem/client";
+import { selectionFilters } from "./VisualBody";
 
 const emptyPage: ReportPage = { id: "empty", name: "", width: 1280, height: 720, visuals: [] };
 
@@ -29,7 +31,7 @@ const emptyPage: ReportPage = { id: "empty", name: "", width: 1280, height: 720,
  * görseller kullanılacak.
  */
 export function ReportViewer({
-  report, run, dataRev = "", initialPage, workflow, embedded = false,
+  report, run, dataRev = "", initialPage, workflow, embedded = false, onSelectionChange,
 }: {
   report: ReportDefinition;
   run: QueryFn;
@@ -38,6 +40,7 @@ export function ReportViewer({
   initialPage?: string;
   workflow?: ScenarioWorkflow;
   embedded?: boolean;
+  onSelectionChange?: (selection: ReportSelection) => void;
 }) {
   const [pageId, setPageId] = useState(initialPage ?? report.pages[0]?.id);
   const [cross, setCross] = useState<CrossFilter | null>(null);
@@ -71,6 +74,12 @@ export function ReportViewer({
   const page = useMemo(() => base && resolvePageVariant(base, variantId), [base, variantId]);
   const viewKey = `${page?.id}:${variantId ?? "base"}`;
   const layout = usePageLayout(page ?? emptyPage, JSON.stringify(visibility[page?.id ?? ""] ?? {}), viewKey);
+  useEffect(()=>{
+    if(!page || !onSelectionChange)return;
+    const selected=page.visuals.find(v=>v.id===cross?.visualId);
+    onSelectionChange({pageId:page.id,visualId:selected?.id,group:selected?.group??[],values:selected?.values??[],
+      filters:journeyFilters(drill?.pageId===page.id?drill.filters:[],slicerFilters(page.visuals,states),selected?.filters,cross?selectionFilters(cross):[])});
+  },[page,drill,cross,states,onSelectionChange]);
   if (!page) return <div className="viewer-empty">Bu raporda sayfa yok.</div>;
   // Power BI "Sayfaya sığdır" görünümü
   const pageFilters = drill && drill.pageId === page.id ? drill.filters : [];
@@ -151,7 +160,7 @@ export function ReportViewer({
                 selected={cross?.visualId === v.id}
                 key={v.id}
                 data-visual-id={v.id}
-                className={`visual readonly ${v.format.action && v.format.action.type !== "none" ? "actionable" : ""} ${v.format.showTitle === false ? "no-title" : ""} ${v.type === "container" ? "container-frame" : ""} ${v.type === "shape" || v.type === "image" ? "shape-frame" : ""} ${visualMotion(v)}`}
+                className={`visual readonly ${v.title?.trim()?"with-title":""} ${v.format.action && v.format.action.type !== "none" ? "actionable" : ""} ${v.format.showTitle === false ? "no-title" : ""} ${v.type === "container" ? "container-frame" : ""} ${v.type === "shape" || v.type === "image" ? "shape-frame" : ""} ${visualMotion(v)}`}
                 style={{ left: v.x * scale, top: v.y * scale, width: v.w, height: v.h, scale, transformOrigin: "top left", ...visualStyle(themedVisual(v.type === "text" ? { ...v, h: raw.h } : v, report.theme)), ...inheritedLayoutStyle(page, v, layout.visuals) }}
                 role={v.format.action && v.type !== "button" ? "button" : undefined}
                 tabIndex={0}

@@ -1,6 +1,10 @@
 # FLoemML ile tek ve çoklu seri tahmini
 
-Bir çalışma alanında **FLoemML** bağlantısını açın. Kaynak olarak yayımlanmış bir hazırlanmış veri kümesi gerekir. Örneğin mağaza, tarih ve satış adedi içeren bir tablo kullanabilirsiniz.
+Çalışma alanında **FLoemML** bağlantısını açın. **Veri kaynağı** listesinde hazırlanmış veri kümelerini ve raporla birlikte yayımlanmış veri kümelerini bulabilirsiniz. Örneğin tarih, mağaza ve satış adedi içeren bir tablo kullanabilirsiniz.
+
+Raporla birlikte yayımladığınız veriyi seçerseniz **FLoemML’de kullan** düğmesine basın. Sunucu bu yayının görünür fiziksel sütunlarından aynı çalışma alanında sürümlü bir hazırlanmış küme oluşturur. Desktop dosyasını tekrar yüklemeniz gerekmez. Aynı yayın sürümünü tekrar seçtiğinizde mevcut hazırlanmış sürüm açılır. Raporun kaynak verileri yenilendiğinde yeni sürümü almak için yayımlanmış kaynağı yeniden seçip düğmeye basın. Önceki deneyler başladıkları veri sürümünü kullanır.
+
+Bu işlem için çalışma alanında veri yayımlama ve FLoemML eğitim yetkisi gerekir. Hesaplanmış ölçüler ve gizli alanlar aktarılmaz. Satır veya sütun güvenliği tanımlanmış bir model için ortak kopya oluşturma kapalıdır.
 
 1. **Veri seç ve tahmini ayarla** bölümünde veri kümesini, sürümü ve tabloyu seçin. Tarih ve sayısal hedef sütunlarını belirtin. Bir mağazayı incelemek için **Seri filtresi** alanından mağaza sütununu seçip değerini tam yazın. **Seri kırılımları** boşken seçili kayıtlar tek seri oluşturur. Örneğin `Mağaza` ve `Ürün` sütunlarını işaretlerseniz her mağaza–ürün çifti kendi takvimi ve geçmişiyle değerlendirilir. Kırılım için en fazla sekiz metin, tam sayı veya mantıksal değer sütunu seçebilirsiniz.
 2. Günlük, haftalık veya aylık sıklık ve aynı dönemdeki kayıtlar için toplam veya ortalama seçin. Haftalar pazartesi, aylar ayın ilk günü başlar. Saat dilimli zaman damgaları UTC tarihine çevrilir. Tahmin ufku 1–60 dönemdir.

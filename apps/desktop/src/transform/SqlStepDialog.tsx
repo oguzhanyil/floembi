@@ -1,13 +1,16 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { TransformPreview, TransformStep } from "@floem/client";
 import { useEffect, useRef, useState } from "react";
 import { toUiError, useClient } from "../api";
-import { SqlEditor } from "../components/SqlEditor";
+import { CodeEditor, messageDiagnostics } from "@floem/designer/src/code";
+import { useStepSchema } from "./useStepSchema";
 
 export function SqlStepDialog({ table, preceding, initial, onApply, onClose }: {
   table: string; preceding: TransformStep[]; initial: string;
   onApply: (step: TransformStep) => void; onClose: () => void;
 }) {
   const client = useClient();
+  const input = useStepSchema(table,preceding);
   const [sql, setSql] = useState(initial);
   const [result, setResult] = useState<TransformPreview | null>(null);
   const [error, setError] = useState("");
@@ -39,12 +42,13 @@ export function SqlStepDialog({ table, preceding, initial, onApply, onClose }: {
     }
   }
 
-  return <div className="modal-backdrop">
+  return <ModalBackdrop className="modal-backdrop">
     <section className="modal pq-sql" role="dialog" aria-label="SQL dönüşümü">
       <header className="modal-head"><h2>SQL dönüşümü</h2></header>
       <div className="modal-body">
-        <SqlEditor initial={initial} ariaLabel="DuckDB sorgusu" readOnly={running} onRun={() => void preview()}
+        <CodeEditor dialect="prepare" {...input} value={sql} label="DuckDB sorgusu" diagnostics={messageDiagnostics(error)} readOnly={running} onPreview={() => void preview()}
           onChange={value => { setSql(value); setResult(null); setError(""); }} />
+        {input.error && <p role="alert">{input.error}</p>}
         <p className="hint">Önceki adımın sütunlarını <code>input</code> tablosundan seçin. Önizleme en fazla 50 satır gösterir.</p>
         {error && <p role="alert">{error}</p>}
         {result && <div className="pq-sql-result"><table className="grid"><thead><tr>
@@ -60,5 +64,5 @@ export function SqlStepDialog({ table, preceding, initial, onApply, onClose }: {
         <button className="primary" disabled={!result || running} onClick={() => onApply({ tur: "sql_donusumu", surum: 1, sql })}>Uygula</button>
       </footer>
     </section>
-  </div>;
+  </ModalBackdrop>;
 }

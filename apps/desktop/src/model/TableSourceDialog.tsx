@@ -1,9 +1,41 @@
-import type { Connection } from "@floem/client";
-import { useEffect, useState, type FormEvent } from "react";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
+import type { Connection, QueryResult } from "@floem/client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
 import { useDocument } from "../document";
 import { ErrorBox } from "../components/ErrorBox";
 import { GetDataDialog } from "../components/GetDataDialog";
+
+import { CodeEditor, messageDiagnostics } from "@floem/designer/src/code";
+import { ResultGrid } from "../components/ResultGrid";
+
+function SourceSql({sql,setSql,id,database,busy}:{sql:string; setSql(v:string):void; id?:string; database:string; busy:boolean}) {
+  const client = useClient();
+  const [sample,setSample] = useState<QueryResult>();
+  const [error,setError] = useState("");
+  const [running,setRunning] = useState(false);
+  const request = useRef(0);
+  useEffect(() => () => {request.current++;},[]);
+  async function preview() {
+    if (running || busy || !sql.trim()) return;
+    if (!id) {setError("Önizleme için listeden kayıtlı bağlantıyı seçin."); return;}
+    const seq = ++request.current;
+    setRunning(true); setError(""); setSample(undefined);
+    try {
+      const data = await client.runSql(id,database || null,sql,50);
+      if (seq === request.current) setSample(data);
+    } catch(e) {if (seq === request.current) setError(toUiError(e).message);}
+    finally {if (seq === request.current) setRunning(false);}
+  }
+  return <div>Kaynak SQL sorgusu
+    <CodeEditor dialect="source" scope={JSON.stringify([id,database])} label="Kaynak SQL sorgusu" value={sql}
+      readOnly={running || busy} diagnostics={messageDiagnostics(error)} onPreview={() => void preview()}
+      onChange={v => {setSql(v);setSample(undefined);setError("");}}/>
+    <button type="button" disabled={running || busy || !sql.trim()} onClick={() => void preview()}>İlk 50 satırı önizle</button>
+    {error && <p role="alert">{error}</p>}
+    {sample && <ResultGrid result={sample}/>}
+  </div>;
+}
 
 export function TableSourceDialog({ table, onClose }: { table: string; onClose(): void }) {
   const client = useClient();
@@ -72,7 +104,7 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
     setConnections(cs => [...cs.filter(v => v.id !== c.id), c]);
     choose(c); setAdding(false);
   }} />;
-  return <div className="modal-backdrop">
+  return <ModalBackdrop className="modal-backdrop">
     <form className="modal navigator" role="dialog" aria-label="Tablo kaynağını düzenle" onSubmit={submit}>
       <header className="modal-head"><h2>{table} · Kaynağı düzenle</h2>
         <button type="button" className="link" disabled={busy} onClick={onClose} aria-label="Kapat">✕</button>
@@ -89,8 +121,8 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
           <label>Veri alma yöntemi<select value={sqlMode ? "sql" : "table"} onChange={e => setSqlMode(e.target.value === "sql")}>
             <option value="table">Tablo veya görünüm</option><option value="sql">SQL sorgusu</option>
           </select></label>
-          {sqlMode ? <label>Kaynak SQL sorgusu<textarea rows={10} value={sql} spellCheck={false}
-            onChange={e => setSql(e.target.value)} required /></label> : <>
+          {sqlMode ? <SourceSql key={JSON.stringify([connectionId,database])} sql={sql} setSql={setSql} busy={busy}
+            id={connectionId || connections.find(c => c.id === original?.kaynak)?.id} database={database} /> : <>
             <label>Şema<input value={schema} onChange={e => setSchema(e.target.value)} /></label>
             <label>Kaynak tablo veya görünüm adı<input value={name} onChange={e => setName(e.target.value)} required /></label>
           </>}
@@ -112,5 +144,5 @@ export function TableSourceDialog({ table, onClose }: { table: string; onClose()
           || (excel && (!name || (sheets.length > 0 && !sheets.includes(name))))}>Uygula ve yenile</button>
       </footer>
     </form>
-  </div>;
+  </ModalBackdrop>;
 }

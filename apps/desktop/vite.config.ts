@@ -24,5 +24,5 @@ export default defineConfig({
   base: "./",
   plugins: [react(), csp],
   server: { port: 5199, strictPort: false },
-  build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
+  build: { license: { fileName: "THIRD-PARTY-LICENSES.md" }, outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000 },
 });

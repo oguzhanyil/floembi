@@ -77,7 +77,7 @@ def validate_code(code):
         expression(fn.body[-1].value)
         return tree
     except SyntaxError as exc:
-        raise ValueError(f"Python sözdizimi geçersiz (satır {exc.lineno or 1}).") from None
+        raise ValueError(f"Python sözdizimi geçersiz (satır {exc.lineno or 1}, sütun {max(1, exc.offset or 1)}).") from None
     except (TypeError, ValueError, AttributeError, IndexError, RecursionError):
         raise ValueError("Tek bir transform(batch) fonksiyonu ve desteklenen parçalı Arrow işlemleri gerekir.") from None
 

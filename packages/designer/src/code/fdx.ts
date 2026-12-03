@@ -1,6 +1,3 @@
-import type { ModelDefinition } from "@floem/client";
-import { monaco } from "../monaco";
-
 /** FDX (Floem Data Expressions) için desteklenen fonksiyonlar (derleyiciyle uyumlu) ve kısa açıklamaları. */
 export const DAX_FUNCTIONS: [string, string, string][] = [
   ["SUM", "SUM(<sütun>)", "Sütundaki sayıların toplamı"],
@@ -62,70 +59,6 @@ export const DAX_FUNCTIONS: [string, string, string][] = [
   ["UPPER", "UPPER(<metin>)", "Büyük harfe çevirir"],
   ["LOWER", "LOWER(<metin>)", "Küçük harfe çevirir"],
   ["CONCATENATE", "CONCATENATE(<metin1>, <metin2>)", "Metinleri birleştirir"],
+  ["USERNAME", "USERNAME()", "Oturum açan kullanıcının kimliği"],
   ["USERPRINCIPALNAME", "USERPRINCIPALNAME()", "Oturum açan kullanıcının e-postası (RLS)"],
 ];
-
-const quoteTable = (t: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(t) ? t : `'${t.replace(/'/g, "''")}'`);
-
-/** Otomatik tamamlama o an açık modeli kullanır (formül çubuğu günceller). */
-let currentModel: ModelDefinition | null = null;
-export function setCompletionModel(m: ModelDefinition | null) {
-  currentModel = m;
-}
-
-let registered = false;
-export function registerDaxCompletion() {
-  if (registered) return;
-  registered = true;
-  monaco.languages.registerCompletionItemProvider("msdax", {
-    triggerCharacters: ["[", "'", "("],
-    provideCompletionItems(model, position) {
-      const word = model.getWordUntilPosition(position);
-      const line = model.getLineContent(position.lineNumber);
-      const before = line.slice(0, position.column - 1);
-      // "[" ya da "Tablo[" yazılıyorsa köşeli parantezden itibaren değiştir
-      const open = before.lastIndexOf("[");
-      const inBracket = open >= 0 && before.indexOf("]", open) === -1;
-      const range = inBracket
-        ? new monaco.Range(position.lineNumber, open + 1, position.lineNumber, position.column)
-        : new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
-      const K = monaco.languages.CompletionItemKind;
-      const items: monaco.languages.CompletionItem[] = [];
-      const tables = currentModel?.tablolar ?? [];
-      const prefixTable = inBracket ? before.slice(0, open).match(/('?)([^'[\s(,]+)\1\s*$/)?.[2] : undefined;
-      for (const t of tables) {
-        if (!inBracket) {
-          items.push({ label: t.ad, kind: K.Struct, insertText: quoteTable(t.ad), range, detail: "Tablo" });
-        }
-        for (const c of t.sutunlar) {
-          if (prefixTable && prefixTable.toLowerCase() !== t.ad.toLowerCase()) continue;
-          const full = `${quoteTable(t.ad)}[${c.ad}]`;
-          items.push({
-            label: inBracket && prefixTable ? `[${c.ad}]` : full,
-            kind: K.Field,
-            insertText: inBracket && prefixTable ? `[${c.ad}]` : full,
-            filterText: inBracket ? `[${c.ad}` : full,
-            range,
-            detail: `${t.ad} sütunu · ${c.tip}`,
-          });
-        }
-        if (!prefixTable) {
-          for (const m of t.olculer) {
-            items.push({
-              label: `[${m.ad}]`, kind: K.Function, insertText: `[${m.ad}]`, filterText: `[${m.ad}`, range,
-              detail: `Ölçü (${t.ad})`, documentation: m.ifade,
-            });
-          }
-        }
-      }
-      if (!inBracket) {
-        for (const [name, sig, doc] of DAX_FUNCTIONS) {
-          items.push({
-            label: name, kind: K.Method, insertText: `${name}(`, range, detail: sig, documentation: doc,
-          });
-        }
-      }
-      return { suggestions: items };
-    },
-  });
-}

@@ -78,9 +78,12 @@ try {
   await web.getByRole("button", { name: "Oturum aç" }).click();
   await web.getByRole("row").filter({ hasText: "Hazırlanmış veri kümesi" }).getByRole("link", { name, exact: true }).click();
   await web.getByRole("heading", { name, exact: true }).waitFor();
+  await web.getByRole("button",{name:"Bağlı modeller",exact:true}).click();
   const linked = web.getByRole("listitem").filter({ has: web.getByText(modelName, { exact: true }) });
   for (const report of reports) await linked.getByRole("link", { name: report, exact: true }).waitFor();
+  await web.getByRole("button",{name:"Önizleme",exact:true}).click();
   await web.getByRole("combobox", { name: /^Sürüm/ }).selectOption("1");
+  await web.getByText("Sürüm yönetimi",{exact:true}).click();
   await web.getByRole("button", { name: "Sürümü sabitle" }).click();
   await web.getByRole("button", { name: "Sabitlemeyi kaldır" }).waitFor();
   await web.getByRole("button", { name: "İlk 25 satırı önizle" }).click();
@@ -88,6 +91,7 @@ try {
   await web.getByRole("cell", { name: "20", exact: true }).waitFor();
   assert.equal(await web.getByRole("button", { name: "Sürümü temizle" }).count(), 0);
 
+  await web.getByRole("button",{name:"Kalite",exact:true}).click();
   await web.getByRole("button", { name: "Kural ekle" }).click();
   await web.getByRole("combobox", { name: /^Kural türü/ }).selectOption("min_rows");
   await web.getByLabel("Açıklama", {exact: true}).fill("En az üç cari kart");
@@ -108,12 +112,15 @@ try {
   await dialog.getByText(/Kritik kalite kuralı başarısız/).waitFor();
   await dialog.getByRole("button", { name: "İptal", exact: true }).click();
   activePage = web;
+  await web.getByRole("button",{name:"Özet",exact:true}).click();
   await web.getByRole("button", { name: "Durumu yenile" }).click();
   await web.getByText(/Son deneme · #\d+ · Başarısız/).waitFor();
   await web.getByText(/Güncel veri sürümü v2/).waitFor();
+  await web.getByRole("button",{name:"Yenileme geçmişi",exact:true}).click();
   await web.getByRole("row").filter({hasText:"Başarısız"}).getByRole("button").click();
   await web.getByText("En az üç cari kart · Kritik · Başarısız").click();
   await web.getByText("Eksik satır · 1").waitFor();
+  await web.getByRole("button",{name:"Kalite",exact:true}).click();
   await web.getByRole("button", {name:"Düzenle", exact:true}).click();
   await web.getByRole("combobox", {name:/^Seviye/}).selectOption("warning");
   await web.getByRole("button", {name:"Kuralı kaydet"}).click();
@@ -121,6 +128,7 @@ try {
   await publishAgain();
   await dialog.getByText(/Kalite uyarısı var/).waitFor();
   activePage = web;
+  await web.getByRole("button",{name:"Özet",exact:true}).click();
   await web.getByRole("button", { name: "Durumu yenile" }).click();
   await web.getByText(/Güncel veri sürümü v3 · Kalite: Uyarılı/).waitFor();
 } catch (error) {

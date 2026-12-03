@@ -13,6 +13,8 @@
 - **İlişkiler** bölümünde kaynak ve hedef sütunu, kardinaliteyi ve etkinlik durumunu belirleyebilirsiniz. Bir tarafının benzersizliği seçilen veri üzerinde doğrulanır.
 - **FDX ölçüleri** bölümünde bir tablo seçin, ölçü adını, ifadeyi ve isteğe göre biçimini girin. **Ölçüyü doğrula ve önizle** kaydetmeden önce sonucu gösterir. Örneğin satış tablosu ve alanı bu adlardaysa `SUM('Satış'[Tutar])` kullanabilirsiniz. **Ölçüyü taslağa kaydet** mevcut FDX derleyicisinden geçebilen ifadeleri kabul eder.
 
+FDX editöründe **Ctrl+Boşluk** ile taslaktaki tabloları, sütunları, ölçüleri ve işlevleri seçebilirsiniz. İşlev adından sonra `(` yazınca etkin parametre ve işlevin açıklaması görünür. **Ctrl+Enter** formdaki ölçü adını kullanarak taslak önizlemesini çalıştırır. Rol düzenlerken **Filtre tablosu** seçimiyle kurallar arasında geçebilir, **Ctrl+Enter** ile seçilen kullanıcı ve rolün sonucunu görebilirsiniz. RLS editöründe satır koşullarına uygun işlevler ve sütunlar önerilir. Ölçü başvuruları da listelenir ve FDX hesaplarına ait oldukları belirtilir. RLS derleyicisi satır filtresinde doğrudan ölçü kullanılırsa hata konumunu gösterir.
+
 ## RLS ve farklı görüntüleme
 
 Çalışma alanı yöneticisi güvenlik kurallarını düzenleyebilir. Yönetici, **Model güvenliği yetkilendirmesi** bölümünden çalışma alanında Üye rolündeki bir kişiye ayrıca RLS yetkisi verebilir veya geri alabilir. Bu izin rol düzenleme, RLS değişikliğini yayımlama, rol üyeliklerini yönetme ve rapor modelini sabitlemeyi kapsar. Katkıda bulunanlar normal model tasarımı yapabilir.

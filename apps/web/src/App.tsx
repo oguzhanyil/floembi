@@ -1,4 +1,11 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
+import type { ReportSelection } from "@floem/client";
+import { AssistantEntry } from "./AssistantEntry";
+import { CatalogRemoval, removalVerb, type RemovalTarget } from "./CatalogRemoval";
 import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
+
+import { StudioNavigation, type StudioNavItem } from "@floem/designer/src/StudioNavigation";
+import { Badge, Empty } from "./Studio";
 import { ApplicationThemeControl } from "@floem/report";
 import {
   FloemApiError, type DatasetBindings, type DatasetDetails, type GatewaySource, type GatewaySourceStatus, type RefreshRun,
@@ -12,7 +19,7 @@ import { ModelLauncher, ModelSecurityGrant } from "./ModelLauncher";
 import { AppSetupPage, AppTiles, AppViewerPage, AppsPage } from "./apps";
 import type { AppListItem } from "@floem/client";
 import { PagedViewer, ReportViewer } from "@floem/report";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, SessionProvider, navigate, useLive, usePath, useSession } from "./session";
 
 const EmbedViewer = lazy(() => import("./EmbedViewer"));
@@ -38,8 +45,8 @@ interface UiError {
 }
 
 function toUiError(e: unknown): UiError {
-  if (e instanceof FloemApiError) return { status: e.status, message: e.message, detail: e.detail };
-  return { message: "Beklenmeyen hata", detail: String(e) };
+  if (e instanceof FloemApiError && e.status < 500) return { status: e.status, message: e.message, detail: e.detail };
+  return { message: "İşlem tamamlanamadı. Bağlantıyı kontrol edip tekrar deneyin." };
 }
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeStyle: "short" });
@@ -74,10 +81,10 @@ function Router() {
   else if ((m = /^\/model-drafts\/([a-f0-9]{32})$/.exec(path))) page = <Suspense fallback="Model yükleniyor…"><ModelEditor id={m[1]} key={m[1]} /></Suspense>;
   else if ((m = /^\/reports\/(\d+)/.exec(path))) page = <ReportPage id={Number(m[1])} key={m[1]} />;
   else if ((m = /^\/workspaces\/(\d+)\/explore(?:\/(\d+)(?:\/(\d+))?)?$/.exec(path))) page = <Suspense fallback="Keşfet yükleniyor…"><Explore key={path} wid={Number(m[1])} initial={Number(m[2]) || undefined} report={Number(m[3]) || undefined} /></Suspense>;
-  else if ((m = /^\/workspaces\/(\d+)\/forecasts$/.exec(path))) page = <Suspense fallback="FLoemML yükleniyor…"><Forecasts wid={Number(m[1])} key={m[1]} /></Suspense>;
+  else if ((m = /^\/workspaces\/(\d+)\/forecasts(?:\/([a-f0-9]{32}))?$/.exec(path))) page = <Suspense fallback="FLoemML yükleniyor…"><Forecasts wid={Number(m[1])} initialId={m[2]} key={path} /></Suspense>;
   else if ((m = /^\/workspaces\/(\d+)\/developer$/.exec(path))) page = <Suspense fallback="Servis erişimi yükleniyor…"><DeveloperAccess wid={Number(m[1])} key={m[1]} /></Suspense>;
   else if (path === "/apps") page = <AppsPage />;
-  else if ((m = /^\/prepared-datasets\/([a-f0-9]{32})$/.exec(path))) page = <PreparedPage id={m[1]} key={m[1]} />;
+  else if ((m = /^\/prepared-datasets\/([a-f0-9]{32})(?:\/versions\/(\d+))?$/.exec(path))) page = <PreparedPage id={m[1]} initialVersion={m[2]?Number(m[2]):undefined} key={path} />;
   else if ((m = /^\/apps\/(\d+)(?:\/(\d+))?$/.exec(path))) {
     return <Shell><AppViewerPage id={Number(m[1])} itemId={m[2] ? Number(m[2]) : null} key={m[1]} /></Shell>;
   }
@@ -121,13 +128,13 @@ function Login() {
         <h1>Oturum açın</h1>
         <label>
           E-posta
-          <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input type="email" autoComplete="username" value={email} aria-invalid={error?.status === 401 || undefined} aria-describedby={error ? "login-error" : undefined} onChange={(e) => { setEmail(e.target.value); setError(null); }} required />
         </label>
         <label>
           Şifre
-          <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <input type="password" autoComplete="current-password" value={password} aria-invalid={error?.status === 401 || undefined} aria-describedby={error ? "login-error" : undefined} onChange={(e) => { setPassword(e.target.value); setError(null); }} required />
         </label>
-        {error && <ErrorPanel error={error} />}
+        {error && <div id="login-error"><ErrorPanel error={error} /></div>}
         <button className="primary" disabled={busy}>
           {busy ? "Giriş yapılıyor…" : "Oturum aç"}
         </button>
@@ -140,6 +147,13 @@ function Login() {
 function Shell({ children }: { children: React.ReactNode }) {
   const { user, workspaces, logout, mailMode, isAdmin } = useSession();
   const path = usePath();
+  function item(href: string, label: string, icon: StudioNavItem["icon"], group?: string): StudioNavItem {
+    return { id: href, href, label, icon, group, current: path === href || (href !== "/" && path.startsWith(href + "/")) };
+  }
+  const items = [item("/", "Giriş", "home"), item("/apps", "Uygulamalar", "apps"),
+    ...(mailMode === "outbox" ? [item("/inbox", "Gelen e-postalar", "inbox")] : []),
+    ...workspaces.map(w => item(`/workspaces/${w.id}`, w.name, "workspace", "Çalışma alanları")),
+    ...(isAdmin ? [item("/admin/users", "Kullanıcılar", "users", "Yönetim"), item("/admin/mail", "E-posta sunucusu", "settings", "Yönetim")] : [])];
   return (
     <div className="shell">
       <header className="topbar">
@@ -148,26 +162,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <ApplicationThemeControl /><span className="who">{user?.name} · {user?.email}</span>
         <button className="link light" onClick={logout}>Çıkış</button>
       </header>
-      <nav className="sidenav" aria-label="Gezinti">
-        <Link to="/" className={path === "/" ? "active" : ""}>⌂ Giriş</Link>
-        <Link to="/apps" className={path.startsWith("/apps") ? "active" : ""}>▦ Uygulamalar</Link>
-        {mailMode === "outbox" && (
-          <Link to="/inbox" className={path === "/inbox" ? "active" : ""}>✉ Gelen e-postalar</Link>
-        )}
-        {workspaces.length > 0 && <div className="nav-section">Çalışma alanları</div>}
-        {workspaces.map((w) => (
-          <Link key={w.id} to={`/workspaces/${w.id}`} className={path === `/workspaces/${w.id}` ? "active" : ""}>
-            ▣ {w.name}
-          </Link>
-        ))}
-        {isAdmin && (
-          <>
-            <div className="nav-section">Yönetim</div>
-            <Link to="/admin/users" className={path === "/admin/users" ? "active" : ""}>👥 Kullanıcılar</Link>
-            <Link to="/admin/mail" className={path === "/admin/mail" ? "active" : ""}>⚙ E-posta sunucusu</Link>
-          </>
-        )}
-      </nav>
+      <StudioNavigation label="Gezinti" storageKey="floem.web.nav.compact" items={items} onSelect={navigate}/>
       <main className="content">{children}</main>
     </div>
   );
@@ -175,7 +170,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 // ------------------------------------------------------------------ giriş sayfası
 function Home() {
-  const { client, guard, workspaces, user, isAdmin, reload } = useSession();
+  const { client, guard, workspaces, isAdmin, reload } = useSession();
+  const [workspaceSearch,setWorkspaceSearch]=useState(""), [createOpen,setCreateOpen]=useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [shared, setShared] = useState<SharedReport[] | null>(null);
@@ -202,18 +198,39 @@ function Home() {
 
   return (
     <div className="page-wrap">
-      <h1>Merhaba, {user?.name}</h1>
+      <h1>Çalışma alanlarım</h1>
+      <div className="studio-toolbar"><label>Çalışma alanı ara<input type="search" value={workspaceSearch} onChange={e=>setWorkspaceSearch(e.target.value)}/></label>
+        {isAdmin && <button className="primary" aria-expanded={createOpen} onClick={()=>setCreateOpen(v=>!v)}>Çalışma alanı oluştur</button>}</div>
       {error && <ErrorPanel error={error} />}
-      {isAdmin && (
+      {isAdmin && createOpen && (
         <form className="form-card" onSubmit={createWorkspace}>
           <label>
             Yeni çalışma alanı adı
             <input required maxLength={120} value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} />
           </label>
           <div className="form-actions">
-            <button className="primary" disabled={creatingWorkspace || !workspaceName.trim()}>Çalışma alanı oluştur</button>
+            <button className="primary" disabled={creatingWorkspace || !workspaceName.trim()}>Oluştur</button>
           </div>
         </form>
+      )}
+      {workspaces.length === 0 ? (
+        <p className="muted small">
+          Size açılan uygulamalar ve raporlar yukarıda görünür. Raporları hazırlayıp yayımlamak için bir çalışma
+          alanına üye olmanız gerekir; bunu sistem yöneticiniz verir.
+        </p>
+      ) : (
+      <section>
+        <h2>Üyesi olduğum alanlar</h2>
+        {!workspaces.some(w=>w.name.toLocaleLowerCase("tr").includes(workspaceSearch.trim().toLocaleLowerCase("tr"))) && <Empty>Eşleşen çalışma alanı yok.</Empty>}
+        <div className="tiles">
+          {workspaces.filter(w=>w.name.toLocaleLowerCase("tr").includes(workspaceSearch.trim().toLocaleLowerCase("tr"))).map((w) => (
+            <Link key={w.id} to={`/workspaces/${w.id}`} className="tile">
+              <strong>{w.name}</strong>
+              <span className="muted">Rolünüz: {w.role_label}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
       )}
       {apps.length > 0 && (
         <section>
@@ -232,7 +249,7 @@ function Home() {
             <tbody>
               {shared.map((r) => (
                 <tr key={r.id} onClick={() => navigate(`/reports/${r.id}`)}>
-                  <td><span className="ico-report" aria-hidden /> {r.name}</td>
+                  <td><FloemIcon name="report"/> <Link to={`/reports/${r.id}`}>{r.name}</Link></td>
                   <td>{r.workspace}</td>
                   <td>{r.shared_by}</td>
                   <td>{when(r.published_at)}</td>
@@ -242,32 +259,46 @@ function Home() {
           </table>
         )}
       </section>
-      {workspaces.length === 0 ? (
-        <p className="muted small">
-          Size açılan uygulamalar ve raporlar yukarıda görünür. Raporları hazırlayıp yayımlamak için bir çalışma
-          alanına üye olmanız gerekir; bunu sistem yöneticiniz verir.
-        </p>
-      ) : (
-      <section>
-        <h2>Çalışma alanlarım</h2>
-        <div className="tiles">
-          {workspaces.map((w) => (
-            <Link key={w.id} to={`/workspaces/${w.id}`} className="tile">
-              <strong>{w.name}</strong>
-              <span className="muted">Rolünüz: {w.role_label}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
-      )}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ çalışma alanı
+function WorkspaceManagement({ children,label="Yönetim" }: { children: ReactNode;label?:string }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const el = menu.current;
+      if (el?.open && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
+  return <details ref={menu} className={"studio-admin"+(label==="Oluştur"?" studio-create":"")}
+    onBlur={e => {
+      if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+    }}
+    onKeyDown={e => {
+      if (e.key === "Escape" && e.currentTarget.open) {
+        e.preventDefault();
+        e.currentTarget.open = false;
+        e.currentTarget.querySelector("summary")?.focus();
+      }
+    }}>
+    <summary className="button"><FloemIcon name={label==="Oluştur"?"add":"settings"}/>{label}</summary>
+    <div className="studio-admin-panel" onClick={e=>{if((e.target as Element).closest("button,a") && menu.current)menu.current.open=false;}}>{children}</div>
+  </details>;
+}
+
 function WorkspacePage({ id }: { id: number }) {
+  const [search,setSearch]=useState(""),[kind,setKind]=useState(""),[status,setStatus]=useState(""),[sort,setSort]=useState("name");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [owner, setOwner] = useState("");
+  const [removal,setRemoval]=useState<RemovalTarget|null>(null);
+  const [detail,setDetail]=useState("");
   const [creatingReport, setCreatingReport] = useState(false);
   const [creatingModel, setCreatingModel] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
   const [model, setModel] = useState(0);
   const [name, setName] = useState("");
   const [creatingDraft, setCreatingDraft] = useState(false);
@@ -276,7 +307,10 @@ function WorkspacePage({ id }: { id: number }) {
   const [error, setError] = useState<UiError | null>(null);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => {
-    guard(client.content(id)).then(setData).catch((e) => setError(toUiError(e)));
+    let current = true;
+    setData(null); setError(null);
+    guard(client.content(id)).then(d => { if (current) setData(d); }).catch(e => { if (current) setError(toUiError(e)); });
+    return () => { current = false; };
   }, [client, guard, id]);
 
   async function removeWorkspace(name: string) {
@@ -297,53 +331,80 @@ function WorkspacePage({ id }: { id: number }) {
   if (!data && error) return <div className="page-wrap"><ErrorPanel error={error} /></div>;
   if (!data) return <div className="page-wrap muted">Yükleniyor…</div>;
   const items = [
+    ...(data.report_drafts ?? []).map(d => ({ ...d, kind: "Rapor taslağı" as const, published_at: d.updated_at ?? null, published_by: d.author ?? null, version: null })),
+    ...(data.model_drafts ?? []).map(d => ({ ...d, kind: "Model taslağı" as const, published_at: d.updated_at ?? null, published_by: d.author ?? null, version: null })),
     ...data.reports.map((r) => ({ ...r, kind: "Rapor" as const })),
     ...data.datasets.map((d) => ({ ...d, kind: "Anlam modeli" as const })),
-    ...(data.prepared_datasets ?? []).map(d => ({ ...d, published_by: d.owner, published_at: d.refreshed_at,
+    ...(data.prepared_datasets ?? []).map(d => ({ ...d, published_by: d.owner, published_at: d.last_activity ?? d.refreshed_at,
       kind: "Hazırlanmış veri kümesi" as const })),
   ];
+  const stateOf = (it: typeof items[number]) => {
+    if (it.kind === "Rapor taslağı") return it.report_id ? "Düzenleme taslağı" : "Yeni taslak";
+    if (it.kind === "Model taslağı") return it.model_id ? "Düzenleme taslağı" : "Yeni taslak";
+    if (it.kind === "Rapor" && data.report_drafts?.some(d=>d.report_id===it.id)) return "Yayında · taslağı var";
+    if (it.kind === "Hazırlanmış veri kümesi") {
+      if (it.last_status === "failed") return "Son deneme başarısız";
+      if (it.last_status === "running") return "Çalışıyor";
+      if (it.last_status === "warning") return "Uyarılı";
+    }
+    if (it.kind === "Anlam modeli" && it.binding?.issue) return "Uyumsuz";
+    return it.version ? "Yayında" : "Bekliyor";
+  };
+  const visible=items.filter(it=>(!owner || it.published_by === owner) && (!kind||it.kind===kind)&&(!status||stateOf(it)===status)&&
+    it.name.toLocaleLowerCase("tr").includes(search.trim().toLocaleLowerCase("tr"))).sort((a,b)=>sort==="time"?
+      (b.published_at??"").localeCompare(a.published_at??""):sort==="owner" ? (a.published_by ?? "").localeCompare(b.published_by ?? "", "tr") : a.name.localeCompare(b.name,"tr"));
   const canManage = data.workspace.role === "admin" || data.workspace.role === "member";
-  const open = (it: (typeof items)[number]) => {
-    if (it.kind === "Rapor") navigate(`/reports/${it.id}`);
-    else if (it.kind === "Hazırlanmış veri kümesi") navigate(`/prepared-datasets/${it.id}`);
-    else if (canManage) navigate(`/datasets/${it.id}/${it.binding ? "security" : "refresh"}`);
+  const itemUrl = (it: (typeof items)[number]) => {
+    switch (it.kind) {
+      case "Rapor taslağı": return `/report-drafts/${it.id}`;
+      case "Model taslağı": return `/model-drafts/${it.id}`;
+      case "Rapor": return `/reports/${it.id}`;
+      case "Hazırlanmış veri kümesi": return `/prepared-datasets/${it.id}`;
+      case "Anlam modeli": return canManage ? `/datasets/${it.id}/${it.binding ? "security" : "refresh"}` : `/workspaces/${id}/explore/${it.id}`;
+    }
   };
   return (
-    <div className="page-wrap">
-      <div className="ws-head">
-        <h1>{data.workspace.name}</h1>
-        <Link to={`/workspaces/${id}/explore`} className="button">Keşfet</Link>
-        {data.can_forecast && <Link to={`/workspaces/${id}/forecasts`} className="button">FLoemML</Link>}
-        {data.workspace.role !== "viewer" && data.datasets.length > 0 && <button onClick={() => {
-          setModel(data.datasets[0].id); setCreatingReport(x => !x);
+    <div className="page-wrap workspace-catalog">
+      <header className="studio-hero"><div><h1>{data.workspace.name}</h1><span className="muted">{data.workspace.role_label}</span></div>
+        <nav className="studio-actions" aria-label="Çalışma alanı araçları">
+        <a href="#icerik" className="button" aria-current="page"><FloemIcon name="catalog"/>İçerik</a>
+        <Link to={`/workspaces/${id}/explore`} className="button"><FloemIcon name="explore"/>Keşfet</Link>
+        <AssistantEntry context={{wid:id}}/>
+        {data.can_forecast && <Link to={`/workspaces/${id}/forecasts`} className="button"><FloemIcon name="experiment"/>FLoemML</Link>}
+        </nav></header>
+      <div className="studio-toolbar workspace-commands">
+        {data.workspace.role!=="viewer" && (data.datasets.length>0 || data.prepared_datasets?.some(d=>d.version>0)) && <WorkspaceManagement label="Oluştur">
+        {data.datasets.length > 0 && <button className="create-report" onClick={() => {
+          setCreatingModel(false); setModel(data.datasets[0].id); setCreatingReport(x => !x);
         }}>Rapor oluştur</button>}
-        {data.workspace.role !== "viewer" && data.prepared_datasets?.some(a => a.version > 0) && <button onClick={() => setCreatingModel(x => !x)}>Model oluştur</button>}
-        {canManage && <Link to={`/workspaces/${id}/gateways`} className="button">Floemway</Link>}
-        {data.workspace.role === "admin" && <Link to={`/workspaces/${id}/developer`} className="button">Geliştirici API’si</Link>}
-        <span className="spacer" />
-        {isAdmin && (
-          <button className="link danger" onClick={() => void removeWorkspace(data.workspace.name)} disabled={deleting}>
-            {deleting ? "Siliniyor…" : "Çalışma alanını sil"}
-          </button>
-        )}
+        {data.prepared_datasets?.some(a => a.version > 0) && <button onClick={()=>{setCreatingReport(false);setCreatingModel(x=>!x);}}>Model oluştur</button>}
+        </WorkspaceManagement>}
         {data.app && (
-          <Link to={`/apps/${data.app.id}`} className="button">▦ Uygulamayı aç</Link>
+          <Link to={`/apps/${data.app.id}`} className="button"><FloemIcon name="apps"/> Uygulamayı aç</Link>
         )}
         {canManage && data.reports.length > 0 && (
           <Link to={`/workspaces/${data.workspace.id}/app`} className={`button${data.app?.outdated ? " primary" : ""}`}>
-            {data.app ? (data.app.outdated ? "⟳ Uygulamayı güncelle" : "✎ Uygulamayı düzenle") : "＋ Uygulama oluştur"}
+            <FloemIcon name="apps"/>{data.app ? (data.app.outdated ? "Uygulamayı güncelle" : "Uygulamayı düzenle") : "Uygulama oluştur"}
           </Link>
         )}
+        {(canManage || isAdmin) && <WorkspaceManagement>
+          {isAdmin && <Link to="/admin/users"><FloemIcon name="users"/>Üyeler ve roller</Link>}
+          {canManage && <Link to={`/workspaces/${id}/gateways`}><FloemIcon name="gateway"/>Floemway</Link>}
+          {data.workspace.role === "admin" && <Link to={`/workspaces/${id}/developer`}>Geliştirici API’si</Link>}
+          {data.workspace.role === "admin" && !!data.prepared_datasets?.length && <button aria-expanded={securityOpen} onClick={()=>setSecurityOpen(!securityOpen)}><FloemIcon name="users"/>Model güvenliği yetkilendirmesi</button>}
+          {isAdmin && <button type="button" className="danger" onClick={() => void removeWorkspace(data.workspace.name)} disabled={deleting}>
+            {deleting ? "Siliniyor…" : "Çalışma alanını sil"}
+          </button>}
+        </WorkspaceManagement>}
       </div>
       <p className="muted">
-        Rolünüz: {data.workspace.role_label}
+
         {data.app && <> · Uygulama yayında: <strong>{data.app.name}</strong> (sürüm {data.app.version})
           {data.app.outdated && <span className="warn-text"> · raporlarda yayımlanmamış değişiklik var</span>}</>}
       </p>
       {error && <ErrorPanel error={error} />}
       {creatingModel && <ModelLauncher content={data} />}
-      {data.workspace.role === "admin" && !!data.prepared_datasets?.length && <ModelSecurityGrant wid={id} />}
-      {!!data.model_drafts?.length && <section><h2>Model taslakları</h2><ul>{data.model_drafts.map(d => <li key={d.id}><Link to={`/model-drafts/${d.id}`}>{d.name}</Link></li>)}</ul></section>}
+      {securityOpen && data.workspace.role === "admin" && <ModelSecurityGrant wid={id} />}
       {creatingReport && <form className="draft-create" onSubmit={async e => {
         e.preventDefault(); setCreatingDraft(true);
         try { const d = await guard(client.createReportDraft(id, model, name.trim())); navigate(`/report-drafts/${d.id}`); }
@@ -352,43 +413,55 @@ function WorkspacePage({ id }: { id: number }) {
         {data.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · v{d.version}</option>)}</select></label>
         <label>Rapor adı<input required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label>
         <button className="primary" disabled={creatingDraft || !name.trim()}>Taslak oluştur</button></form>}
-      {!!data.report_drafts?.length && <section><h2>Rapor taslakları</h2><ul>{data.report_drafts.map(d =>
-        <li key={d.id}><Link to={`/report-drafts/${d.id}`}>{d.name}</Link>{!d.report_id && " · Henüz yayımlanmadı"}</li>)}</ul></section>}
+      <h2 id="icerik">İçerik kataloğu</h2>
+      <div className="studio-toolbar catalog-tools"><label>İçerik ara<input type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+        <button type="button" className="catalog-filter-toggle" aria-expanded={filtersOpen} aria-controls="catalog-filters" onClick={() => setFiltersOpen(!filtersOpen)}>Filtreler ve sıralama{(kind || status || owner) && " · Etkin"}</button>
+        <div id="catalog-filters" className="catalog-filters" data-open={filtersOpen}><label>Tür<select aria-label="Tür" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Tüm türler</option>{["Hazırlanmış veri kümesi","Anlam modeli","Rapor","Model taslağı","Rapor taslağı"].map(k=><option key={k}>{k}</option>)}</select></label>
+        <label>Durum<select aria-label="Durum" value={status} onChange={e=>setStatus(e.target.value)}><option value="">Tüm durumlar</option>{["Düzenleme taslağı","Yeni taslak","Yayında · taslağı var","Yayında","Uyarılı","Son deneme başarısız","Çalışıyor","Uyumsuz","Bekliyor"].map(k=><option key={k}>{k}</option>)}</select></label>
+        <label>Sahibi / yayımlayan<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="">Tümü</option>{[...new Set(items.flatMap(it=>it.published_by ? [it.published_by] : []))].sort((a,b)=>a.localeCompare(b,"tr")).map(s=><option key={s}>{s}</option>)}</select></label>
+        <label>Sıralama<select aria-label="Sıralama" value={sort} onChange={e=>setSort(e.target.value)}><option value="name">Ad (A–Z)</option><option value="time">Son işlem</option><option value="owner">Sahibi / yayımlayan</option></select></label></div></div>
+      {removal && <CatalogRemoval wid={id} target={removal} onClose={()=>setRemoval(null)}
+        refresh={async()=>setData(await guard(client.content(id)))}/>}
       {items.length === 0 ? (
         <div className="empty">
           <p>Bu çalışma alanında henüz içerik yok.</p>
           <p className="muted">Floem BI Desktop'ta <strong>Yayımla</strong> düğmesinden rapor veya hazırlanmış veri kümesi seçerek buraya içerik ekleyebilirsiniz.</p>
         </div>
-      ) : (
-        <table className="items">
+      ) : !visible.length ? <Empty>Arama veya filtreyle eşleşen içerik yok.</Empty> : (
+        <div className="studio-scroll" tabIndex={0} role="region" aria-label="İçerik kataloğu"><table className="items">
           <thead>
-            <tr><th>Ad</th><th>Tür</th><th>Sahibi</th><th>Son yayımlama</th><th>Sürüm</th><th>Veri bağı</th></tr>
+            <tr><th>Ad</th><th>Tür</th><th>Durum</th><th>Sahibi / yayımlayan</th><th>Son işlem</th><th>Sürüm</th><th>Ayrıntı</th>{data.workspace.role !== "viewer" && <th>İşlemler</th>}</tr>
           </thead>
           <tbody>
-            {items.map((it) => (
+            {visible.map((it) => (
               <tr
                 key={`${it.kind}-${it.id}`}
-                className={it.kind !== "Anlam modeli" || canManage ? "" : "static"}
-                onClick={e => { if (!(e.target as Element).closest("a,button,select")) open(it); }}
+                className="catalog-row"
+                onClick={e => { const url = itemUrl(it); if (url && !(e.target as Element).closest("a,button,select")) navigate(url); }}
                 title={it.kind === "Anlam modeli" && canManage ? "Anlam modeli ayarları" : undefined}
               >
                 <td>
-                  <span className={it.kind === "Rapor" ? "ico-report" : "ico-dataset"} aria-hidden /> {it.kind === "Hazırlanmış veri kümesi"
-                    ? <Link to={`/prepared-datasets/${it.id}`}>{it.name}</Link> : it.name}
-                  {it.kind === "Anlam modeli" && canManage && <span className="muted small">{it.binding ? " · Güvenlik" : " · Yenileme ve güvenlik"}</span>}
-                  {it.kind === "Anlam modeli" && it.binding && data.workspace.role !== "viewer" && <button className="link" onClick={() => {
-                    void guard(client.editModelDraft(it.id)).then(d => navigate(`/model-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
-                  }}>Modeli düzenle</button>}
+                  <FloemIcon name={it.kind==="Rapor"?"report":it.kind==="Anlam modeli"?"model":it.kind==="Hazırlanmış veri kümesi"?"dataset":"design"}/> <Link to={itemUrl(it)}>{it.name}</Link>
                   {it.kind === "Anlam modeli" && it.gateway_source_count > 0 &&
                     <span className={it.gateway_ready ? "ok-text small" : "warn-text small"}>
                       {it.gateway_ready ? " · Floemway hazır" : " · Floemway bağlantısı bekliyor"}
                     </span>}
                 </td>
-                <td>{it.kind}</td>
-                <td>{it.published_by}</td>
-                <td>{it.published_at ? when(it.published_at) : "Henüz yayımlanmadı"}</td>
-                <td>{it.version || "—"}</td>
-                <td>{it.kind === "Rapor" && data.datasets.find(d => d.id === it.dataset_id)?.name}
+                <td>{it.kind}</td><td><Badge tone={stateOf(it)==="Yayında"?"good":stateOf(it)==="Son deneme başarısız"?"error":it.kind.endsWith("taslağı")?"neutral":"warn"}>{stateOf(it)}</Badge>
+                </td>
+                <td>{it.published_by ?? "—"}</td>
+                <td>{it.published_at ? when(it.published_at) : "—"}</td>
+                <td>{it.version ? `${it.kind === "Rapor" ? "Rapor" : it.kind === "Anlam modeli" ? "Model" : "Veri"} v${it.version}` : "revision" in it ? `Taslak v${it.revision}` : "—"}</td>
+                <td><button className="link" aria-expanded={detail===it.kind+it.id} aria-label={it.name+" ayrıntıları"} onClick={()=>setDetail(v=>v===it.kind+it.id?"":it.kind+it.id)}>Ayrıntı</button>
+                  {detail===it.kind+it.id && <div className="catalog-lineage"><strong>{it.name}</strong>
+                    {it.kind==="Rapor taslağı" && (it.report_id?<Link to={`/reports/${it.report_id}`}>Yayımlanmış raporu aç</Link>:"Yeni rapor taslağı")}
+                    {it.kind==="Model taslağı" && (it.model_id?<Link to={`/datasets/${it.model_id}/security`}>Yayımlanmış modeli aç</Link>:"Yeni model taslağı")}
+                    {it.kind==="Hazırlanmış veri kümesi" && data.datasets.filter(d=>d.binding?.prepared_id===it.id).map(d=><div key={d.id}><Link to={`/datasets/${d.id}/security`}>{d.name} · Model v{d.version}</Link>
+                      {data.reports.filter(r=>r.dataset_id===d.id).map(r=><Link key={r.id} to={`/reports/${r.id}`}>{r.name} · Rapor v{r.version}</Link>)}</div>)}
+                  {it.kind==="Anlam modeli" && data.reports.filter(r=>r.dataset_id===it.id).map(r=><div key={r.id}><Link to={`/reports/${r.id}`}>{r.name}</Link></div>)}
+                  {it.kind === "Rapor" && data.datasets.filter(d=>d.id===it.dataset_id).map(d=><div key={d.id}>{d.binding && data.prepared_datasets?.filter(p=>p.id===d.binding?.prepared_id).map(p=>
+                    <Link key={p.id} to={`/prepared-datasets/${p.id}/versions/${d.binding!.data_version}`}>{p.name} · Veri v{d.binding!.data_version}</Link>)}
+                    <Link to={itemUrl({...d,kind:"Anlam modeli"})}>{d.name} · Model v{it.pinned_model_version ?? d.version}</Link></div>)}
                   {it.kind === "Rapor" && data.datasets.some(d => d.id === it.dataset_id && d.binding) && <>
                     <span> · {it.pinned_model_version ? `Sabit model v${it.pinned_model_version}` : "En yeni uyumlu model"}</span>
                     {data.can_secure_models && <button className="link" onClick={async () => {
@@ -401,11 +474,20 @@ function WorkspacePage({ id }: { id: number }) {
                       {data.prepared_datasets?.find(p => p.id === it.binding?.prepared_id)?.name ?? "Hazırlanmış veri"}
                     </Link>} · Veri v{it.binding.data_version} ({it.binding.policy === "fixed" ? "sabit" : "en yeni uyumlu"})
                     {it.binding.issue && <p className="warn-text">v{it.binding.checked_version} uyumsuz. {it.binding.issue}</p>}
-                  </>}</td>
+                  </>}</div>}</td>
+                {data.workspace.role !== "viewer" && <td><div className="studio-actions">
+                  {it.kind === "Anlam modeli" && it.binding && <button className="link" onClick={() => {
+                    void guard(client.editModelDraft(it.id)).then(d => navigate(`/model-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
+                  }}>Modeli düzenle</button>}
+                  {(canManage || it.kind==="Rapor taslağı" || it.kind==="Model taslağı") && <button className="catalog-delete" title={removalVerb[it.kind]+" · "+it.name} aria-label={removalVerb[it.kind]+" · "+it.kind+" · "+it.name}
+                    onClick={()=>setRemoval({id:it.id,kind:it.kind,name:it.name,revision:"revision" in it?it.revision:undefined,
+                      editing:it.kind==="Rapor taslağı"?!!it.report_id:it.kind==="Model taslağı"?!!it.model_id:false})}>
+                    <FloemIcon name={it.kind.endsWith("taslağı")?"discard":"delete"}/><span>Sil</span></button>}
+                </div></td>}
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </div>
   );
@@ -692,6 +774,7 @@ function HistoryTable({ history }: { history: RefreshRun[] }) {
 
 // ------------------------------------------------------------------ rapor
 function ReportPage({ id }: { id: number }) {
+  const [selection,setSelection]=useState<ReportSelection>();
   const { client, guard } = useSession();
   const [report, setReport] = useState<PublishedReport | null>(null);
   const [error, setError] = useState<UiError | null>(null);
@@ -770,6 +853,7 @@ function ReportPage({ id }: { id: number }) {
           </span>
         )}
         <span className="role">{report.role_label}</span>
+        {report.can_explore && <AssistantEntry context={{wid:report.workspace.id,modelId:report.dataset.id,reportId:id,...(!paged&&selection)}}/>}
         {report.can_explore && <Link to={`/workspaces/${report.workspace.id}/explore/${report.dataset.id}/${id}`} className="button">Keşfet</Link>}
         {["admin", "member", "contributor"].includes(report.role) && <button onClick={() => {
           void guard(client.editReport(id)).then(d => navigate(`/report-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
@@ -786,7 +870,8 @@ function ReportPage({ id }: { id: number }) {
       <div className="report-body">
         {Boolean(report.definition.paginated?.reports.length) && <button onClick={() => setPaged(!paged)}>{paged ? "Rapor tuvaline dön" : "Sayfalı raporları aç"}</button>}
         {paged && report.definition.paginated ? <PagedViewer key={report.id} dataRev={rev} library={report.definition.paginated} runner={pagedRunner}/> :
-          <ReportViewer report={report.definition} run={run} workflow={report.can_explore ? workflow : undefined} dataRev={`${report.dataset.version}:${rev}`} />}
+          <ReportViewer report={report.definition} run={run} onSelectionChange={report.can_explore?setSelection:undefined}
+            workflow={report.can_explore ? workflow : undefined} dataRev={`${report.dataset.version}:${rev}`} />}
       </div>
     </div>
   );

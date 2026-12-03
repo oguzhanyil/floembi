@@ -42,7 +42,7 @@ def data_scope(c, wid, uid, role, key, cfg, *, extended=False):
         return None
     if scope["mode"] == "equals":
         col = scope["column"]
-        if col == cfg.get("filter_column") and cfg.get("filter_value") not in scope["values"]:
+        if col == cfg.get("filter_column") and (cfg.get("filter_null") or cfg.get("filter_value") not in scope["values"]):
             raise FORBIDDEN("Deney veri rolünüzün dışında.")
         if col in cfg.get("series_by", []) or col == cfg.get("filter_column"):
             return scope

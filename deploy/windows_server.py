@@ -67,19 +67,25 @@ def check(web: Path) -> None:
             with opener.open(base + page.script, timeout=8) as response:
                 if "javascript" not in response.headers.get_content_type() or not response.read(1):
                     raise RuntimeError("Web arayüzü yüklenemedi.")
-            try:
-                with opener.open(base + "/api/reports/1", timeout=8):
-                    raise RuntimeError("Rapor uç noktası oturum açılmadan yanıt verdi.")
-            except urllib.error.HTTPError as error:
-                if error.code != 401:
-                    raise
-                error.close()
+            checks = [urllib.request.Request(base + "/api/reports/1")]
+            for action, body in (("plan", {"text":"Aylık satış grafiği"}), ("commands", {
+                    "operation":"draft.open","request_id":"00000000-0000-4000-8000-000000000001","arguments":{"report_id":1}})):
+                checks.append(urllib.request.Request(base + "/api/workspaces/1/assistant/" + action,
+                              data=json.dumps(body).encode(), headers={"Content-Type":"application/json"}))
+            for request in checks:
+                try:
+                    with opener.open(request, timeout=8):
+                        raise RuntimeError("Korunan uç nokta oturum açılmadan yanıt verdi.")
+                except urllib.error.HTTPError as error:
+                    if error.code != 401:
+                        raise
+                    error.close()
         finally:
             server.should_exit = True
             thread.join(10)
             if thread.is_alive():
                 raise RuntimeError("Deneme sunucusu kapanamadı.")
-    print("KONTROL BASARILI - Web 200, API 200, oturumsuz rapor 401.")
+    print("KONTROL BASARILI - Web 200, API 200, oturumsuz rapor ve asistan 401.")
 
 
 def main() -> None:
@@ -134,7 +140,9 @@ def main() -> None:
     os.environ["FLOEM_WEB_DIST"] = str(web)
     settings = load_settings(pilot=True)
     app = create_server(settings)
-    uvicorn.run(app, host="127.0.0.1", port=8811)
+    from floem_bi.server.assistant_runtime import managed_inference
+    with managed_inference(settings.data_dir):
+        uvicorn.run(app, host="127.0.0.1", port=8811)
 
 
 if __name__ == "__main__":

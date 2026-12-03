@@ -1,8 +1,12 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { ModelOp, ViewAs } from "@floem/client";
 import { useMemo, useState } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { ErrorBox } from "../components/ErrorBox";
 import { useDocument } from "../document";
+
+import { modelSchema } from "@floem/designer/src/code";
+import { ExpressionEditor } from "@floem/designer/src/code/ExpressionEditor";
 
 interface DraftRole {
   /** Modeldeki adı (yeni rolde null) */
@@ -86,7 +90,7 @@ export function RolesDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="modal-backdrop">
+    <ModalBackdrop className="modal-backdrop">
       <div className="modal roles-dialog" role="dialog" aria-label="Rolleri yönet">
         <header className="modal-head">
           <h2>Rolleri yönet</h2>
@@ -131,13 +135,9 @@ export function RolesDialog({ onClose }: { onClose: () => void }) {
               </section>
               <section className="roles-col roles-filter">
                 <strong>{table} tablosunu filtrele</strong>
-                <textarea
-                  rows={6}
-                  spellCheck={false}
-                  value={role.filters[table] ?? ""}
-                  placeholder={`Örnek: [${tables.find((t) => t.ad === table)?.sutunlar[0]?.ad ?? "Sütun"}] = "değer"`}
-                  onChange={(e) => patch((r) => ({ ...r, filters: { ...r.filters, [table]: e.target.value } }))}
-                />
+                <ExpressionEditor label={table+" · Satır filtresi"} dialect="rls" table={table} schema={modelSchema(tables)}
+                  scope={JSON.stringify([doc?.id,doc?.revision,picked,table])} value={role.filters[table] ?? ""}
+                  validate={(expr,preview) => client.validateDax(expr,table,preview)} onChange={v => patch(r => ({...r,filters:{...r.filters,[table]:v}}))} />
                 <p className="muted small">
                   Bu role atanan kişiler yalnızca ifadenin doğru olduğu satırları görür; filtre ilişkiler boyunca diğer
                   tablolara da yayılır. Boş bırakırsanız tablo filtrelenmez.
@@ -171,7 +171,7 @@ export function RolesDialog({ onClose }: { onClose: () => void }) {
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
 
@@ -192,7 +192,7 @@ export function ViewAsDialog({
     setRoles((r) => (r.includes(name) ? r.filter((x) => x !== name) : [...r, name]));
 
   return (
-    <div className="modal-backdrop">
+    <ModalBackdrop className="modal-backdrop">
       <div className="modal" role="dialog" aria-label="Rol olarak görüntüle">
         <header className="modal-head">
           <h2>Rol olarak görüntüle</h2>
@@ -236,6 +236,6 @@ export function ViewAsDialog({
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

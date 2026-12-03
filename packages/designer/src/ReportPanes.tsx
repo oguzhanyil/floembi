@@ -798,7 +798,7 @@ export function VisualizationsPane({
                   key={t}
                   className={`viz-type ${visual?.type === t ? "active" : ""}`}
                   title={visual && visual.type !== "container" && t !== "container" ? `${VISUAL_DEFS[t].label} olarak değiştir` : `Yeni ${VISUAL_DEFS[t].label.toLowerCase()}`}
-                  aria-label={VISUAL_DEFS[t].label}
+                  aria-label={VISUAL_DEFS[t].label} aria-pressed={visual?.type === t}
                   onClick={() => onPickType(t)}
                 >
                   <VisualTypeIcon type={t} />
@@ -881,22 +881,24 @@ export function FieldsPane({
   return (
     <aside className="data-pane">
       <h3>Veri</h3>
-      <input className="search" placeholder="Ara" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="search" type="search" aria-label="Tablo, sütun veya ölçü ara" placeholder="Tablo, sütun veya ölçü ara" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="tree-scroll">
         {visible.map((t) => {
-          const cols = t.sutunlar.filter((c) => !c.gizli && (!needle || c.ad.toLocaleLowerCase("tr").includes(needle)));
-          const measures = t.olculer.filter((m) => !needle || m.ad.toLocaleLowerCase("tr").includes(needle));
+          const tableMatch = t.ad.toLocaleLowerCase("tr").includes(needle);
+          const cols = t.sutunlar.filter((c) => !c.gizli && (tableMatch || c.ad.toLocaleLowerCase("tr").includes(needle)));
+          const measures = t.olculer.filter((m) => tableMatch || m.ad.toLocaleLowerCase("tr").includes(needle));
           if (needle && !cols.length && !measures.length && !t.ad.toLocaleLowerCase("tr").includes(needle)) return null;
-          const expanded = needle ? true : !!open[t.ad];
+          const bound = !!visual && (cols.some(c => usesField(visual, {table:t.ad, column:c.ad})) || measures.some(m => usesField(visual, {measure:m.ad})));
+          const expanded = !!needle || (open[t.ad] ?? bound);
           return (
             <div key={t.ad}>
               <div className="dp-table">
-                <button className="chev-btn" onClick={() => setOpen((o) => ({ ...o, [t.ad]: !o[t.ad] }))} aria-label="Aç/kapat">
+                <button className="chev-btn" onClick={() => setOpen((o) => ({ ...o, [t.ad]: !expanded }))} aria-expanded={expanded} aria-label={`${t.ad} alanlarını aç/kapat`}>
                   {expanded ? "▾" : "▸"}
                 </button>
-                <button className="dp-label" onClick={() => setOpen((o) => ({ ...o, [t.ad]: !o[t.ad] }))}>
+                <button className="dp-label" aria-expanded={expanded} onClick={() => setOpen((o) => ({ ...o, [t.ad]: !expanded }))}>
                   {t.tarih_tablosu ? <DateTableIcon /> : <TableIcon />}
-                  <span>{t.ad}</span>
+                  <span>{t.ad}</span>{bound && <small> · Bağlı</small>}
                 </button>
               </div>
               {expanded &&

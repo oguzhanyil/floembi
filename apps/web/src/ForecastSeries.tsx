@@ -6,17 +6,23 @@ import { useSession } from "./session";
 const fmt = (n:number) => n.toLocaleString("tr-TR",{maximumFractionDigits:3});
 type Sources = Awaited<ReturnType<WebClient["forecasts"]>>["sources"];
 
-export function SeriesTable({row}:{row:ForecastExperiment}) {
+export function SeriesTable({row,previewOnly=false}:{row:ForecastExperiment;previewOnly?:boolean}) {
+  const [query,setQuery]=useState(""),[status,setStatus]=useState("");
   const [selected,select] = useState("");
-  const rows = row.series_results.length ? row.series_results : row.series_preview;
+  const showResults = !previewOnly && row.series_results.length > 0;
+  const rows = showResults ? row.series_results : row.series_preview;
   if (!rows.length) return null;
   const label = (keys:Record<string,string|null>) => Object.entries(keys).map(([k,v])=>k+" = "+(v ?? "(boş)")).join(" · ");
-  return <section><h3>{row.series_results.length ? "Seri sonuçları" : "Seri önizlemesi"}</h3>
+  const filtered=rows.filter(s=>label(s.keys).toLocaleLowerCase("tr").includes(query.toLocaleLowerCase("tr"))&&(!status||(s.reason?"error":"ok")===status));
+  return <section><h3>{showResults ? "Seri sonuçları" : "Seri önizlemesi"}</h3>
+    <div className="studio-toolbar"><label>Seri ara<input type="search" value={query} onChange={e=>{setQuery(e.target.value);select("");}}/></label>
+    <label>Seri durumu<select aria-label="Seri durumu" value={status} onChange={e=>{setStatus(e.target.value);select("");}}><option value="">Tümü</option><option value="ok">Uygun</option><option value="error">Hatalı</option></select></label>
     <label>İncelenecek seri<select aria-label="İncelenecek seri" value={selected} onChange={e=>select(e.target.value)}>
-      <option value="">Tüm seriler</option>{rows.map(s=><option key={JSON.stringify(s.keys)} value={JSON.stringify(s.keys)}>{label(s.keys)}</option>)}
-    </select></label>
-    <table><thead><tr><th>Seri</th><th>Geçmiş dönem</th><th>Boş dönem</th><th>Uygunluk / model</th><th>MAE</th><th>WAPE</th><th>Tahmin</th></tr></thead>
-    <tbody>{rows.filter(s=>!selected||JSON.stringify(s.keys)===selected).map(s=>{
+      <option value="">Tüm seriler</option>{filtered.map(s=><option key={JSON.stringify(s.keys)} value={JSON.stringify(s.keys)}>{label(s.keys)}</option>)}
+    </select></label></div>
+    <p className="muted" role="status">{selected ? 1 : filtered.length} / {rows.length} seri gösteriliyor</p>
+    <div className="studio-scroll studio-series" role="region" tabIndex={0} aria-label="Seri sonuç tablosu"><table><thead><tr><th>Seri</th><th>Geçmiş dönem</th><th>Boş dönem</th><th>Uygunluk / model</th><th>MAE ({row.settings.target})</th><th>WAPE</th><th>İlk dönem / ufuk toplamı ({row.settings.target})</th></tr></thead>
+    <tbody>{filtered.filter(s=>!selected||JSON.stringify(s.keys)===selected).map(s=>{
       const result = "models" in s ? s as ForecastExperiment["series_results"][number] : undefined;
       const best = result?.winner && result.models ? result.models[result.winner] : undefined;
       return <tr key={JSON.stringify(s.keys)}><th>{label(s.keys)}</th><td>{s.periods}</td>
@@ -24,13 +30,14 @@ export function SeriesTable({row}:{row:ForecastExperiment}) {
           {s.missing_ranges.map(g=><div key={g.start}>{g.start===g.end ? g.start : g.start+" – "+g.end}</div>)}</details> : s.missing_count}</td>
         <td>{s.reason||best?.label||"Eğitime uygun"}</td><td>{best ? fmt(best.mae) : "—"}</td>
         <td>{best?.wape != null ? fmt(best.wape*100)+" %" : "—"}</td>
-        <td>{best && <details><summary>{fmt(best.future[0])} · {result?.future_dates?.[0]}</summary>
+        <td>{best && <details><summary>{fmt(best.future[0])} / {fmt(best.future.reduce((sum,v)=>sum+v,0))} · {result?.future_dates?.[0]} – {result?.future_dates?.at(-1)}</summary>
           {best.future.map((v,i)=><div key={i}>{result?.future_dates?.[i]} · {fmt(v)}</div>)}</details>}</td></tr>;
-    })}</tbody></table>
-    {selected && row.series_results.filter(s=>s.models && JSON.stringify(s.keys)===selected).map(s=><details key={selected}>
-      <summary>Aday modeller ve sınama dönemleri</summary><table><thead><tr><th>Aday</th><th>Eğitim sonu</th><th>Sınama dönemi</th><th>MAE</th><th>WAPE</th></tr></thead><tbody>
+    })}</tbody></table></div>{!filtered.length&&<p role="status">Eşleşen seri yok.</p>}
+    {showResults && selected && row.series_results.filter(s=>s.models && JSON.stringify(s.keys)===selected).map(s=><details key={selected}>
+      <summary>Aday modeller ve sınama dönemleri</summary>
+      <p>Referans · {s.baseline && s.models?.[s.baseline]?.label} · En düşük MAE · {s.winner && s.models?.[s.winner]?.label}</p><div className="studio-scroll" role="region" aria-label="Sınama dönemleri" tabIndex={0}><table><thead><tr><th>Aday</th><th>Eğitim sonu</th><th>Sınama dönemi</th><th>MAE ({row.settings.target})</th><th>WAPE</th></tr></thead><tbody>
       {Object.entries(s.models??{}).flatMap(([k,m])=>m.folds.map(f=><tr key={k+f.start}><td>{m.label}</td><td>{f.train_end}</td><td>{f.start} – {f.end}</td>
-        <td>{fmt(f.mae)}</td><td>{f.wape == null ? "—" : fmt(f.wape*100)+" %"}</td></tr>))}</tbody></table></details>)}
+        <td>{fmt(f.mae)}</td><td>{f.wape == null ? "—" : fmt(f.wape*100)+" %"}</td></tr>))}</tbody></table></div></details>)}
   </section>;
 }
 

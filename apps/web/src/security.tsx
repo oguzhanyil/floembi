@@ -1,3 +1,4 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
 import { FloemApiError, type DatasetSecurity } from "@floem/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, navigate, useSession } from "./session";
@@ -65,7 +66,7 @@ export function SecurityPage({ id }: { id: number }) {
       <p className="muted small">
         <Link to={`/workspaces/${data.workspace.id}`}>{data.workspace.name}</Link> › {data.dataset.name}
       </p>
-      <h1>Satır düzeyi güvenlik</h1>
+      <h1><FloemIcon name="security" size={24}/> Satır düzeyi güvenlik</h1>
       <p className="muted">
         Bu ekranda yayımlanmış rollerin filtrelerini ve üye atamalarını görebilirsiniz.
         Modelde rol tanımlıysa izleyicilerin veriyi görebilmesi için en az bir rol ataması gerekir.

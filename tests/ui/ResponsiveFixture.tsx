@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { ReportDefinition, Visual, VisualQuery, VisualResult } from "../../packages/client/src/index";
+import { StudioNavigation } from "../../packages/designer/src/StudioNavigation";
 import { ReportDesigner } from "../../packages/designer/src/ReportDesigner";
 import { ReportViewer } from "../../packages/report/src/index";
 
@@ -42,7 +43,9 @@ export function ResponsiveFixture() {
   const content = viewer ? <ReportViewer report={report} run={run} /> : <ReportDesigner host={{ report, tables: [], dataRev: "responsive", run, save, onError: console.error }} />;
   return <div className="studio responsive-fixture" style={{ height: "100vh", width }}>
     {webChrome ? <div className="shell"><header className="topbar"><b>floembi.app</b><span className="spacer" /><span className="who">Test kullanıcısı</span></header>
-      <nav className="sidenav"><a>Çalışma alanları</a><a>Uygulamalar</a></nav>
+      <StudioNavigation label="Gezinti" storageKey="floem.test.nav" onSelect={()=>{}} items={[
+        {id:"workspace",href:"#workspace",label:"Çalışma alanları",icon:"workspace",current:true},
+        {id:"apps",href:"#apps",label:"Uygulamalar",icon:"apps",current:false}]}/>
       <main className="content"><div className="report-page"><div className="report-bar"><div><strong>Uzun başlıklı satış, sipariş ve cari raporu</strong><span className="muted"> · Satış Ekibi · Son yayımlama 20 Kasım 2026 (Yönetici Kullanıcı) · sürüm 7</span></div>
         <span className="role">Görüntüleyici</span><button>⟳ Yenile</button><button className="primary">⤴ Paylaş</button></div><div className="report-body">{content}</div></div></main>
     </div> : content}

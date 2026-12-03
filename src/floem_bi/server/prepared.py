@@ -54,9 +54,15 @@ class PreparedCatalog:
     def listing(self, c, wid, role):
         if role not in CAN_PUBLISH:
             return []
-        rows = c.execute(select(assets, db.users.c.name.label("owner")).join(db.users).where(
-            assets.c.workspace_id == wid).order_by(assets.c.name, assets.c.id))
-        return [self.summary(r) for r in rows]
+        last_run = (select(runs.c.id).where(runs.c.dataset_id == assets.c.id)
+                    .order_by(runs.c.id.desc()).limit(1).correlate(assets).scalar_subquery())
+        rows = c.execute(select(assets, db.users.c.name.label("owner"), runs.c.status,
+                                runs.c.started_at, runs.c.finished_at)
+                         .join(db.users, db.users.c.id == assets.c.owner_id)
+                         .outerjoin(runs, runs.c.id == last_run).where(assets.c.workspace_id == wid)
+                         .order_by(assets.c.name, assets.c.id))
+        return [{**self.summary(r), "last_status": r.status,
+                 "last_activity": iso(r.finished_at or r.started_at) if r.started_at else None} for r in rows]
 
     @staticmethod
     def summary(row):

@@ -40,3 +40,27 @@ Yeni sunucuda aynı Windows hesabıyla `FloemBI-Sunucu.exe ayarlari-al ayarlar.e
 
 7. **https://bi.floemdata.com** üzerinden oturum açın. Paylaşılan raporu izleyici olarak okuyun, Desktop'tan bir deneme raporunu yayımlayın. SMTP için hedef adresi belirledikten sonra web yönetimindeki test gönderimini kullanabilirsiniz. Yayını kalıcı işletime alırken sunucu ve tüneli hedefteki aynı Windows hesabı altında oturum kapalıyken çalışacak hizmet veya zamanlanmış görev olarak yapılandırıp yeniden başlatma denemesi yapın. Elle başlatılan konsol oturum kapanınca durur.
 8. Kabulden önce geri dönmek gerekirse hedef bağlayıcıyı durdurup eski sunucuyu ve eski bağlayıcıyı açın. Yeni sunucuya yazma açıldıktan sonra geri dönüş için aradaki yayımlama ve yetki değişikliklerini de taşıyın.
+
+
+## Aynı sunucuda Web ve API sürümünü birlikte değiştirme
+
+Kaynak klasöründe `deploy/build-windows-server.py --candidate-dir build/<sürüm-adı>` ile yerel checkout’tan yeni bir aday oluşturulur. Ayrı bir sürüm dizini kullanın. Derleyici web dosyalarını ve bağımsız Windows API çalıştırılabilirini aynı dağıtıma koyar. Paketli `kontrol` komutu boş geçici metadata ve rastgele loopback portunda Web ile API’yi açar. Rapor, asistan planı ve komut uçlarının oturumsuz yanıtını da denetler. `manifest.json` dağıtımdaki tüm dosyaların SHA-256 değerlerini içerir.
+
+Aşağıdaki komutları yayın görevinin hesabıyla kaynak klasöründe çalıştırın. İlk komut çalışmakta olan yayını etkilemeden sürümü sahneler. `Activate` ve `Rollback` aynı bilgisayardaki `FloemBI-Yayin` görevini yeniden başlatır. `FloemBI-Tunel` açık kalır. `-DataDirectory` gerektiğinde mevcut görevdeki `FLOEM_SERVER_DATA` ile aynı mutlak klasörü alır.
+
+```powershell
+$surumAdayi = (Resolve-Path 'build/asistan-yayin-20261203-final').Path
+$kuruluYayin = (Resolve-Path '../floembi-server').Path
+.\deploy\windows-release.ps1 -Mode Stage -CandidateDirectory $surumAdayi -InstallDirectory $kuruluYayin
+.\deploy\windows-release.ps1 -Mode Activate -CandidateDirectory $surumAdayi -InstallDirectory $kuruluYayin
+```
+
+Geçiş sırasında yerel yayın kısa süre kesilir. Yayın durduktan sonra SQLite metadata yedeği mevcut veri dizininin `deployment-backups` altına yazılır. Görev tanımına dokunulmaz. Windows çalıştırılabiliri aynı yola atomik olarak yerleştirilir; ona ait ayrı çalışma zamanı klasörü ve web dosyaları kullanılır. Paket hash’leri, yerel sağlık, sunulan web dosyası, oturumsuz API yanıtları, metadata bütünlüğü ve mevcut hesap/üyelik/e-posta ayarları doğrulanır. Sağlayıcı ve asistan yetkilerinin canlı kontrolü için normal Floem BI oturumuyla giriş yapın.
+
+Önceki yayın programı ve web dosyaları yeni sürüm klasöründeki `previous` altında tutulur; eski çalışma zamanı klasörü yerinde kalır. Başlatma/doğrulama başarısız olduğunda betik önceki görevi geri yüklemeye çalışır. Başarılı bir geçişten sonra kodu önceki sürüme almak için aynı adayla aşağıdaki komutu çalıştırın.
+
+```powershell
+.\deploy\windows-release.ps1 -Mode Rollback -CandidateDirectory $surumAdayi -InstallDirectory $kuruluYayin
+```
+
+Bu sürümün metadata eklemeleri geriye uyumludur. Kod geri dönüşünde metadata yedeği otomatik geri yazılmaz; yeni yayımlamalar, roller ve rapor değişiklikleri böylece korunur. Gerçek bir veri kurtarma gerekirse önce son yazmaları ve veri dosyalarını ayrıca uzlaştırın. Yerel model kullanılacaksa veri klasöründeki `assistant-provider.json` ile dosyada belirtilen kimlik bilgisine yayın hesabının erişimini ayrı kontrol edin.

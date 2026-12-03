@@ -280,9 +280,8 @@ export function PageCanvas({
       >
         {page.visuals.length === 0 && (
           <div className="page-hint">
-            Sağdaki <strong>Veri</strong> bölmesinden bir alanı buraya sürükleyin ya da işaretleyin,
-            <br />
-            veya <strong>Görselleştirmeler</strong> bölmesinden bir görsel seçin.
+            <p><strong>Görselleştirmeler</strong> panelinden bir görsel seçin.<br />
+              <strong>Veri</strong> panelinde kullanacağınız alanları işaretleyin veya tuvale sürükleyin.</p>
           </div>
         )}
         {guides.map((g, i) => (
@@ -318,16 +317,22 @@ export function PageCanvas({
               extra={[...pageFilters, ...crossFiltersFor(v, cross), ...slicerFilters(page.visuals, previewActions ? previewStates : {}, v.id)]}
               key={v.id}
               data-visual-id={v.id}
-              className={`visual ${selected ? "selected" : ""} ${previewActions ? "preview" : ""} ${previewActions && v.format.action && v.format.action.type !== "none" ? "actionable" : ""} ${!previewActions && v.format.initiallyHidden ? "initially-hidden" : ""} ${v.format.showTitle === false ? "no-title" : ""} ${locked ? "locked" : ""} ${v.type === "container" ? "container-frame" : ""} ${v.type === "shape" || v.type === "image" ? "shape-frame" : ""} ${dropHover === v.id ? "drop" : ""} ${visualMotion(v)}`}
+              className={`visual ${previewActions?"":"design"} ${v.title?.trim()?"with-title":""} ${!previewActions && selected ? "selected" : ""} ${previewActions ? "preview" : ""} ${previewActions && v.format.action && v.format.action.type !== "none" ? "actionable" : ""} ${!previewActions && v.format.initiallyHidden ? "initially-hidden" : ""} ${v.format.showTitle === false ? "no-title" : ""} ${locked ? "locked" : ""} ${v.type === "container" ? "container-frame" : ""} ${v.type === "shape" || v.type === "image" ? "shape-frame" : ""} ${dropHover === v.id ? "drop" : ""} ${visualMotion(v)}`}
               style={{ left: v.x * scale, top: v.y * scale, width: v.w, height: v.h, scale, transformOrigin: "top left", ...visualStyle(themedVisual(v.type === "text" ? { ...v, h: raw.h } : v, theme)), ...inheritedLayoutStyle(page, v, layout.visuals) }}
               role={previewActions && v.format.action && v.type !== "button" ? "button" : undefined}
               tabIndex={0}
-              onKeyDown={(e) => { if (previewActions && v.format.action && v.type !== "button" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onAction(v); } }}
+              aria-label={previewActions ? undefined : title || v.type}
+              onKeyDown={(e) => { if (!previewActions && e.target===e.currentTarget && (e.key==="Enter" || e.key===" ")) {
+                e.preventDefault();choose(e,v.id);return;
+              } if (previewActions && v.format.action && v.type !== "button" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onAction(v); } }}
               onClick={(e) => { if (previewActions && v.type !== "button" && v.format.action) { e.stopPropagation(); onAction(v); } }}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                if (!previewActions) choose(e, v.id);
+              onPointerDownCapture={(e) => {
+                if (!previewActions && e.button===0 && !(e.target as Element).closest(".visual-head,.visual-resize")) {
+                  choose(e, v.id);
+                  if (!(e.target as Element).closest("input,button,select,textarea,[contenteditable=true]")) e.currentTarget.focus({preventScroll:true});
+                }
               }}
+              onPointerDown={(e)=>e.stopPropagation()}
               onDoubleClick={(e) => { if (!previewActions) { e.stopPropagation(); onSelection([v.id]); } }}
               onDragOver={(e) => {
                 if (previewActions) return;
@@ -354,7 +359,7 @@ export function PageCanvas({
               >
                 <span className="visual-title" title={title}>{title}</span>
                 <DrillThroughButton targets={drillTargets(pages, page.id, v, cross)} onGo={onDrillThrough} />
-                <button
+                {!previewActions && !locked && <button
                   className="visual-del"
                   aria-label="Görseli sil"
                   title="Görseli sil (Delete)"
@@ -362,7 +367,7 @@ export function PageCanvas({
                   onClick={() => onDelete(v.id)}
                 >
                   ✕
-                </button>
+                </button>}
               </div>
               <div className="visual-content">
                 <VisualBody

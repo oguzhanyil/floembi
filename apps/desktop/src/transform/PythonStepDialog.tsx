@@ -1,6 +1,10 @@
-import type { ArrowField, PythonStep, TransformPreview, TransformStep } from "@floem/client";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
+import type { ArrowField, PythonCapability, PythonStep, TransformPreview, TransformStep } from "@floem/client";
 import { useEffect, useRef, useState } from "react";
 import { useClient, toUiError } from "../api";
+
+import { CodeEditor, messageDiagnostics } from "@floem/designer/src/code";
+import { useStepSchema } from "./useStepSchema";
 
 export function PythonStepDialog({table, preceding, initial, onApply, onClose}: {
   table: string; preceding: TransformStep[]; initial?: PythonStep;
@@ -9,8 +13,9 @@ export function PythonStepDialog({table, preceding, initial, onApply, onClose}: 
   const client = useClient();
   const [code, setCode] = useState(initial?.code ?? "def transform(batch):\n    return batch");
   const [schema, setSchema] = useState(initial ? JSON.stringify(initial.output_schema, null, 2) : "");
-  const [access, setAccess] = useState({available:false, reason:"İşçi yapılandırması kontrol ediliyor…"});
+  const [access, setAccess] = useState<PythonCapability>({available:false, reason:"İşçi yapılandırması kontrol ediliyor…"});
   const [error, setError] = useState("");
+  const input = useStepSchema(table,preceding,access.available);
   const [busy, setBusy] = useState(false);
   const [sample, setSample] = useState<{recipe:PythonStep; preview:TransformPreview} | null>(null);
   const op = useRef<string | null>(null);
@@ -27,7 +32,7 @@ export function PythonStepDialog({table, preceding, initial, onApply, onClose}: 
   }, [client]);
 
   async function preview() {
-    if (op.current) return;
+    if (op.current || !access.available) return;
     let output: ArrowField[] | null = null;
     if (schema.trim()) {
       try { output = JSON.parse(schema); if (!Array.isArray(output)) throw Error(); }
@@ -47,12 +52,13 @@ export function PythonStepDialog({table, preceding, initial, onApply, onClose}: 
     } catch (e) { if (op.current === id) setError(toUiError(e).message); }
     finally { if (op.current === id) { op.current = null; setBusy(false); } }
   }
-  return <div className="modal-backdrop"><section className="modal pq-sql" role="dialog" aria-label="Python dönüşümü">
+  return <ModalBackdrop className="modal-backdrop"><section className="modal pq-sql" role="dialog" aria-label="Python dönüşümü">
     <header className="modal-head"><h2>Python dönüşümü</h2></header><div className="modal-body">
       <p>Her Arrow parçası için bir RecordBatch döndürün. Sütun işlemlerinde <code>pc</code> kullanabilirsiniz.</p>
       {!access.available && <p role="status">{access.reason}</p>}
-      <label>Python kodu<textarea className="pq-python-code" rows={8} value={code} spellCheck={false} disabled={busy || !access.available}
-        onChange={e=>{setCode(e.target.value); setSample(null);}} /></label>
+      <div>Python kodu<CodeEditor operations={access.operations} dialect="python" {...input} label="Python kodu" value={code} readOnly={busy || !access.available}
+        diagnostics={messageDiagnostics(error)} onPreview={() => void preview()} onChange={v => {setCode(v); setSample(null); setError("");}} /></div>
+      {input.error && <p role="alert">{input.error}</p>}
       <label>Çıktı şeması <small>Boş bırakırsanız girdi şeması kullanılır.</small>
         <textarea className="pq-python-code" rows={3} value={schema} disabled={busy || !access.available} spellCheck={false}
           placeholder={'[{"name":"Tutar","type":"double"}]'} onChange={e=>{setSchema(e.target.value); setSample(null);}} /></label>
@@ -65,5 +71,5 @@ export function PythonStepDialog({table, preceding, initial, onApply, onClose}: 
       {busy ? <button onClick={()=>{const id=op.current; op.current=null; setBusy(false); setError("Önizleme iptal edildi."); if(id) void client.cancelTransform(id).catch(()=>{});}}>Durdur</button>
         : <button disabled={!access.available || !code.trim()} onClick={()=>void preview()}>Doğrula ve önizle</button>}
       <button className="primary" disabled={!sample || busy} onClick={()=>sample && onApply(sample.recipe)}>Uygula</button>
-    </footer></section></div>;
+    </footer></section></ModalBackdrop>;
 }

@@ -172,7 +172,11 @@ def test_explore_edge(tmp_path):
     app = create_server(ServerSettings(data_dir=tmp_path / "web", web_dist=root / "apps/web/dist", secret="s" * 48))
     with TestClient(app) as client:
         a = login(client, YON)
+        from test_report_drafts import member
+        client.app_ = app
+        member(client, "viewer")
         key = push_data(client, a, 10)
+        push_data(client, a, 10, key, mismatch="add")
         receipt = submit(client, a, publication(key))
         checked(client.post(f"/api/reports/{receipt['report_id']}/edit", headers=a))
         with local_http(app) as url:

@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { AggOp, FilterOp, ModelTable, ResultColumn, TransformStep } from "@floem/client";
 import { useMemo, useState } from "react";
 import { FILTER_LABEL, NUMERIC, freeName, parseValue } from "./steps";
@@ -168,7 +169,7 @@ export function StepDialog({ kind, columns, rows, selected, table, tables, onAdd
   }
 
   return (
-    <div className="modal-backdrop pq-dialog-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <ModalBackdrop className="modal-backdrop pq-dialog-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="modal pq-dialog" role="dialog" aria-label={TITLE[kind]}>
         <header className="modal-head">
           <h2>{TITLE[kind]}</h2>
@@ -508,6 +509,6 @@ export function StepDialog({ kind, columns, rows, selected, table, tables, onAdd
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

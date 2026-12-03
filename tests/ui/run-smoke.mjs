@@ -450,7 +450,10 @@ try {
     console.log('PASS: F06 gerçek rapor düzeninde Ortak Model düğmesi, 6 sütunlu grid ve kart/tablo yerleşimi (sentetik ekran verisi).');
   }
   }
-  await call("Browser.close");
+  // Edge bağlantıyı son komutun yanıtını göndermeden de kapatabiliyor.
+  const disconnected = new Promise(done => ws.addEventListener("close", done, {once:true}));
+  ws.send(JSON.stringify({id:++nextId,method:"Browser.close"}));
+  await Promise.race([disconnected,delay(2000)]);
 } finally {
   ws?.close();
   child?.kill();

@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { Relationship } from "@floem/client";
 import { useState } from "react";
 import { toUiError, useClient, type UiError } from "../api";
@@ -31,7 +32,7 @@ export function ManageRelationships({
   }
 
   return (
-    <div className="modal-backdrop">
+    <ModalBackdrop className="modal-backdrop">
       <div className="modal manage-rel" role="dialog" aria-label="İlişkileri yönet">
         <header className="modal-head">
           <h2>İlişkileri yönet</h2>
@@ -105,6 +106,6 @@ export function ManageRelationships({
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

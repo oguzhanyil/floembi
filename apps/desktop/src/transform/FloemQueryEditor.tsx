@@ -1,3 +1,5 @@
+import { FloemIcon, iconMap } from "@floem/report/src/FloemIcon";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { PythonStep, StepType, TransformPreview, TransformStep } from "@floem/client";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
@@ -184,9 +186,10 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
   const stepError = preview?.error ?? null;
   const typeOf = (c: string) => columns.find((x) => x.name === c)?.type ?? "";
 
-  const ribbonButton = (label: string, ico: string, onClick: () => void, disabled = false, title?: string) => (
+  const queryIcons = iconMap["Floem Query · dönüşüm şeridi"];
+  const ribbonButton = (label: keyof typeof queryIcons, onClick: () => void, disabled = false, title?: string) => (
     <button className="ribbon-btn" onClick={onClick} disabled={disabled || !current} title={title ?? label}>
-      <span className="ribbon-ico">{ico}</span>
+      <span className="ribbon-ico"><FloemIcon name={queryIcons[label]} size={22}/></span>
       {label}
     </button>
   );
@@ -209,14 +212,14 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
 
       <nav className="ribbon pq-ribbon" aria-label="Dönüştür">
         <div className="ribbon-group">
-          {ribbonButton("Sütunları kaldır", "✕", actions.remove, !need(), "Seçili sütunları kaldır")}
-          {ribbonButton("Diğerlerini kaldır", "▣", actions.keep, !need(), "Seçili sütunlar dışındakileri kaldır")}
-          {ribbonButton("Yeniden adlandır", "✎", () => setDialog("rename"), !one)}
+          {ribbonButton("Sütunları kaldır", actions.remove, !need(), "Seçili sütunları kaldır")}
+          {ribbonButton("Diğerlerini kaldır", actions.keep, !need(), "Seçili sütunlar dışındakileri kaldır")}
+          {ribbonButton("Yeniden adlandır", () => setDialog("rename"), !one)}
           <span className="ribbon-label">Sütunları yönet</span>
         </div>
         <div className="ribbon-group">
-          {ribbonButton("Filtrele", "⏷", () => setDialog("filter"), !names.length)}
-          {ribbonButton("Yinelenenleri kaldır", "⧉", actions.dedupe, !names.length, sel.length ? "Seçili sütunlara göre" : "Tüm sütunlara göre")}
+          {ribbonButton("Filtrele", () => setDialog("filter"), !names.length)}
+          {ribbonButton("Yinelenenleri kaldır", actions.dedupe, !names.length, sel.length ? "Seçili sütunlara göre" : "Tüm sütunlara göre")}
           <span className="ribbon-label">Satırları azalt</span>
         </div>
         <div className="ribbon-group">
@@ -240,22 +243,22 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
               <option value="kucuk">küçük harf</option>
             </select>
           </label>
-          {ribbonButton("Değerleri değiştir", "⇄", () => setDialog("replace"), !one)}
-          {ribbonButton("Sütunu böl", "⫼", () => setDialog("split"), !one)}
-          {ribbonButton("Birleştir", "⊕", () => setDialog("merge_columns"), !need(2), "Seçili sütunları tek sütunda birleştir")}
-          {ribbonButton("Grupla", "Σ", () => setDialog("group"), !names.length)}
-          {ribbonButton("Ters özet", "⤓", actions.unpivot, !need(), "Seçili sütunları satırlara çevir (unpivot)")}
+          {ribbonButton("Değerleri değiştir", () => setDialog("replace"), !one)}
+          {ribbonButton("Sütunu böl", () => setDialog("split"), !one)}
+          {ribbonButton("Birleştir", () => setDialog("merge_columns"), !need(2), "Seçili sütunları tek sütunda birleştir")}
+          {ribbonButton("Grupla", () => setDialog("group"), !names.length)}
+          {ribbonButton("Ters özet", actions.unpivot, !need(), "Seçili sütunları satırlara çevir (unpivot)")}
           <span className="ribbon-label">Dönüştür</span>
         </div>
         <div className="ribbon-group">
-          {ribbonButton("Özel sütun", "ƒ", () => setDialog("custom"), !names.length)}
-          {ribbonButton("SQL dönüşümü", "SQL", () => setSqlEditor({ index: pos, edit: false, sql: "SELECT *\nFROM input" }), applying)}
-          {ribbonButton("Python dönüşümü", "Py", () => setPythonEditor({index:pos}), applying)}
+          {ribbonButton("Özel sütun", () => setDialog("custom"), !names.length)}
+          {ribbonButton("SQL dönüşümü", () => setSqlEditor({ index: pos, edit: false, sql: "SELECT *\nFROM input" }), applying)}
+          {ribbonButton("Python dönüşümü", () => setPythonEditor({index:pos}), applying)}
           <span className="ribbon-label">Sütun ekle</span>
         </div>
         <div className="ribbon-group">
-          {ribbonButton("Sorguları birleştir", "⋈", () => setDialog("merge_queries"), tables.length < 2)}
-          {ribbonButton("Sorgu ekle", "⊞", () => setDialog("append"), tables.length < 2)}
+          {ribbonButton("Sorguları birleştir", () => setDialog("merge_queries"), tables.length < 2)}
+          {ribbonButton("Sorgu ekle", () => setDialog("append"), tables.length < 2)}
           <span className="ribbon-label">Birleştir</span>
         </div>
       </nav>
@@ -483,7 +486,7 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
       )}
 
       {warnings && (
-        <div className="modal-backdrop">
+        <ModalBackdrop className="modal-backdrop">
           <div className="modal" role="dialog" aria-label="Uygulandı">
             <header className="modal-head">
               <h2>Değişiklikler uygulandı</h2>
@@ -501,7 +504,7 @@ export function FloemQueryEditor({ initialTable, onClose }: { initialTable?: str
               </button>
             </footer>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

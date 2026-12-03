@@ -36,9 +36,9 @@ def retail(offset=0, incompatible=False):
     return pa.table(dict(zip(fields,zip(*observations))))
 
 
-def publish_source(s,a,key=None,offset=0,incompatible=False,fail=False):
+def publish_source(s,a,key=None,offset=0,incompatible=False,fail=False,table=None):
     part, buffer = BytesIO(), BytesIO()
-    pq.write_table(retail(offset,incompatible),part)
+    pq.write_table(retail(offset,incompatible) if table is None else table,part)
     with ZipFile(buffer,"w") as z:
         z.writestr("manifest.json",json.dumps({"format":"floem-prepared-v1","tables":[{"name":"Satış","source":None,"steps":[]}]}))
         z.writestr("0.parquet",part.getvalue())

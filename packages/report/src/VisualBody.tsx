@@ -1,3 +1,4 @@
+import { FloemIcon, iconMap } from "./FloemIcon";
 import { GridIcon } from "./GridIcon";
 import { themedVisual, useReportTheme } from "./theme";
 import type { ColumnType, FilterRef, ReportPage, Visual, VisualAction, VisualResult, VisualState } from "@floem/client";
@@ -397,7 +398,7 @@ function VisualBodyContent({
     if (mdata.state === "empty") {
       return (
         <div className="v-empty">
-          {VISUAL_DEFS[v.type].icon}
+          <FloemIcon size={24} name={iconMap["Ortak tasarımcı · VisualType ve reportUtils"][v.type]}/>
           <span>Alan ekleyin</span>
         </div>
       );
@@ -420,7 +421,7 @@ function VisualBodyContent({
   if (data.state === "empty") {
     return (
       <div className="v-empty">
-        {VISUAL_DEFS[v.type].icon}
+        <FloemIcon size={24} name={iconMap["Ortak tasarımcı · VisualType ve reportUtils"][v.type]}/>
         <span>Alan ekleyin</span>
       </div>
     );

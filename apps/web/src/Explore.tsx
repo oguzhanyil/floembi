@@ -1,3 +1,5 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
+import { AssistantEntry } from "./AssistantEntry";
 import { useEffect, useState } from "react";
 import type { ExploreFields, FilterRef, ReportDraft, VisualQuery, VisualResult, WebClient } from "@floem/client";
 import { CategoryChart, VISUAL_DEFS } from "@floem/report";
@@ -24,9 +26,9 @@ export default function Explore({ wid, initial, report }: { wid: number; initial
     }).catch(e => active && setError(message(e)));
     return () => { active = false; };
   }, [wid, initial, guard, client]);
-  return <main className="page-wrap explore"><h1>Keşfet</h1>
+  return <main className="page-wrap explore"><h1><FloemIcon name="explore" size={24}/> Keşfet</h1>
     {error && <p role="alert">{error}</p>}
-    {catalog && <>{catalog.sql_sources.length > 0 && <div className="explore-actions">
+    {catalog && <>{!catalog.sql_sources.length && <details><summary>Uzman SQL erişimi</summary><p>Çalışma alanı yöneticisi, veri kümesinin özetindeki “Hazırlanmış veriyi sorgulama yetkisi” bölümünden hesabınıza erişim verebilir.</p></details>}{catalog.sql_sources.length > 0 && <div className="explore-actions">
       <button aria-pressed={!sql} onClick={() => setSql(false)}>Semantik keşif</button>
       <button aria-pressed={sql} onClick={() => setSql(true)}>Uzman SQL</button></div>}
       {sql ? <><label>Hazırlanmış veri kümesi<select value={source} onChange={e => setSource(e.target.value)}>
@@ -34,12 +36,12 @@ export default function Explore({ wid, initial, report }: { wid: number; initial
         <ExploreSql key={source} id={source} /></> : model ? <>
         <label>Anlam modeli<select value={model} onChange={e => setModel(Number(e.target.value))}>
           {catalog.models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-        <Semantic key={model} model={model} report={model === initial ? report : undefined} drafts={catalog.drafts.filter(d => d.dataset_id === model)} /></> :
+        <Semantic wid={wid} key={model} model={model} report={model === initial ? report : undefined} drafts={catalog.drafts.filter(d => d.dataset_id === model)} /></> :
         <p>Bu çalışma alanında inceleyebileceğiniz bir anlam modeli yok.</p>}</>}
   </main>;
 }
 
-function Semantic({ model, drafts, report }: { model: number; drafts: Catalog["drafts"]; report?: number }) {
+function Semantic({ wid, model, drafts, report }: { wid:number;model: number; drafts: Catalog["drafts"]; report?: number }) {
   const { client, guard } = useSession();
   const [fields, setFields] = useState<ExploreFields>();
   const [groups, setGroups] = useState<string[]>([]);
@@ -75,6 +77,7 @@ function Semantic({ model, drafts, report }: { model: number; drafts: Catalog["d
     } catch (e) { setResult(undefined); setError(message(e)); } finally { setBusy(false); }
   }
   return <>{error && <p role="alert">{error}</p>}{fields && <>
+    <AssistantEntry context={{wid,modelId:model,reportId:report,group:query.group,values:query.values,filters}}/>
     <fieldset disabled={busy} className="explore-form"><legend>Alan seçimi</legend>
       <label>Kırılımlar<select multiple value={groups} onChange={e => setGroups([...e.target.selectedOptions].map(o => o.value))}>
         {columns.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
@@ -91,14 +94,14 @@ function Semantic({ model, drafts, report }: { model: number; drafts: Catalog["d
         setFilterText("");
       }}>Filtre ekle</button>
       {filters.map((f,i) => <button key={i} aria-label={f.column + " filtresini kaldır"} onClick={() => setFilters(filters.filter((_, n) => n !== i))}>
-        {f.table}[{f.column}] = {String(f.values[0])} ×</button>)}
+        {f.table}[{f.column}] = {String(f.values[0])} <FloemIcon name="close" size={16}/></button>)}
     </fieldset>
     <div className="explore-actions"><button className="primary" disabled={busy || !groups.length && !values.length} onClick={() => void execute("query")}>İncele</button>
       <label>Görünüm<select aria-label="Görünüm" value={kind} onChange={e => setKind(e.target.value === "column" ? "column" : "table")}>
         <option value="table">Tablo</option><option value="column" disabled={!groups.length || !values.length}>Sütun grafiği</option></select></label></div>
     {shown && <><p>Model v{shown.revision.split(":")[1]} · Veri v{shown.revision.split(":").at(-1)} · {shown.data.rows.length} satır{shown.data.truncated && " (sınırlandı)"}</p>
       {kind === "column" && groups.length && values.length ? <div className="explore-grid"><CategoryChart result={shown.data} def={VISUAL_DEFS.column} format={{}} hasLegend={false} /></div> : <ResultGrid result={shown.data} />}
-      <button disabled={busy} onClick={() => void execute("export")}>CSV indir</button>
+      <button disabled={busy} onClick={() => void execute("export")}><FloemIcon name="download"/> CSV indir</button>
       {!!drafts.length && <Append model={model} query={query} kind={kind === "column" && groups.length && values.length ? "column" : "table"} drafts={drafts} />}</>}
   </>}</>;
 }

@@ -1,3 +1,4 @@
+import { FloemIconSprite } from "@floem/report/src/FloemIcon";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,6 +29,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <FloemIconSprite />
     <AppErrorBoundary><App /></AppErrorBoundary>
   </StrictMode>,
 );

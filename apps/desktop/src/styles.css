@@ -36,8 +36,8 @@ button:disabled { cursor: default; opacity: 0.55; }
 .boot-error { color: var(--danger); }
 
 /* ---- düzen ---- */
-.app { display: grid; grid-template-rows: auto auto auto 1fr; height: 100%; }
-.titlebar { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: #252423; color: #fff; }
+.app { display: grid; grid-template-rows: auto auto auto minmax(0,1fr); grid-template-columns:minmax(0,1fr); height: 100%; }
+.titlebar { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: #101A2C; color: #fff; }
 .titlebar .brand { display: block; width: auto; height: 30px; }
 .titlebar .doc { opacity: 0.8; }
 .titlebar .doc-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -61,7 +61,24 @@ button:disabled { cursor: default; opacity: 0.55; }
 .app > .ribbon .ribbon-ico { font-size: 16px; }
 .app > .ribbon svg.ribbon-ico { width: 16px; height: 16px; }
 
-.workspace { display: grid; grid-template-columns: 48px 1fr; min-height: 0; isolation: isolate; }
+.workspace { display: grid; grid-template-columns: auto minmax(0,1fr); min-height: 0; isolation: isolate; }
+@media(max-width:720px){
+ .workspace {grid-template-columns:minmax(0,1fr)}
+ .app .titlebar {min-height:44px;padding-inline:52px 8px;gap:8px}
+ .titlebar .brand {max-width:25vw;height:auto}
+ .titlebar .doc {flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+ .titlebar .doc-path {display:none}
+ .app .start-actions {flex-wrap:wrap}
+ .app .nav-body {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ .app .row2 {grid-template-columns:minmax(0,1fr)}
+ .app .modal-foot {flex-wrap:wrap}
+ .app .report-view {display:flex;flex-direction:column}
+ .app .report-main {flex:1;min-height:0}
+ .app .designer-panes {position:relative;inset:auto;width:100%!important;flex:0 0 min(32%,14rem);padding:0}
+ .app .designer-panes.stacked {grid-template:minmax(0,1fr) / repeat(2,minmax(0,1fr))}
+ .app .panel-toggles {position:static;order:-1;justify-content:flex-end;padding:3px 8px}
+ .app .pane-resizer {display:none}
+}
 .view-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 4px; background: var(--surface); border-right: 1px solid var(--border); }
 .rail-btn { height: 40px; border: none; border-left: 3px solid transparent; background: transparent; font-size: 18px; border-radius: 0; }
 .rail-btn:hover { background: var(--surface-2); }

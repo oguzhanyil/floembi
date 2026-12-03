@@ -46,7 +46,7 @@ export function ModelSecurityGrant({ wid }: { wid: number }) {
     try { await guard(client.grantModelSecurity(wid, email.trim(), enabled)); setStatus(enabled ? "Üyeye RLS düzenleme yetkisi verildi." : "Yetki kaldırıldı."); }
     catch(e) { setStatus(message(e)); }
   }
-  return <details><summary>Model güvenliği yetkilendirmesi</summary><div className="draft-create">
+  return <details open><summary>Model güvenliği yetkilendirmesi</summary><div className="draft-create">
     <label>Çalışma alanı üyesinin e-postası<input type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
     <button disabled={!email.trim()} onClick={() => void update(true)}>RLS yetkisi ver</button>
     <button disabled={!email.trim()} onClick={() => void update(false)}>RLS yetkisini kaldır</button>

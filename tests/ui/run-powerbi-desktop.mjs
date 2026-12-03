@@ -113,6 +113,18 @@ try {
   const rich = await evaluate(`[...document.querySelectorAll(".v-text span")].map(s => [s.textContent, getComputedStyle(s).fontWeight, getComputedStyle(s).fontStyle, getComputedStyle(s).color])`);
   assert.equal(rich[0][1], "700"); assert.equal(rich[1][2], "italic"); assert.equal(rich[1][3], "rgb(22, 77, 130)");
   assert.equal(await evaluate('(async()=> (await (await fetch("/api/verify")).json()).sourceUnchanged)()'), true);
+  const textVisual = '.page [data-visual-id]:has(.v-text)';
+  await evaluate(`document.querySelector(${JSON.stringify(textVisual)}).focus()`);
+  for (const key of ["Enter","Escape","Enter"]) {
+    await call("Input.dispatchKeyEvent",{type:"keyDown",key});
+    await call("Input.dispatchKeyEvent",{type:"keyUp",key});
+    await waitFor(`document.querySelectorAll(".page .visual.selected").length === ${key==="Escape"?0:1}`);
+  }
+  await evaluate('document.querySelector(".page").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+  await waitFor('!document.querySelector(".page .visual.selected")');
+  await evaluate('document.querySelector(\'[aria-label="İzleyici modu"]\').click()');
+  await waitFor('document.querySelector(".page .visual.preview") && !document.querySelector(".page .visual-resize")');
+  await evaluate('document.querySelector(\'[aria-label="İzleyici modu"]\').click()');
   await testRibbon({ call, evaluate, waitFor, open });
   await testPowerBiAppearance({ evaluate, waitFor, open });
   if (process.env.FLOEM_UI_PAGED_DEMO) {

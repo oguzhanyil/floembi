@@ -186,7 +186,7 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
             c.execute(models.update().where(models.c.id == model_id).values(version=revision, **values))
         else:
             revision = 1
-            model_id = c.execute(models.insert().values(workspace_id=wid, name=name, version=revision,
+            model_id = c.execute(db.catalog_insert(c, models).values(workspace_id=wid, name=name, version=revision,
                                                         snapshot="", size_bytes=0, **values)).inserted_primary_key[0]
         link = dict(prepared_id=key, policy=policy, data_version=number, checked_version=checked, issue=first_issue)
         if existing:
@@ -207,7 +207,7 @@ def publish_definition(c, catalog, wid, user, target: ModelTarget, source_model:
         c.execute(reports.update().where(reports.c.id == rid).values(version=rv, **fields))
     else:
         rv = 1
-        rid = c.execute(reports.insert().values(workspace_id=wid, dataset_id=model_id, name=target.report_name,
+        rid = c.execute(db.catalog_insert(c, reports).values(workspace_id=wid, dataset_id=model_id, name=target.report_name,
                                                 version=rv, **fields)).inserted_primary_key[0]
     report_drafts.finish_desktop(c, rp, rid)
     return {**result, "dataset_id": model_id, "version": revision, "report_id": rid, "report_version": rv}

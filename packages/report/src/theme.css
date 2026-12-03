@@ -31,7 +31,7 @@
 [data-report-theme] { font-variant-numeric: tabular-nums; }
 [data-report-theme].page { background: var(--bg); }
 [data-report-theme] .visual { border-radius: var(--radius); }
-[data-report-theme] .visual.no-title:hover .visual-head, [data-report-theme] .visual.shape-frame:hover .visual-head { background: var(--surface); }
+
 [data-report-theme] .v-card-label, [data-report-theme] .v-kpi-label { color: var(--muted); font-size: var(--type-label); }
 [data-report-theme] .v-row-action-cell button { color: var(--accent); }
 [data-report-theme] .v-progress-fill { background: var(--accent); }

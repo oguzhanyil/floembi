@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { QueryResult } from "@floem/client";
 import { useEffect, useState } from "react";
 import { toUiError, useClient, type UiError } from "../api";
@@ -16,7 +17,7 @@ export function TablePreviewDialog({ table, rows, onClose }: { table: string; ro
   }, [client, table]);
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="modal navigator" role="dialog" aria-label={`${table} önizleme`}>
         <header className="modal-head">
           <h2>{table}</h2>
@@ -32,6 +33,6 @@ export function TablePreviewDialog({ table, rows, onClose }: { table: string; ro
         {!result && !error && <p className="muted pad">Yükleniyor…</p>}
         {result && <ResultGrid result={result} />}
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

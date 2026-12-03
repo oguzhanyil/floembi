@@ -37,6 +37,7 @@ const SAVE_DELAY = 300;
  * düzenleme uçları bu arayüzü doldurur; tasarımcı hangisinde çalıştığını bilmez.
  */
 export interface DesignerHost {
+  onSelectionChange?: (selection:import("@floem/client").ReportSelection)=>void;
   tables: ModelTable[];
   /** Sunucudaki/belgedeki son rapor tanımı (dışarıdan değişirse taslak güncellenir) */
   report: ReportDefinition;
@@ -161,6 +162,11 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
   const viewKey = `${page?.id}:${layoutId ?? "base"}`;
   const layout = usePageLayout(page, JSON.stringify(previewVisibility[page?.id] ?? {}), viewKey);
   const selected = page?.visuals.find((v) => v.id === selectedId) ?? null;
+  useEffect(()=>{
+    if(!page || !host.onSelectionChange)return;
+    host.onSelectionChange({pageId:page.id,visualId:selected?.id,group:selected?.group??[],values:selected?.values??[],
+      filters:journeyFilters(selected?.filters,drill?.pageId===page.id?drill.filters:[],slicerFilters(page.visuals,previewStates),selected?crossFiltersFor(selected,cross):[])});
+  },[page,selected,drill,previewStates,cross,host.onSelectionChange]);
   const tables = host.tables;
   const dataRev = `${host.dataRev}:${actionRev}:${JSON.stringify([host.report.analytics ?? null, host.report.scenarios ?? []])}`;
   const diagnosticRevision = useRef(0);
@@ -419,7 +425,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
       else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); setSelection(page.visuals.filter((v) => !v.parentId && !v.format.locked).map((v) => v.id)); }
       else if (mod && e.key.toLowerCase() === "d" && selected) { e.preventDefault(); duplicateVisual(selected); }
       else if (e.key === "Delete" && selectedId) { e.preventDefault(); deleteVisual(selectedId); }
-      else if (e.key === "Escape") { if (selected?.parentId) setSelectedId(selected.parentId); else setSelectedId(null); }
+      else if (e.key === "Escape") { setSelectedId(null); }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

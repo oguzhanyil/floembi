@@ -1,3 +1,5 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { AuthKind, ConnectionInput, ConnectionKind, ConnectionSettings, ConnectorType, ConnectResult } from "@floem/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
@@ -78,7 +80,7 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
     } catch (err) { setError(toUiError(err)); }
   }
 
-  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && !busy && onClose()}>
+  return <ModalBackdrop role="dialog" aria-modal="true" aria-label={title} className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && !busy && onClose()}>
     <form className="modal" onSubmit={submit} aria-label={title}>
       <header className="modal-head">
         <h2>Veri al · {title}</h2>
@@ -90,7 +92,7 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
           <div className="source-types" role="group" aria-label="Veri kaynağı türü">
             {sources.map(s => <button key={s.kind} type="button" disabled={busy}
               className={s.kind === form.kind ? "active" : ""} aria-pressed={s.kind === form.kind}
-              onClick={() => { setError(null); setForm(newForm(s)); }}>{s.label}</button>)}
+              onClick={() => { setError(null); setForm(newForm(s)); }}><FloemIcon name={({sqlserver:"sql-server",hana:"hana",sqlite:"sqlite",rest:"api",csv:"csv",parquet:"parquet",excel:"xlsx"} as Record<string,string>)[s.kind]??"connection"}/> {s.label}</button>)}
           </div>
           {fields.map((f, i) => f.type === "boolean"
             ? <label className="inline" key={f.key}><input type="checkbox" disabled={busy}
@@ -148,5 +150,5 @@ export function GetDataDialog({ onClose, onConnected, sourceKind, initialMode }:
         <button type="submit" className="primary" disabled={!canSubmit || busy}>{busy ? "Bağlanıyor…" : "Bağlan"}</button>
       </footer>
     </form>
-  </div>;
+  </ModalBackdrop>;
 }

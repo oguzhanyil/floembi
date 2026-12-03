@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import { useMemo, useState } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
@@ -40,7 +41,7 @@ export function DateTableDialog({ onClose, onDone }: { onClose: () => void; onDo
   }
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="modal" role="dialog" aria-label="Tarih tablosu oluştur">
         <header className="modal-head">
           <h2>Tarih tablosu oluştur</h2>
@@ -99,6 +100,6 @@ export function DateTableDialog({ onClose, onDone }: { onClose: () => void; onDo
           <button onClick={onClose}>İptal</button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

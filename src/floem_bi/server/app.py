@@ -79,7 +79,7 @@ from . import prepared_refresh, quality
 from ..transform import python as python_step
 from ..model.publication import ModelTarget
 from .semantic_binding import binding_info, match_tables, publish_definition
-from . import developer_api, explore, report_drafts, model_drafts, model_versions, forecast_api
+from . import catalog_lifecycle, developer_api, explore, report_drafts, model_drafts, model_versions, forecast_api
 from .mail import (
     SECURITY, Mail, MailError, MailSettings, SecretBox, SmtpSettings, access_mail, app_mail, invite_mail,
     load_mail_settings,
@@ -497,6 +497,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 try:
                     if time.monotonic() >= next_upload_cleanup:
                         await asyncio.to_thread(expire_uploads)
+                        await asyncio.to_thread(catalog_lifecycle.clean_files, engine, settings.data_dir)
                         next_upload_cleanup = time.monotonic() + 3600
                     await run_due()
                     await asyncio.to_thread(forecast_jobs.dispatch)
@@ -1635,15 +1636,23 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             source_summaries = {d.id: source_status(c, d) for d in ds}
             prepared_items = prepared.listing(c, wid, role)
             draft_items = [dict(r._mapping) for r in c.execute(select(
-                db.report_drafts.c.id, db.report_drafts.c.name, db.report_drafts.c.report_id
-            ).where(db.report_drafts.c.workspace_id == wid).order_by(db.report_drafts.c.name))] if role in CAN_PUBLISH else []
+                db.report_drafts.c.id, db.report_drafts.c.name, db.report_drafts.c.report_id, db.report_drafts.c.revision,
+                db.report_drafts.c.updated_at, db.users.c.name.label("author")
+            ).join(db.users, db.users.c.id == db.report_drafts.c.owner_id).where(db.report_drafts.c.workspace_id == wid).order_by(db.report_drafts.c.name))] if role in CAN_PUBLISH else []
             report_pins = dict(c.execute(select(db.report_model_pins.c.report_id, db.report_model_pins.c.version)
                                .join(db.reports).where(db.reports.c.workspace_id == wid)).all())
             secure_models = model_versions.can_secure(c, wid, user["id"])
             can_forecast = any(forecast_api.rights(c, wid, user["id"], role).values())
             md = db.model_drafts
-            model_items = [dict(r._mapping) for r in c.execute(select(md.c.id, md.c.name, md.c.model_id)
+            mv = db.model_draft_versions
+            model_items = [dict(r._mapping) for r in c.execute(select(md.c.id, md.c.name, md.c.model_id, md.c.revision,
+                           mv.c.created_at.label("updated_at"), db.users.c.name.label("author"))
+                           .join(mv, (md.c.id == mv.c.draft_id) & (md.c.revision == mv.c.revision))
+                           .join(db.users, db.users.c.id == mv.c.author_id)
                            .where(md.c.workspace_id == wid).order_by(md.c.name))] if role in CAN_PUBLISH else []
+            for draft in [*draft_items, *model_items]:
+                if draft["updated_at"]:
+                    draft["updated_at"] = iso(draft["updated_at"])
             linked = {row.model_id: binding_info(row) for row in c.execute(select(db.semantic_bindings)
                       .join(db.datasets).where(db.datasets.c.workspace_id == wid))}
         return {
@@ -1779,7 +1788,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             if ds:
                 ds_id = ds.id
             else:
-                ds_id = c.execute(db.datasets.insert().values(
+                ds_id = c.execute(db.catalog_insert(c, db.datasets).values(
                     workspace_id=wid, name=name, version=1, model_yaml="", snapshot="",
                     published_by=user["id"])).inserted_primary_key[0]
             target = settings.data_dir / "datasets" / str(ds_id) / f"v{version}"
@@ -1800,7 +1809,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                     published_by=user["id"], published_at=db.now()))
             else:
                 rversion = 1
-                rid = c.execute(db.reports.insert().values(
+                rid = c.execute(db.catalog_insert(c, db.reports).values(
                     workspace_id=wid, dataset_id=ds_id, name=name, version=1, definition=definition,
                     published_by=user["id"])).inserted_primary_key[0]
             report_drafts.finish_desktop(c, previous_report, rid)
@@ -2357,9 +2366,11 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
             yield model, eng, roles, revision
 
     def dataset_query(user: dict, dataset_id: int, role: str, q: VisualQuery, definition: str | None = None,
-                      *, include_revision=False, report_id=None) -> dict:
+                      *, include_revision=False, report_id=None, expected_revision=None) -> dict:
         try:
             with query_context(dataset_id, user, role, report_id) as (model, eng, roles, data_revision):
+                if expected_revision is not None and data_revision != expected_revision:
+                    raise ApiError(409, "assistant_version", "Model veya veri sürümü değişti. Alanları yeniden açın.")
                 config = Report.model_validate(json.loads(definition)) if (q.analytics or q.scenario) and definition else None
                 analytics = config.analytics if config else None
                 scenarios = config.scenarios if config else None
@@ -2926,14 +2937,15 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         hub.emit({"type": "report", "report_id": rid, "version": version, "dataset_id": dataset_id,
                   "dataset_version": dataset_version}, allowed)
 
-    report_drafts.install_routes(app, engine, publish_lock, current_user, role_in, report_model, dataset_query, notify_report)
-    explore.install_routes(app, engine, current_user, role_in, query_context, dataset_query, prepared)
+    catalog_lifecycle.install_routes(app, engine, current_user, prepared, drop_orphan_invitation)
+    draft_actions = report_drafts.install_routes(app, engine, publish_lock, current_user, role_in, report_model, dataset_query, notify_report)
+    semantic_query = explore.install_routes(app, engine, current_user, role_in, query_context, dataset_query, prepared)
 
     def bound_model_changed(dataset_id: int, version: int) -> None:
         engines.drop(dataset_id)
         notify_dataset(dataset_id, version)
 
-    model_drafts.install_routes(app, engine, publish_lock, current_user, role_in, prepared, bound_model_changed)
+    validate_measure = model_drafts.install_routes(app, engine, publish_lock, current_user, role_in, prepared, bound_model_changed)
 
     def notify_dataset(dataset_id: int, version: int) -> None:
         """Yenilenen veri hem rapor hem de dondurulmuş App tasarımında yeniden sorgulanır."""
@@ -2950,7 +2962,12 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                 return False
         hub.emit({"type": "dataset", "dataset_id": dataset_id, "version": version}, allowed)
 
-    forecast_jobs = forecast_api.install(app, prepared, current_user, cached_upload_result, notify_dataset)
+    forecast_actions = {}
+    forecast_jobs = forecast_api.install(app, prepared, current_user, lock_upload, cached_upload_result,
+                                         notify_dataset, forecast_actions)
+    from .assistant_commands import install as install_assistant_commands
+    install_assistant_commands(app, engine, current_user, role_in, draft_actions, forecast_actions,
+                               semantic_query, validate_measure)
 
     def notify_app(aid: int, version: int) -> None:
         def allowed(uid: int) -> bool:

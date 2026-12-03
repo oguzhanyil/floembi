@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExploreRun, ExploreSaved, ExploreSqlVersion, VisualResult } from "@floem/client";
+import { FloemApiError } from "@floem/client";
+import { CodeEditor, messageDiagnostics } from "@floem/designer/src/code";
 import { useSession } from "./session";
 import { csv, message, ResultGrid } from "./ExploreResult";
 
@@ -9,7 +11,8 @@ const statuses: Record<string, string> = { succeeded: "Tamamlandı", running: "�
 export function ExploreSql({ id }: { id: string }) {
   const { client, guard } = useSession();
   const [version, setVersion] = useState<number>();
-  const [detail, setDetail] = useState<ExploreSqlVersion>();
+  const [loaded, setDetail] = useState<ExploreSqlVersion>();
+  const detail = version == null || loaded?.version === version ? loaded : undefined;
   const [versions, setVersions] = useState<number[]>([]);
   const [sql, setSql] = useState("");
   const [name, setName] = useState("");
@@ -25,7 +28,7 @@ export function ExploreSql({ id }: { id: string }) {
     guard(client.exploreSqlVersion(id, version)).then(d => {
       if (!active) return;
       setDetail(d); setVersions(d.versions);
-      setSql(s => s || 'SELECT * FROM "' + d.tables[0].name.replaceAll('"', '""') + '"');
+      if (d.tables.length) setSql(s => s || 'SELECT * FROM "' + d.tables[0].name.replaceAll('"', '""') + '"');
     }).catch(e => active && setError(message(e)));
     return () => { active = false; };
   }, [id, version, client, guard]);
@@ -36,6 +39,12 @@ export function ExploreSql({ id }: { id: string }) {
     }).catch(e => active && setError(message(e)));
     return () => { active = false; };
   }, [client, guard, id]);
+  function failed(e:unknown) {
+    if (e instanceof FloemApiError && [401,403,404].includes(e.status)) {
+      setDetail(undefined); setVersions([]); setHistory([]); setSaved([]); setResult(undefined);
+    }
+    setError(message(e));
+  }
   async function execute(action: "query" | "preview" | "export") {
     if (!detail || current.current) return;
     // Müşteri ağında HTTP ile açılan portalda randomUUID bulunmayabilir.
@@ -49,7 +58,7 @@ export function ExploreSql({ id }: { id: string }) {
         truncated: r.truncated, total: null };
       setResult({data, version: r.version});
       if (action === "export") await csv(data, "hazirlanmis-veri-v" + r.version);
-    } catch(e) { setError(message(e)); }
+    } catch(e) { failed(e); }
     finally {
       current.current = ""; setJob("");
       guard(client.exploreSqlHistory(id)).then(setHistory).catch(e => setError(message(e)));
@@ -59,14 +68,14 @@ export function ExploreSql({ id }: { id: string }) {
     try {
       await guard(client.stopExploreSql(id, request));
       setHistory(await guard(client.exploreSqlHistory(id)));
-    } catch (e) { setError(message(e)); }
+    } catch (e) { failed(e); }
   }
   async function store() {
     if (!detail) return;
     setError("");
     try {
       await guard(client.saveExploreSql(id, detail.version, name.trim(), sql)); setSaved(await guard(client.savedExploreSql(id))); setName("");
-    } catch(e) { setError(message(e)); }
+    } catch(e) { failed(e); }
   }
   return <section>{error && <p role="alert">{error}</p>}
     <fieldset className="explore-form" disabled={!!job}><legend>Hazırlanmış sürüm üzerinde SQL</legend>
@@ -77,8 +86,11 @@ export function ExploreSql({ id }: { id: string }) {
         const s = saved.find(x => x.id === e.target.value);
         if (s) { setVersion(s.version); setSql(s.sql); setResult(undefined); }
       }}><option value="">Sorgu seçin</option>{saved.map(s => <option key={s.id} value={s.id}>{s.name} · v{s.version}</option>)}</select></label>}
-      <label className="explore-code">Salt okunur SQL<textarea disabled={!detail} spellCheck={false} rows={5} maxLength={16000} value={sql}
-        onChange={e => { setSql(e.target.value); setResult(undefined); }} /></label>
+      <div className="explore-code">Salt okunur SQL
+        {detail && <CodeEditor dialect="expert" label="Salt okunur SQL" scope={id+":"+detail.version} schema={detail.tables} value={sql}
+          readOnly={!!job} diagnostics={messageDiagnostics(error)} onChange={v => {setSql(v);setResult(undefined);setError("");}}
+          onPreview={() => void execute("preview")} />}
+      </div>
       <button disabled={!detail || !sql.trim()} onClick={() => void execute("preview")}>İlk 50 satırı önizle</button>
       <button className="primary" disabled={!detail || !sql.trim()} onClick={() => void execute("query")}>Sorguyu çalıştır</button>
       <button disabled={!detail || !sql.trim()} onClick={() => void execute("export")}>SQL sonucunu CSV indir</button>

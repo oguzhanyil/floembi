@@ -16,6 +16,27 @@ export async function testLayouts({ call, evaluate, waitFor, input }) {
     for (let step = 1; step <= 8; step++) await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + dx * step / 8, y: point.y + dy * step / 8, buttons: 1, modifiers });
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + dx, y: point.y + dy, button: 'left', clickCount: 1, modifiers });
   };
+  const selected = () => evaluate('Array.from(document.querySelectorAll(".visual.selected"), v => v.dataset.visualId)');
+  const clickBody = async id => {
+    const box = await rect(id);
+    const point = {x:box.x + box.w/2, y:box.y + box.h*0.65};
+    await call('Input.dispatchMouseEvent',{type:'mousePressed', ...point, button:'left', clickCount:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased', ...point, button:'left', clickCount:1});
+  };
+  const initialA = await rect('a');
+  await clickBody('a'); assert.deepEqual(await selected(), ['a']);
+  await clickBody('a'); assert.deepEqual(await selected(), ['a']);
+  assert.deepEqual(await rect('a'), initialA);
+  assert.equal(await evaluate('getComputedStyle(document.querySelector("[data-visual-id=a] .visual-head")).backgroundColor'), 'rgba(0, 0, 0, 0)');
+  await clickBody('b'); assert.deepEqual(await selected(), ['b']);
+  await evaluate('document.querySelector(".page").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+  assert.deepEqual(await selected(), []);
+  await evaluate('document.querySelector("[data-visual-id=a]").focus()');
+  for (const key of ['Enter','Escape']) {
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key});
+    assert.deepEqual(await selected(), key==='Enter'?['a']:[]);
+  }
   await select('a'); await select('b', true);
   await waitFor('document.querySelectorAll(".visual.selected").length === 2 && document.querySelector(".multi-selection")');
   const originalA = await rect('a'), originalB = await rect('b');
@@ -89,6 +110,7 @@ export async function testLayouts({ call, evaluate, waitFor, input }) {
   await evaluate('window.layoutViewer(true)');
   await waitFor('document.querySelector(".viewer [data-visual-id=amount] .v-card-value")');
   const relative = async () => evaluate('(()=>{const a=document.querySelector("[data-visual-id=frame]").getBoundingClientRect(),b=document.querySelector("[data-visual-id=amount]").getBoundingClientRect();return {x:(b.x-a.x)/a.width,y:(b.y-a.y)/a.width}})()');
+  assert.equal(await evaluate('document.querySelectorAll(".viewer .visual.selected,.viewer .visual-resize").length'),0);
   const proportions = await relative();
   for (const [width,height,dpr] of [[1440,1000,1],[1024,768,1.25],[390,844,2]]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:dpr,mobile:false});

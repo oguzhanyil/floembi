@@ -1,13 +1,8 @@
 import type { ButtonHTMLAttributes } from "react";
-import { uiconPaths } from "./uiconPaths";
-
-type IconName = keyof typeof uiconPaths;
-
-export function ToolIcon({ icon }: { icon: IconName }) {
-  return <svg width="18" height="18" viewBox="0 0 300 300" fill="currentColor" aria-hidden="true">
-    <path transform="translate(0 300) scale(1 -1)" d={uiconPaths[icon]} />
-  </svg>;
-}
+import { FloemIcon, iconMap } from "@floem/report/src/FloemIcon";
+const tools = iconMap["Desktop · ToolIcon"];
+type IconName = keyof typeof tools;
+export function ToolIcon({icon}:{icon:IconName}) { return <FloemIcon name={tools[icon]}/>; }
 
 export function ToolButton({ icon, label, className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
   icon: IconName;

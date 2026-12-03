@@ -2,7 +2,7 @@ import {
   FloemApiError, type AppAdminView, type AppInfo, type AppItemInput, type AppItemView, type AppListItem, type ShareResult,
   type VisualQuery,
 } from "@floem/client";
-import { PagedViewer, ReportViewer } from "@floem/report";
+import { PagedViewer, ReportViewer, themeStyle } from "@floem/report";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useLive, useSession } from "./session";
 
@@ -169,7 +169,7 @@ export function AppViewerPage({ id, itemId }: { id: number; itemId: number | nul
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={themeStyle()}>
       <aside className="app-nav" style={{ borderTopColor: app.color }}>
         <div className="app-head">
           <AppIcon name={app.name} color={app.color} size={32} />

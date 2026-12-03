@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import { colRef, parseRef, type ModelOp, type ModelTable, type Relationship, type RelationshipProfile } from "@floem/client";
 import { useEffect, useMemo, useState } from "react";
 import { toUiError, useClient, type UiError } from "../api";
@@ -150,7 +151,7 @@ export function RelationshipDialog({
   }
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="modal rel-dialog" role="dialog" aria-label={editing ? "İlişkiyi düzenle" : "Yeni ilişki"}>
         <header className="modal-head">
           <h2>{editing ? "İlişkiyi düzenle" : "Yeni ilişki"}</h2>
@@ -217,6 +218,6 @@ export function RelationshipDialog({
           <button onClick={onClose}>İptal</button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

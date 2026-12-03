@@ -1,3 +1,5 @@
+import { FloemIcon } from "@floem/report/src/FloemIcon";
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { Job } from "@floem/client";
 import { useEffect, useState } from "react";
 import { toUiError, useClient } from "../api";
@@ -7,11 +9,11 @@ import { ErrorBox } from "./ErrorBox";
 const nf = new Intl.NumberFormat("tr-TR");
 
 const STATUS: Record<string, { icon: string; text: string }> = {
-  pending: { icon: "○", text: "Bekliyor" },
+  pending: { icon: "pending", text: "Bekliyor" },
   running: { icon: "", text: "Yükleniyor" },
-  done: { icon: "✓", text: "Tamam" },
-  failed: { icon: "✕", text: "Hata" },
-  cancelled: { icon: "–", text: "İptal edildi" },
+  done: { icon: "success", text: "Tamam" },
+  failed: { icon: "error", text: "Hata" },
+  cancelled: { icon: "cancelled", text: "İptal edildi" },
 };
 
 /** Power BI'daki "Yükle" / "Yenile" penceresi: tablo tablo ilerleme, iptal, sonuç özeti. */
@@ -54,13 +56,13 @@ export function JobDialog({ onShowModel }: { onShowModel: () => void }) {
   }
 
   return (
-    <div className="modal-backdrop">
+    <ModalBackdrop className="modal-backdrop">
       <div className="modal job-dialog" role="dialog" aria-label={title}>
         <header className="modal-head">
           <h2>{title}</h2>
           {!running && (
-            <button className="link" onClick={() => trackJob(null)} aria-label="Kapat">
-              ✕
+            <button className="link" onClick={() => trackJob(null)} aria-label="Kapat" title="Kapat">
+              <FloemIcon name="close"/>
             </button>
           )}
         </header>
@@ -70,7 +72,7 @@ export function JobDialog({ onShowModel }: { onShowModel: () => void }) {
               {current.tables.map((t) => (
                 <tr key={t.name} className={`job-${t.status}`}>
                   <td className="job-icon" aria-hidden>
-                    {t.status === "running" ? <span className="loading-spinner" /> : STATUS[t.status].icon}
+                    {t.status === "running" ? <span className="loading-spinner" /> : <FloemIcon name={STATUS[t.status].icon} size={16}/>}
                   </td>
                   <td>
                     <strong>{t.name}</strong>
@@ -144,6 +146,6 @@ export function JobDialog({ onShowModel }: { onShowModel: () => void }) {
           )}
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

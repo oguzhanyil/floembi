@@ -63,9 +63,15 @@ def install_routes(app, engine, current_user, role_in, query_context, dataset_qu
     @app.post("/api/explore/models/{mid}/preview")
     @app.post("/api/explore/models/{mid}/export")
     def semantic(mid: int, body: VisualQuery, report_id: int | None = None, user: dict = Depends(current_user)):
+        return query(mid, body, report_id, user)
+
+    def query(mid, body, report_id, user, expected_revision=None):
         with engine.connect() as c:
             scope = model_access(c, mid, user, report_id)
         # Keşifte düzenleyici de kendi atanan model rolleriyle sorgular.
-        return dataset_query(user, mid, "viewer", body, include_revision=True, report_id=scope)
+        return dataset_query(user, mid, "viewer", body, include_revision=True, report_id=scope, expected_revision=expected_revision)
 
     SqlExplorer(engine, prepared).register(app, current_user, role_in)
+    from . import assistant_plan
+    assistant_plan.install_routes(app, engine, prepared, current_user, role_in, fields)
+    return query

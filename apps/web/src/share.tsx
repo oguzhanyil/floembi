@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import {
   FloemApiError, type MailItem, type MailMessage, type PublishedReport, type ReportAccess, type ShareResult,
 } from "@floem/client";
@@ -91,7 +92,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
   }
 
   return (
-    <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="modal share-dialog" role="dialog" aria-label="Paylaşım ve gömme">
         <header className="modal-head">
           <h2>Paylaşım ve gömme</h2>
@@ -204,7 +205,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
           </button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
 
@@ -261,7 +262,7 @@ export function InboxPage() {
         </table>
       )}
       {open && (
-        <div className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
+        <ModalBackdrop className="modal-backdrop" onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
           <div className="modal mail-view" role="dialog" aria-label={open.subject}>
             <header className="modal-head">
               <div>
@@ -290,7 +291,7 @@ export function InboxPage() {
               <pre className="mail-text">{open.text}</pre>
             )}
           </div>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   );

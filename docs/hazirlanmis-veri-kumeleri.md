@@ -24,6 +24,8 @@ Python içeren bir tabloda Desktop ilk Python adımına kadar hazırlanmış gir
 
 ### Floem Query'de SQL dönüşümü
 
+Editörde **Ctrl+Boşluk** ile `input` tablosunu ve adımın girişindeki sütunları seçebilirsiniz. Örneğin önceki adım `Miktar` sütununu `Adet` olarak yeniden adlandırdıysa SQL editörü `Adet` önerir. **Ctrl+Enter** önizlemeyi çalıştırır.
+
 1. Desktop'ta **Verileri dönüştür** ekranında tabloyu ve **Uygulanan adımlar** listesinden ekleme noktasını seçin. **SQL dönüşümü** editörünü açın. `input` seçilen adıma kadar hazırlanmış tablodur. Örneğin önce birim fiyat sütununu yeniden adlandırdıysanız yeni adını kullanın.
 2. Sorguyu yazın. Örneğin aşağıdaki sorgu her ürün satırına tutar hesaplar.
 

@@ -1,3 +1,4 @@
+import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
 import type { ConnectResult, DbObject, QueryResult } from "@floem/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toUiError, useClient, useConnectorCatalog, type UiError } from "../api";
@@ -122,7 +123,7 @@ export function Navigator({
   }, [objects, databases, needle]);
 
   return (
-    <div className="modal-backdrop">
+    <ModalBackdrop className="modal-backdrop">
       <div className="modal navigator" role="dialog" aria-label="Gezgin">
         <header className="modal-head">
           <h2>Gezgin</h2>
@@ -223,6 +224,6 @@ export function Navigator({
           <button onClick={onClose}>İptal</button>
         </footer>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

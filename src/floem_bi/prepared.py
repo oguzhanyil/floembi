@@ -122,7 +122,7 @@ def export_snapshot(doc, archive: Path) -> None:
         write_snapshot(doc.con, doc.tanim, archive, replay_sql=True)
 
 
-def write_snapshot(con, model, archive, *, replay_sql, saved_recipes=None):
+def write_snapshot(con, model, archive, *, replay_sql, saved_recipes=None, projection=None):
     """Yerel ham veriyle doğrular veya Floemway'in henüz doğruladığı çıktıları paketler."""
     recipes = []
     expected = {}
@@ -142,7 +142,9 @@ def write_snapshot(con, model, archive, *, replay_sql, saved_recipes=None):
             part = Path(staging) / f"{index}.parquet"
             try:
                 with closing(con.cursor()) as cur:
-                    output = f"SELECT * FROM {tables[table.ad.lower()]}"
+                    fields = "*" if projection is None else ", ".join(
+                        f"{qident(physical)} AS {qident(name)}" for physical, name in projection[table.ad])
+                    output = f"SELECT {fields} FROM {tables[table.ad.lower()]}"
                     steps = recipes[-1].steps
                     if replay_sql and any(s.tur == "python_donusumu" for s in steps):
                         python_step.runtime()

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const {chromium}=createRequire(new URL("../../build/h9-browser/package.json",import.meta.url))("playwright-core");
+const [base,independentDraft,mid]=process.argv.slice(2);
+const browser=await chromium.launch({executablePath:process.env.FLOEM_TEST_BROWSER});
+try {
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const dialog=page.getByRole("dialog");
+  await page.goto(base+"/workspaces/1");
+  await page.getByLabel("E-posta",{exact:true}).fill("yonetici@floembi.test");
+  await page.getByLabel("Şifre",{exact:true}).fill("Floem.Yonetici1");
+  await button("Oturum aç").click();
+  const linked=page.locator("tr").filter({has:page.locator('a[href="/datasets/'+mid+'/security"]')});
+  await linked.getByRole("button",{name:"Modeli sil"}).click();
+  assert.equal(await dialog.getByRole("button",{name:"Silmeyi onayla"}).count(),0);
+  await dialog.locator('a[href^="/report-drafts/"]').click();
+  await button("Taslağı sil").click();
+  await dialog.getByText(/yayımlanmamış düzenlemeler silinecek/i).waitFor();
+  await dialog.getByRole("button",{name:"Silmeyi onayla"}).click();
+  await page.waitForURL("**/workspaces/1");
+  await page.goto(base+"/model-drafts/"+independentDraft);
+  await button("Taslağı sil").click();
+  await dialog.getByRole("button",{name:"Silmeyi onayla"}).click();
+  await page.waitForURL("**/workspaces/1");
+  const row=page.locator("tr").filter({has:page.getByRole("link",{name:"Bağımsız model",exact:true})});
+  await row.getByRole("button",{name:"Modeli sil"}).click();
+  await dialog.getByRole("button",{name:"Vazgeç"}).click();
+  await row.getByRole("button",{name:"Modeli sil"}).click();
+  await dialog.getByRole("button",{name:"Modeli sil"}).click();
+  await row.waitFor({state:"detached"});
+  assert.equal(await linked.count(),1);
+} finally {await browser.close();}

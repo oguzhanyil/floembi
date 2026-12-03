@@ -21,6 +21,20 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Yalnız küçük işlem makbuzları saklanır; sorgu satırları, doğal dil ve araç girdileri saklanmaz.
+assistant_receipts = Table(
+    "assistant_receipts", metadata,
+    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("request_id", String(32), primary_key=True),
+    Column("organization_id", String(64), nullable=False),
+    Column("operation", String(40), nullable=False),
+    Column("arguments_hash", String(64), nullable=False),
+    Column("result", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
+
 users = Table(
     "users", metadata,
     Column("id", Integer, primary_key=True),
@@ -89,6 +103,15 @@ prepared_datasets = Table(
     Column("refreshed_at", DateTime(timezone=True), nullable=False),
 )
 
+forecast_published_sources = Table(
+    "forecast_published_sources", metadata,
+    Column("model_id", Integer, ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True),
+    Column("organization_id", String(64), ForeignKey("organizations.id"), primary_key=True),
+    Column("prepared_id", String(32), ForeignKey("prepared_datasets.id", ondelete="CASCADE"), nullable=False, unique=True),
+    Column("model_version", Integer, nullable=False, default=0),
+    Column("prepared_version", Integer, nullable=False, default=0),
+)
+
 prepared_versions = Table(
     "prepared_versions", metadata,
     Column("dataset_id", String(32), ForeignKey("prepared_datasets.id"), primary_key=True),
@@ -137,8 +160,15 @@ service_audit = Table(
     Column("action", String(32), nullable=False),
     Column("outcome", String(32), nullable=False),
     Column("organization_id", String(64)), Column("workspace_id", Integer),
-    Column("asset_id", String(32)), Column("report_id", Integer), Column("subject_id", Integer), Column("version", Integer),
+    Column("operation_id", String(32)), Column("asset_id", String(32)), Column("report_id", Integer), Column("subject_id", Integer), Column("version", Integer),
     Column("identity_id", String(32)), Column("key_id", String(32)), Column("actor_id", Integer),
+)
+
+# Commit edilmiş katalog silmelerinde Windows'ta açık kalabilen dosyalar yeniden denenir.
+catalog_cleanup = Table(
+    "catalog_cleanup", metadata,
+    Column("kind", String(12), primary_key=True),
+    Column("storage_key", String(32), primary_key=True),
 )
 
 forecast_grants = Table(
@@ -362,6 +392,7 @@ report_drafts = Table(
     Column("report_id", Integer, ForeignKey("reports.id", ondelete="CASCADE"), unique=True),
     Column("name", String(200), nullable=False),
     Column("owner_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("updated_at", DateTime(timezone=True), default=now, onupdate=now),
     Column("base_version", Integer, nullable=False),
     Column("revision", Integer, nullable=False),
     Column("definition", Text, nullable=False),
@@ -675,9 +706,17 @@ def _migrate(engine: Engine) -> None:
                        .where(reports.c.id == table.c.report_id).correlate(table))
                 c.execute(table.update().where(table.c.report_id.is_not(None)).values(organization_id=org.scalar_subquery()))
         audit_columns = {col["name"] for col in inspect(c).get_columns("service_audit")}
+        if "operation_id" not in audit_columns:
+            c.exec_driver_sql("ALTER TABLE service_audit ADD COLUMN operation_id VARCHAR(32)")
         for column in ("report_id", "subject_id"):
             if column not in audit_columns:
                 c.exec_driver_sql(f"ALTER TABLE service_audit ADD COLUMN {column} INTEGER")
+    with engine.begin() as c:
+        if c.dialect.name == "postgresql":
+            c.exec_driver_sql("LOCK TABLE report_drafts IN SHARE ROW EXCLUSIVE MODE")
+        if "updated_at" not in {col["name"] for col in inspect(c).get_columns("report_drafts")}:
+            timestamp_type = "TIMESTAMP WITH TIME ZONE" if c.dialect.name == "postgresql" else "DATETIME"
+            c.exec_driver_sql(f"ALTER TABLE report_drafts ADD COLUMN updated_at {timestamp_type}")
     if "trigger" not in {c["name"] for c in inspect(engine).get_columns("refresh_runs")}:
         with engine.begin() as c:
             c.execute(text("ALTER TABLE refresh_runs ADD COLUMN trigger VARCHAR(16) NOT NULL DEFAULT 'manual'"))
@@ -693,6 +732,17 @@ def _migrate(engine: Engine) -> None:
     if "app_id" not in {c["name"] for c in inspect(engine).get_columns("pending_grants")}:
         with engine.begin() as c:
             c.execute(text("ALTER TABLE pending_grants ADD COLUMN app_id INTEGER REFERENCES apps(id) ON DELETE CASCADE"))
+
+
+def catalog_insert(c, table):
+    """SQLite silinen en büyük rowid'yi tekrar verebilir. Eski bağlantılar yeni varlığa taşınmamalı."""
+    if c.dialect.name != "sqlite":
+        return table.insert()
+    from sqlalchemy import cast, func, select
+    action = "report_deleted" if table is reports else "model_deleted"
+    deleted = c.scalar(select(func.max(cast(service_audit.c.asset_id, Integer))).where(service_audit.c.action == action))
+    current = c.scalar(select(func.max(table.c.id)))
+    return table.insert().values(id=max(current or 0, deleted or 0) + 1)
 
 
 def make_engine(url) -> Engine:

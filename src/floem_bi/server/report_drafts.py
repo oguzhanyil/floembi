@@ -15,8 +15,9 @@ from ..paginated.schema import Library
 from ..paginated.source import used_fields
 from ..report import Report
 from ..report.query import VisualQuery
-from ..report.schema import FieldRef, ValueRef, FilterRef, Visual
+from ..report.schema import FieldRef, ValueRef, FilterRef, Visual, Page
 from . import db
+from .catalog_lifecycle import audit
 from .auth import CAN_PUBLISH
 from .errors import ApiError, FORBIDDEN, NOT_FOUND
 
@@ -39,7 +40,7 @@ class SaveDraft(Revision):
 class ExploreVisual(Revision):
     model_id: int
     page_id: str = Field(min_length=1, max_length=64)
-    kind: Literal["table", "column"]
+    kind: Literal["table", "column", "line", "bar", "card"]
     title: str = Field(min_length=1, max_length=160)
     group: list[FieldRef] = Field(max_length=20)
     values: list[ValueRef] = Field(max_length=20)
@@ -174,29 +175,48 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
                   revision=1, definition=definition))
         return {"id": key}
 
+    def finish_draft(c, did, receipt):
+        if receipt is None:
+            return {"id": did}
+        draft = c.execute(select(drafts).where(drafts.c.id == did)).one()
+        return receipt.finish(c, {"id": did, "revision": draft.revision,
+                                 "page_id": json.loads(draft.definition)["pages"][0]["id"]})
+
     @app.post("/api/workspaces/{wid}/report-drafts", status_code=201)
     def create(wid: int, body: NewDraft, user: dict = Depends(current_user)):
+        return new_draft(wid, body, user)
+
+    def new_draft(wid, body, user, receipt=None):
         with writing(wid=wid) as c:
             authorize(c, wid, user)
+            if receipt:
+                receipt.claim(c, wid)
             if not c.scalar(select(db.datasets.c.id).where(db.datasets.c.workspace_id == wid,
                                                            db.datasets.c.id == body.dataset_id)):
                 raise NOT_FOUND("Bu çalışma alanındaki anlam modeli")
             if any(c.scalar(select(t.c.id).where(t.c.workspace_id == wid, t.c.name == body.name))
                    for t in (reports, drafts)):
                 raise conflict("Bu adla bir rapor veya taslak var. Farklı bir ad seçin.")
-            return insert(c, wid, user["id"], body.dataset_id, body.name)
+            result = insert(c, wid, user["id"], body.dataset_id, body.name)
+            return finish_draft(c, result["id"], receipt)
 
     @app.post("/api/reports/{rid}/edit")
     def edit(rid: int, user: dict = Depends(current_user)):
+        return open_draft(rid, user)
+
+    def open_draft(rid, user, receipt=None):
         with writing(rid=rid) as c:
             rp = c.execute(select(reports).where(reports.c.id == rid)).one()
             authorize(c, rp.workspace_id, user)
+            if receipt:
+                receipt.claim(c, rp.workspace_id)
             d = c.execute(select(drafts).where(drafts.c.report_id == rid)).first()
             if d:
-                return {"id": d.id}
+                return finish_draft(c, d.id, receipt)
             if c.scalar(select(drafts.c.id).where(drafts.c.workspace_id == rp.workspace_id, drafts.c.name == rp.name)):
                 raise conflict("Bu adla ayrı bir web taslağı var.")
-            return insert(c, rp.workspace_id, user["id"], rp.dataset_id, rp.name, rp)
+            result = insert(c, rp.workspace_id, user["id"], rp.dataset_id, rp.name, rp)
+            return finish_draft(c, result["id"], receipt)
 
     @app.get("/api/report-drafts/{did}")
     def detail(did: str, user: dict = Depends(current_user)):
@@ -213,6 +233,14 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
                     "workspace_id": d.workspace_id, "revision": d.revision, "base_version": d.base_version,
                     "published_version": rp.version if rp else 0, "published": json.loads(rp.definition) if rp else None,
                     "dataset": summary, "tables": tables, "definition": definition, "issues": field_issues(definition, model)}
+
+    @app.delete("/api/report-drafts/{did}")
+    def discard(did: str, revision: int, user: dict = Depends(current_user)):
+        with writing(did=did) as c:
+            draft, _ = get_draft(c, did, user, revision)
+            c.execute(drafts.delete().where(drafts.c.id == did))
+            audit(c, "report_draft_deleted", draft.workspace_id, user["id"], did, revision)
+        return {"ok": True}
 
     @app.put("/api/report-drafts/{did}")
     def save(did: str, body: SaveDraft, user: dict = Depends(current_user)):
@@ -242,16 +270,27 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
 
     @app.post("/api/report-drafts/{did}/explore-visual")
     def append_visual(did: str, body: ExploreVisual, user: dict = Depends(current_user)):
+        return edit_visual(did, body, user)
+
+    def edit_visual(did, body, user, receipt=None, visual_id=None, expected_revision=None):
         with engine.connect() as c:
-            draft, _ = get_draft(c, did, user, body.revision)
+            draft, _ = get_draft(c, did, user, None if receipt else body.revision)
+            saved = receipt.saved(c, draft.workspace_id) if receipt else None
             if draft.dataset_id != body.model_id:
                 raise conflict("Keşif ile rapor taslağı aynı anlam modelini kullanmalıdır.")
         if not body.values and not body.group:
             raise ApiError(400, "empty_visual", "En az bir alan veya ölçü seçin.")
         dataset_query(user, draft.dataset_id, "viewer", VisualQuery(group=body.group, values=body.values,
-                                                                     filters=body.filters, limit=1), report_id=draft.report_id)
+                                                                     filters=body.filters, limit=1), report_id=draft.report_id,
+                      expected_revision=None if saved is not None else expected_revision)
+        if saved is not None:
+            return saved
         with writing(did=did) as c:
-            d, _ = get_draft(c, did, user, body.revision)
+            d, _ = get_draft(c, did, user)
+            if receipt:
+                receipt.claim(c, d.workspace_id)
+            if d.revision != body.revision:
+                raise conflict("Taslak başka bir editör tarafından değiştirildi.")
             report = Report.model_validate_json(d.definition)
             page = next((p for p in report.pages if p.id == body.page_id), None)
             if not page:
@@ -260,13 +299,41 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
                             group=body.group, values=body.values, filters=body.filters)
             ds, _ = report_model(c, d.dataset_id, d.report_id)
             model = ModelTanimi.model_validate(yaml.safe_load(ds.model_yaml))
+            if expected_revision is not None:
+                current_revision = f"{ds.id}:{ds.version}"
+                if ds.data_version is not None:
+                    current_revision += f":{ds.data_version}"
+                if expected_revision != current_revision:
+                    raise conflict("Önizlemeden sonra model veya veri sürümü değişti.")
             issues = field_issues({"pages": [{"name": page.name, "visuals": [visual.model_dump(exclude_none=True)]}]}, model)
             if issues:
                 raise conflict("Model alanları değişti. Keşfi yeniden çalıştırın.")
-            page.visuals.append(visual)
+            if visual_id is None:
+                page.visuals.append(visual)
+            else:
+                current = next((item for item in page.visuals if item.id == visual_id), None)
+                if current is None:
+                    raise NOT_FOUND("Taslak sayfasındaki görsel")
+                for attr in ("type", "title", "group", "values", "filters"):
+                    setattr(current, attr, getattr(visual, attr))
+                visual = current
             c.execute(drafts.update().where(drafts.c.id == did).values(revision=d.revision + 1,
                       definition=report.model_dump_json(exclude_none=True)))
-            return {"revision": d.revision + 1, "visual_id": visual.id}
+            result = {"revision": d.revision + 1, "visual_id": visual.id}
+            return receipt.finish(c, {"id": did, "page_id": page.id, **result}) if receipt else result
+
+    def add_page(did, revision, name, user, receipt):
+        with writing(did=did) as c:
+            d, _ = get_draft(c, did, user)
+            receipt.claim(c, d.workspace_id)
+            if revision != d.revision:
+                raise conflict("Taslak başka bir editör tarafından değiştirildi.")
+            report = Report.model_validate_json(d.definition)
+            page = Page(id=uuid4().hex, name=name)
+            report.pages.append(page)
+            c.execute(drafts.update().where(drafts.c.id == did).values(revision=revision + 1,
+                      definition=report.model_dump_json(exclude_none=True)))
+            return receipt.finish(c, {"id": did, "revision": revision + 1, "page_id": page.id})
 
     @app.post("/api/report-drafts/{did}/query")
     def preview(did: str, q: VisualQuery, user: dict = Depends(current_user)):
@@ -287,8 +354,15 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
 
     @app.post("/api/report-drafts/{did}/publish")
     def publish(did: str, body: Revision, user: dict = Depends(current_user)):
+        return publish_draft(did, body, user)
+
+    def publish_draft(did, body, user, receipt=None):
         with writing(did=did) as c:
-            d, _ = get_draft(c, did, user, body.revision)
+            d, _ = get_draft(c, did, user)
+            if receipt:
+                receipt.claim(c, d.workspace_id)
+            if body.revision != d.revision:
+                raise conflict("Taslak başka bir editör tarafından değiştirildi.")
             rp = c.execute(select(reports).where(reports.c.workspace_id == d.workspace_id,
                                                   reports.c.name == d.name)).first()
             if rp and (rp.id != d.report_id or rp.version != d.base_version):
@@ -304,10 +378,16 @@ def install_routes(app, engine, publish_lock, current_user, role_in, report_mode
                 rid = rp.id
                 c.execute(reports.update().where(reports.c.id == rid).values(**values))
             else:
-                rid = c.execute(reports.insert().values(workspace_id=d.workspace_id, dataset_id=ds.id,
+                rid = c.execute(db.catalog_insert(c, reports).values(workspace_id=d.workspace_id, dataset_id=ds.id,
                                 name=d.name, **values)).inserted_primary_key[0]
             remember(c, c.execute(select(reports).where(reports.c.id == rid)).one(), "web")
             c.execute(drafts.update().where(drafts.c.id == did).values(report_id=rid, base_version=version,
                                                                        revision=d.revision + 1))
+            result = {"report_id": rid, "version": version}
+            if receipt:
+                receipt.finish(c, result)
         notify_report(rid, version, ds.id, ds.version)
-        return {"report_id": rid, "version": version}
+        return result
+
+    return {"draft.create": new_draft, "draft.open": open_draft, "draft.visual": edit_visual,
+            "draft.page": add_page, "draft.publish": publish_draft}

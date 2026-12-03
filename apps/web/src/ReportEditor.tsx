@@ -4,9 +4,10 @@ import { ReportViewer } from "@floem/report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { navigate, useLive, useSession } from "./session";
 
+import { Confirm, userMessage } from "./Studio";
+
 function describe(error: unknown) {
-  return error instanceof FloemApiError ? [error.message, error.detail].filter(Boolean).join(" · ")
-    : error instanceof Error ? error.message : "İşlem tamamlanamadı.";
+  return userMessage(error);
 }
 
 function comparable(value: unknown) {
@@ -35,12 +36,18 @@ function Comparison({ local, remote, title }: { local: ReportDefinition; remote:
       <strong>Sunucu</strong><pre>{JSON.stringify(b.get(key) ?? null, null, 2)}</pre></details>)}</details>;
 }
 
+import type { ReportSelection } from "@floem/client";
+import { AssistantEntry } from "./AssistantEntry";
+
 export default function ReportEditor({ id }: { id: string }) {
+  const [selection,setSelection]=useState<ReportSelection>();
   const { client, guard } = useSession();
   const [draft, setDraft] = useState<ReportDraft>();
   const [remote, setRemote] = useState<ReportDraft>();
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [discard,setDiscard]=useState(false);
+  const [saving,setSaving]=useState(false);
   const [busy, setBusy] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const read = useRef<(() => ReportDefinition) | null>(null);
@@ -77,7 +84,8 @@ export default function ReportEditor({ id }: { id: string }) {
   });
   const save = useCallback(async (definition: ReportDefinition) => {
     local.current = definition;
-    const next = await guard(client.saveDraft(id, revision.current, definition));
+    setSaving(true);
+    const next = await guard(client.saveDraft(id, revision.current, definition)).finally(()=>setSaving(false));
     revision.current = next.revision; setError(""); setRemote(undefined);
     setDraft(d => d && { ...d, revision: next.revision, issues: next.issues, definition });
   }, [client, guard, id]);
@@ -110,8 +118,13 @@ export default function ReportEditor({ id }: { id: string }) {
   if (!draft) return <div className="page-wrap" role="status">{error || "Rapor taslağı yükleniyor…"}</div>;
   const dataRev = [draft.dataset.id, draft.dataset.version, draft.dataset.data_version].join(":");
   return <section className="report-editor">
+    {discard && <Confirm title="Rapor taslağını sil" disabled={busy} onClose={()=>setDiscard(false)} onConfirm={()=>void action(async()=>{await guard(client.discardDraft("report",id,revision.current));navigate(`/workspaces/${draft.workspace_id}`);},true).finally(()=>setDiscard(false))}><p>“{draft.name}” taslağı ve yayımlanmamış düzenlemeler silinecek. {draft.report_id?"Yayımlanmış rapor izleyicilere açık kalır.":"Bu taslağın yayımlanmış bir raporu yok."}</p></Confirm>}
     <header className="report-bar"><strong>{draft.name}</strong><span> Taslak {draft.revision} · {draft.dataset.name} v{draft.dataset.version}</span>
+      {!remote && !busy && <AssistantEntry context={{wid:draft.workspace_id,modelId:draft.dataset.id,reportId:draft.report_id??undefined,draftId:id,...selection}}
+        beforeOpen={()=>flush.current()} onDraftChange={async()=>{install(await guard(client.reportDraft(id)));}}/>}
       <span className="spacer" /><button disabled={busy} onClick={() => void action(async () => navigate(`/workspaces/${draft.workspace_id}`))}>Çalışma alanına dön</button>
+      <span role="status">{saving?"Kaydediliyor…":pending.current()?"Değişiklik var":"Kaydedildi"}</span>
+      <button disabled={busy||saving} onClick={()=>setDiscard(true)}>Taslağı sil</button>
       <button disabled={busy} onClick={() => void action(async () => setPreview(x => !x))}>{preview ? "Düzenlemeye dön" : "Taslağı önizle"}</button>
       <button disabled={busy} onClick={() => void action(async () => { setError(""); })}>Taslağı kaydet</button>
       <button className="primary" disabled={busy || !!draft.issues.length || draft.base_version !== draft.published_version}
@@ -133,7 +146,7 @@ export default function ReportEditor({ id }: { id: string }) {
           await guard(client.resetDraft(id, remote.revision, remote.published_version)); install(await guard(client.reportDraft(id)));
         }, false)}>Taslağı güncel yayınla değiştir</button>}</>}
     </div>}
-    <div className="draft-canvas" inert={busy || !!remote}>{preview ? <ReportViewer report={draft.definition} dataRev={dataRev} run={run} /> :
-      <ReportDesigner key={epoch} host={{ report: draft.definition, tables: draft.tables, dataRev, run, save, onError, registerFlush }} />}</div>
+    <div className="draft-canvas" inert={busy || !!remote}>{preview ? <ReportViewer report={draft.definition} dataRev={dataRev} run={run} onSelectionChange={setSelection}/> :
+      <ReportDesigner key={epoch} host={{ report: draft.definition, tables: draft.tables, dataRev, run, save, onError, registerFlush, onSelectionChange:setSelection }} />}</div>
   </section>;
 }
