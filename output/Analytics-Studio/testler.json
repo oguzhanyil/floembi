@@ -1,0 +1,69 @@
+{
+    "tests":  101,
+    "failures":  0,
+    "errors":  0,
+    "skipped":  0,
+    "seconds":  145.442,
+    "modules":  [
+                    {
+                        "module":  "tests.test_developer_api",
+                        "tests":  7
+                    },
+                    {
+                        "module":  "tests.test_explore",
+                        "tests":  5
+                    },
+                    {
+                        "module":  "tests.test_forecast",
+                        "tests":  8
+                    },
+                    {
+                        "module":  "tests.test_forecast_published_sources",
+                        "tests":  2
+                    },
+                    {
+                        "module":  "tests.test_forecast_series",
+                        "tests":  6
+                    },
+                    {
+                        "module":  "tests.test_model_drafts",
+                        "tests":  6
+                    },
+                    {
+                        "module":  "tests.test_prepared",
+                        "tests":  7
+                    },
+                    {
+                        "module":  "tests.test_prepared_quality",
+                        "tests":  6
+                    },
+                    {
+                        "module":  "tests.test_report_drafts",
+                        "tests":  5
+                    },
+                    {
+                        "module":  "tests.test_report_sharing",
+                        "tests":  4
+                    },
+                    {
+                        "module":  "tests.test_report_sharing_postgres",
+                        "tests":  1
+                    },
+                    {
+                        "module":  "tests.test_semantic_binding",
+                        "tests":  5
+                    },
+                    {
+                        "module":  "tests.test_server",
+                        "tests":  31
+                    },
+                    {
+                        "module":  "tests.test_studio",
+                        "tests":  6
+                    },
+                    {
+                        "module":  "tests.test_studio_browser",
+                        "tests":  2
+                    }
+                ]
+}

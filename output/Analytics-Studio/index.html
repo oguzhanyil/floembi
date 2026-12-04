@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floem BI · Analytics Studio ekran karşılaştırması</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 "Segoe UI",sans-serif;margin:0;color:#152b43;background:#f4f7fb}main{max-width:1640px;margin:auto;padding:clamp(16px,3vw,44px)}h1{font-size:clamp(24px,3vw,42px);line-height:1.15;margin:.25em 0}h2{font-size:18px}a{color:#0758a8}label{display:grid;gap:4px}fieldset{display:flex;align-items:end;gap:16px;flex-wrap:wrap;border:0;padding:12px 0 20px;margin:0}select{border:1px solid #91a1b5;background:#fff;border-radius:5px;padding:8px;color:inherit;font:inherit}section{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{background:white;border:1px solid #cdd7e4;border-radius:8px;overflow:hidden;margin:0}figure a{display:flex;justify-content:center;background:#e7edf3}img{display:block;width:100%;height:auto}img.mobile{width:min(100%,390px)}figcaption{padding:9px 14px;font-weight:600}nav{display:flex;gap:16px;flex-wrap:wrap;margin-top:20px}:focus-visible{outline:3px solid #096ac4;outline-offset:2px}@media(max-width:760px){section{grid-template-columns:1fr}}
+</style>
+<main><h1>Analytics Studio ekran karşılaştırması</h1>
+<p><a href="studyo/index.html">Güncel web ve Desktop karşılaştırmalarını aç</a> · <a href="studyo/kabul.md">Yüzey envanteri ve kabul raporu</a></p>
+<p>Yerel Floem BI yayını, sentetik perakende verisi ve gerçek Edge oturumları. Bir görüntüyü açarak özgün piksel boyutunda inceleyebilirsiniz.</p>
+<fieldset><legend>Ekran seçimi</legend>
+<label>Ekran<select id="screen"><option value="katalog">Çalışma alanı</option><option value="veri">Hazırlanmış veri</option><option value="model">Model taslağı</option><option value="taslak">Rapor taslağı</option><option value="kesfet">Keşfet</option><option value="floemml">FLoemML</option></select></label>
+<label>Oturum<select id="role"><option value="yonetici">Yönetici</option><option value="uzman">Uzman (üye)</option><option value="izleyici">İzleyici</option></select></label>
+<label>Görünüm<select id="size"><option value="1440">1440 × 900</option><option value="1366">1366 × 768</option><option value="390">390 × 844</option></select></label>
+</fieldset>
+<section aria-label="Önce ve sonra"><figure><figcaption>Önce</figcaption><a id="before"><img alt=""></a></figure><figure><figcaption>Sonra</figcaption><a id="after"><img alt=""></a></figure></section>
+<nav aria-label="Ayrıntılar"><a href="denetim.md">Önceliklendirilmiş UX denetimi</a><a href="sonuclar.md">Değişiklikler ve kabul sonuçları</a><a href="ayrinti/floemml-4-seri.png">4 serilik eğitim</a><a href="ayrinti/floemml-64-seri.png">64 serilik eğitim</a></nav>
+<script>
+const controls=Array.from(document.querySelectorAll("select"));
+function show(){
+  const [screen,role,size]=controls.map(e=>e.value);
+  const description=controls.map(e=>e.selectedOptions[0].textContent).join(" · ");
+  for(const [element,directory,label] of [["before","once","Önce"],["after","sonra","Sonra"]]){
+    const link=document.getElementById(element);
+    const img=link.querySelector("img");
+    link.href=directory+"/"+role+"-"+screen+"-"+size+".png";
+    img.src=link.href;img.alt=label+" · "+description;img.classList.toggle("mobile",size==="390");
+  }
+}
+controls.forEach(e=>e.addEventListener("change",show));show();
+</script></main></html>

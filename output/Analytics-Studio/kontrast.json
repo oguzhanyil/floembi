@@ -1,0 +1,52 @@
+[
+  {
+    "screen": "Katalog",
+    "selector": ".studio-hero h1",
+    "ratio": 15.16
+  },
+  {
+    "screen": "Katalog",
+    "selector": ".studio-hero .muted",
+    "ratio": 5.8
+  },
+  {
+    "screen": "Katalog",
+    "selector": ".studio-toolbar button.primary",
+    "ratio": 5.15
+  },
+  {
+    "screen": "Katalog",
+    "selector": ".studio-badge.good",
+    "ratio": 6.77
+  },
+  {
+    "screen": "Katalog",
+    "selector": ".studio-scroll th",
+    "ratio": 5.63
+  },
+  {
+    "screen": "Katalog",
+    "selector": ".studio-scroll a",
+    "ratio": 5.15
+  },
+  {
+    "screen": "Veri",
+    "selector": ".studio-tabs button[aria-current]",
+    "ratio": 13.9
+  },
+  {
+    "screen": "Veri",
+    "selector": ".studio-card p",
+    "ratio": 16.27
+  },
+  {
+    "screen": "Tahmin",
+    "selector": ".studio-steps li",
+    "ratio": 15.16
+  },
+  {
+    "screen": "Tahmin",
+    "selector": ".studio-steps [aria-current]",
+    "ratio": 15.16
+  }
+]

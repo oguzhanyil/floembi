@@ -1,0 +1,434 @@
+[
+  {
+    "role": "yonetici",
+    "screen": "katalog",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "yonetici",
+    "screen": "katalog",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "yonetici",
+    "screen": "katalog",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "yonetici",
+    "screen": "veri",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "yonetici",
+    "screen": "veri",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "yonetici",
+    "screen": "veri",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "yonetici",
+    "screen": "model",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "yonetici",
+    "screen": "model",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "yonetici",
+    "screen": "model",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "yonetici",
+    "screen": "taslak",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "taslak",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "taslak",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "kesfet",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "kesfet",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "kesfet",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "yonetici",
+    "screen": "floemml",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "yonetici",
+    "screen": "floemml",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "yonetici",
+    "screen": "floemml",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "uzman",
+    "screen": "katalog",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "uzman",
+    "screen": "katalog",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "uzman",
+    "screen": "katalog",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "uzman",
+    "screen": "veri",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "uzman",
+    "screen": "veri",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "uzman",
+    "screen": "veri",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Perakende"
+  },
+  {
+    "role": "uzman",
+    "screen": "model",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "uzman",
+    "screen": "model",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "uzman",
+    "screen": "model",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Ciro"
+  },
+  {
+    "role": "uzman",
+    "screen": "taslak",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "uzman",
+    "screen": "taslak",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "uzman",
+    "screen": "taslak",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Özet"
+  },
+  {
+    "role": "uzman",
+    "screen": "kesfet",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "uzman",
+    "screen": "kesfet",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "uzman",
+    "screen": "kesfet",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "uzman",
+    "screen": "floemml",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "uzman",
+    "screen": "floemml",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "uzman",
+    "screen": "floemml",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "izleyici",
+    "screen": "katalog",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "izleyici",
+    "screen": "katalog",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "izleyici",
+    "screen": "katalog",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Satış Ekibi"
+  },
+  {
+    "role": "izleyici",
+    "screen": "veri",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Hazırlanmış veriyi açmak için çalışma alanında veri yayımlama yetkisi gerekir."
+  },
+  {
+    "role": "izleyici",
+    "screen": "veri",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Hazırlanmış veriyi açmak için çalışma alanında veri yayımlama yetkisi gerekir."
+  },
+  {
+    "role": "izleyici",
+    "screen": "veri",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Hazırlanmış veriyi açmak için çalışma alanında veri yayımlama yetkisi gerekir."
+  },
+  {
+    "role": "izleyici",
+    "screen": "model",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "model",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "model",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "taslak",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "taslak",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "taslak",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": ""
+  },
+  {
+    "role": "izleyici",
+    "screen": "kesfet",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "izleyici",
+    "screen": "kesfet",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "izleyici",
+    "screen": "kesfet",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "Keşfet"
+  },
+  {
+    "role": "izleyici",
+    "screen": "floemml",
+    "width": 1366,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "izleyici",
+    "screen": "floemml",
+    "width": 1440,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  },
+  {
+    "role": "izleyici",
+    "screen": "floemml",
+    "width": 390,
+    "overflow": 0,
+    "contentOverflow": 0,
+    "title": "FLoemML"
+  }
+]

@@ -13,6 +13,16 @@
 
 Dosya yollarında Python kökü `src/floem_bi/` dizinidir. Ajan deposundaki `agents/floembi-modules.json` alanları ve sözleşme tüketicilerini, `apps/server/src/engineering/scope.ts` izinli Git bloblarını ve sembol aralıklarını seçer. Görev kaydındaki başlangıç commit'ini, seçili graph sürümünü ve kanıttaki blobları birlikte kullanın. Bir testin çalıştırıldığını yalnız o koşunun sonucuyla işaretleyin. Regresyon komutlarını ve ortam farklarını entegrasyon kılavuzunda bulabilirsiniz.
 
+## Koordinatöre ürün geliştirme işi verme
+
+Sunucudaki ajan konsolunda **Yeni oturum** ekranında FloemBI projesini seçin, **Mock kip** seçimini kapatın ve **Oturumu başlat** düğmesine basın. Mevcut gerçek FloemBI geliştirme oturumuna da devam edebilirsiniz. Koordinatörün sohbetine kullanıcı ihtiyacını ve hangi sonucu görmek istediğinizi kendi cümlelerinizle yazın. Aynı sohbet üzerinden tasarımı değiştirebilir, bir hatayı bildirebilir veya işin test sonucunu isteyebilirsiniz. Oturumdaki Git dalı, yapılandırılmış ürün deposunun başlangıç commit’inden açılır.
+
+### Mizan tasarımı için örnek görev
+
+> Floem BI asistanını geliştir. Kullanıcı “pastel temalı bir mizan matrisi oluştur” yazınca asistan, seçili semantik modelin hesap hiyerarşisini ve muhasebe ölçülerini kullanarak düzenlenebilir bir rapor sayfası hazırlayabilsin. Hesap seviyeleri açılıp kapanabilsin. Birden fazla bakiye ölçüsü varsa kullanıcı seçim yapabilsin. Aynı özelliği alan adları farklı iki sentetik modelle dene. Tarayıcıda taslağı aç, borç ve alacak toplamlarını aynı filtrelerdeki model sonucuyla karşılaştır ve değişen kodu, test sonuçlarını ve kalan noktaları bana göster.
+
+Buradaki kabul ölçütü, kullanıcının daha sonra kendi modeliyle isteği tekrarlayabilmesidir. Tek bir örnek rapor dosyası teslim edilmesi özelliği doğrulamaz. Koordinatör teknik işleri geliştiricilere dağıtır. Dosya ve modül seçimini baştan sizin yapmanız gerekmez. Yapılandırılmış **Mühendislik** işinde aday sürüm için ayrıca izole test ve teslim kayıtları vardır. [Asistan için tasarım senaryoları](urun-asistani.md#ürün-hedefi--istekten-rapor-tasarımına)
+
 ## Başlangıçta kaynak incelemesiyle belirlenen açıklar
 
 * `orchestrator/orchestrator.ts` sohbeti, `engineering/graph.ts` ve `graph-work.ts` checkpoint'li işleri yürütüyordu. `engineering/executor.ts` ve `scope.ts` uygulamayı pilot kartlarının kapsamlarına bağlıyordu. Genel ürün işi bu kaynakları başlangıç commit'i, modül, izinli okuma/yazma kapsamı, kabul örneği ve görev bağımlılıklarıyla kullanır.

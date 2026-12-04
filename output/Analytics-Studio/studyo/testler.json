@@ -1,0 +1,84 @@
+{
+  "testler": {
+    "başarılı": 186,
+    "atlandı": 1
+  },
+  "modüller": {
+    "test_measures": {
+      "başarılı": 7
+    },
+    "test_studio_browser": {
+      "başarılı": 4
+    },
+    "test_studio": {
+      "başarılı": 6
+    },
+    "test_report_drafts": {
+      "başarılı": 5
+    },
+    "test_model_drafts": {
+      "başarılı": 6
+    },
+    "test_explore": {
+      "başarılı": 5
+    },
+    "test_forecast": {
+      "başarılı": 8
+    },
+    "test_forecast_series": {
+      "başarılı": 6
+    },
+    "test_developer_api": {
+      "başarılı": 7
+    },
+    "test_report_sharing": {
+      "başarılı": 4
+    },
+    "test_report_sharing_postgres": {
+      "başarılı": 1
+    },
+    "test_semantic_binding": {
+      "başarılı": 5
+    },
+    "test_prepared": {
+      "başarılı": 7
+    },
+    "test_prepared_quality": {
+      "başarılı": 6
+    },
+    "test_server": {
+      "başarılı": 31
+    },
+    "test_python_transform": {
+      "başarılı": 7,
+      "atlandı": 1
+    },
+    "test_preparation_sql": {
+      "başarılı": 25
+    },
+    "test_report_layout": {
+      "başarılı": 21
+    },
+    "test_report_theme": {
+      "başarılı": 6
+    },
+    "test_page_layouts": {
+      "başarılı": 19
+    }
+  },
+  "atlama_nedenleri": [
+    "Yerel Linux konteyneri ve onaylı işçi imajı gerekli"
+  ],
+  "ayrı_kontroller": {
+    "web_typecheck": "geçti",
+    "desktop_typecheck": "geçti",
+    "web_üretim": "geçti",
+    "desktop_üretim": "geçti",
+    "ortak_tuval_grup_kilit_shift": "geçti",
+    "yerel_galeri": "geçti"
+  },
+  "png": {
+    "önce": 13,
+    "sonra": 83
+  }
+}

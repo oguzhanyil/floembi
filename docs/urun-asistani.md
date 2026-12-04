@@ -41,3 +41,23 @@ Geliştirme konsolu sunucunun tarayıcısında `http://127.0.0.1:8871`, konsol A
 Bakım sohbetinin rol ve araç izinleri ajan deposunda tanımlıdır. Claude aboneliği bakım hesabına aittir. Yetkilendirilmiş ürün kaynak kesitlerinin haricî aboneliğe gönderilebildiği işlemler için kurumun kaynak paylaşım koşulları geçerlidir. OpenAI bakım rotasının harcama bütçesi sıfırdır. Docker test işçisi hazır olana kadar izole doğrulama gerektiren işler ortam beklemesinde kalır.
 
 Ajan deposunda `docs/floembi/urun-gorevleri.md` dosyası ürün işi, kabul örnekleri, Docker koşulları ve graph geçmişini açıklar. Ürün servisinin sürüm alma, metadata yedeği ve geri dönüş komutları [Windows yayın kılavuzunda](../deploy/windows-yayin.md) bulunur. Modül başına kaynak ve doğrulama noktaları [ürün haritasında](ajan-urun-haritasi.md) yer alır.
+
+## Ürün hedefi — İstekten rapor tasarımına
+
+Bugünkü panel analiz sonucunu bir taslak sayfasına tek görsel olarak ekleyebiliyor. Aşağıdaki senaryolar sonraki geliştirme için kabul ölçütleridir.
+
+### Rapor tasarımcısıyla ortak nesneler
+
+Asistan, açık raporu, etkin sayfayı ve seçili nesneyi bağlam olarak almalı. Tasarımcıdaki nesne türlerini, destekledikleri alan bağlarını, biçim seçeneklerini ve eylemleri aynı katalogdan okuyabilmeli. Kullanıcı doğal dille nesne ekleyebilmeli, taşıyabilmeli, boyutlandırabilmeli, rengini değiştirebilmeli ve başka sayfaya bağlayabilmeli. Katalogdaki her nesne türü için asistanın oluşturduğu tanımın ortak editörde açılıp düzenlenebildiği ve görüntüleyicide çalıştığı sınanmalı.
+
+Asistan birden fazla sayfayı etkileyen istekte hedef raporu, değişecek sayfaları ve kullanacağı ölçüleri önizlemede göstermeli. Onaylanan düzen tek işlemde, beklenen revizyondaki taslağa uygulanmalı. Başka bir editör arada değişiklik yapmışsa kullanıcı farkı görebilmeli. İzleyici yeni düzeni rapor yayımlandığında görmeli.
+
+| Kullanıcının isteği | Kabul ölçütü |
+|---|---|
+| “Pastel tonlarda bir mizan matrisiyle rapor sayfası hazırla.” | Hesap planındaki hiyerarşi matris satırlarına bağlanır. Seçilen dönem ve para biriminde devir, borç, alacak ve kapanış için modelde tanımlı ölçüler kullanılır. Üst hesap açıldığında alt hesaplar görünür. Ara ve genel toplamlar aynı filtrelerdeki semantik sorguyla tutar. Tema matrisin başlık, satır ve toplamlarına uygulanır. Eksik veya birden çok anlama gelen ölçü kullanıcıya gösterilir. |
+| “X raporuna satın alma, satış ve depo menüleri ekle. Başlığı X Firması Genel Raporlar olsun.” | Mevcut rapora bir giriş sayfası ve üç bölüm eklenir. Menü kartları ilgili sayfayı açar ve her bölümden girişe dönülebilir. Örneğin satın almada açık sipariş tutarı ve tedarikçi kırılımı, satışta net satış ve aylık eğilim, depoda eldeki miktar ve depo kırılımı gösterilir. KPI ancak seçilen firmanın yetkili modelinde karşılığı varsa eklenir. Firma başlığı veri filtresi yerine geçmez. Mevcut sayfalar ve görsel kimlikleri korunur. |
+| “X raporundaki tablonun 142. satırı yanlış geliyor, kontrol et.” | Asistan hangi tablo ve değerin kastedildiğini belirler. Görüntüdeki 142. satırı aynı sıralama, filtre, rapor/model/veri sürümü ve kullanıcının satır erişimiyle bulur. Varsa kayıt anahtarını, toplulaştırılmış satırsa grup anahtarlarını gösterir. Görünen değer ile aynı bağlamdaki ölçü hesabını karşılaştırır. Sapma bulunursa kanıtını açıklar. Sonuç yeniden üretilemiyorsa veya beklenen iş kuralı belirsizse ilgili bilgi istenir. İnceleme veriyi değiştirmez; kaynak satırlarına inmek ayrıca ham veri yetkisi gerektirir. |
+
+### Dil modeli seçimi ve kabul
+
+Tasarım için kullanılacak dil modeli, Türkçe isteklerle aynı sentetik semantik model üzerinde karşılaştırılmalı. Ölçüm, doğru alan ve ölçü eşleştirmesini, geçerli nesne ve sayfa üretimini, menülerin doğru hedefi açmasını, eksik bilgide soru sormayı ve yanıt süresini kapsamalı. “Soft bir tema kullan” gibi bir biçim değişikliği ölçüleri veya filtreleri değiştirmemeli. Model tasarım komutlarını önerir; Floem BI komutları doğrular, taslak yetkisini denetler ve sayıları kullanıcının veri rolüyle hesaplar.
