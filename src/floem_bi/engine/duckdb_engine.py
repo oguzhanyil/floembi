@@ -7,11 +7,12 @@ import threading
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 
 from ..compiler import CompiledQuery
-from ..compiler.table_query import ident
+from ..compiler.table_query import ident, literal
 from ..compiler.timeintel import mapping_rows
 from ..model import SemanticModel
 
@@ -107,6 +108,42 @@ class DuckDBEngine:
         finally:
             if self._version_files is not None:
                 self._version_files.close()
+
+    def export_to(self, target: str | Path) -> None:
+        """Kullanıcı tablolarını ve görünümlerini veri olarak yeni bir DuckDB dosyasına yazar.
+
+        Web'den indirilen .floem dosyasının data.duckdb'si budur. Hazırlanmış veriye bağlı
+        modellerde görünümler Arrow kayıtlarını okur; bu kayıtlar yalnızca ana oturumda
+        göründüğü için kopya o oturumda, kilit altında alınır."""
+        alias = f"floem_export_{uuid4().hex}"
+
+        def copy(con) -> None:
+            name = con.execute("SELECT current_database()").fetchone()[0]
+            con.execute(f"ATTACH {literal(str(target))} AS {alias}")
+            try:
+                objects = con.execute(
+                    "SELECT schema_name, table_name FROM duckdb_tables() "
+                    "WHERE database_name = ? AND NOT internal AND NOT temporary "
+                    "UNION ALL SELECT schema_name, view_name FROM duckdb_views() "
+                    "WHERE database_name = ? AND NOT internal AND NOT temporary ORDER BY 1, 2",
+                    [name, name],
+                ).fetchall()
+                for schema, table in objects:
+                    con.execute(f"CREATE SCHEMA IF NOT EXISTS {alias}.{ident(schema)}")
+                    con.execute(f"CREATE TABLE {alias}.{ident(schema)}.{ident(table)} AS "
+                                f"SELECT * FROM {ident(name)}.{ident(schema)}.{ident(table)}")
+            finally:
+                con.execute(f"DETACH {alias}")
+
+        if self._version_files is not None:
+            with self._lock:
+                copy(self._con)
+            return
+        cur = self._con.cursor()
+        try:
+            copy(cur)
+        finally:
+            cur.close()
 
     def validate_checks(self, checks):
         """Desktop model işlemlerinin veri kontrolleri aynı Arrow oturumunda çalışır."""

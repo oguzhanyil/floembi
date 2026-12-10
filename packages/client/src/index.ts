@@ -1906,6 +1906,10 @@ export class WebClient {
   reportAccess(id: number) {
     return this.http.request<ReportAccess>("GET", `/api/reports/${id}/access`);
   }
+  /** Desktop'ta açılacak .floem için kısa ömürlü indirme bağlantısı (rapor ya da anlam modeli). */
+  floemDownload(kind: "reports" | "datasets", id: number) {
+    return this.http.request<{ url: string; filename: string }>("POST", `/api/${kind}/${id}/download`, {});
+  }
   share(id: number, emails: string[], message: string | null, notify: boolean) {
     return this.http.request<{ results: ShareResult[]; mail_mode: MailMode }>("POST", `/api/reports/${id}/share`, {
       emails, message, notify,

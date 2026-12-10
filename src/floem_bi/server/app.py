@@ -79,7 +79,7 @@ from . import prepared_refresh, quality
 from ..transform import python as python_step
 from ..model.publication import ModelTarget
 from .semantic_binding import binding_info, match_tables, publish_definition
-from . import catalog_lifecycle, developer_api, explore, report_drafts, model_drafts, model_versions, forecast_api
+from . import catalog_lifecycle, developer_api, downloads, explore, report_drafts, model_drafts, model_versions, forecast_api
 from .mail import (
     SECURITY, Mail, MailError, MailSettings, SecretBox, SmtpSettings, access_mail, app_mail, invite_mail,
     load_mail_settings,
@@ -2940,6 +2940,7 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     catalog_lifecycle.install_routes(app, engine, current_user, prepared, drop_orphan_invitation)
     draft_actions = report_drafts.install_routes(app, engine, publish_lock, current_user, role_in, report_model, dataset_query, notify_report)
     semantic_query = explore.install_routes(app, engine, current_user, role_in, query_context, dataset_query, prepared)
+    downloads.install_routes(app, engine, settings, current_user, role_in, load_report, query_context)
 
     def bound_model_changed(dataset_id: int, version: int) -> None:
         engines.drop(dataset_id)

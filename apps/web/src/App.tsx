@@ -2,6 +2,7 @@ import { FloemIcon } from "@floem/report/src/FloemIcon";
 import type { ReportSelection } from "@floem/client";
 import { AssistantEntry } from "./AssistantEntry";
 import { CatalogRemoval, removalVerb, type RemovalTarget } from "./CatalogRemoval";
+import { FloemDownloadButton } from "./FloemDownload";
 import brandLogo from "../../../branding/floemdata-horizontal-dark.png";
 
 import { StudioNavigation, type StudioNavItem } from "@floem/designer/src/StudioNavigation";
@@ -479,6 +480,9 @@ function WorkspacePage({ id }: { id: number }) {
                   {it.kind === "Anlam modeli" && it.binding && <button className="link" onClick={() => {
                     void guard(client.editModelDraft(it.id)).then(d => navigate(`/model-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
                   }}>Modeli düzenle</button>}
+                  {(it.kind === "Rapor" || it.kind === "Anlam modeli") &&
+                    <FloemDownloadButton className="link" kind={it.kind === "Rapor" ? "reports" : "datasets"} id={it.id} name={it.name}
+                      onError={e => setError(toUiError(e))}/>}
                   {(canManage || it.kind==="Rapor taslağı" || it.kind==="Model taslağı") && <button className="catalog-delete" title={removalVerb[it.kind]+" · "+it.name} aria-label={removalVerb[it.kind]+" · "+it.kind+" · "+it.name}
                     onClick={()=>setRemoval({id:it.id,kind:it.kind,name:it.name,revision:"revision" in it?it.revision:undefined,
                       editing:it.kind==="Rapor taslağı"?!!it.report_id:it.kind==="Model taslağı"?!!it.model_id:false})}>
@@ -778,6 +782,7 @@ function ReportPage({ id }: { id: number }) {
   const { client, guard } = useSession();
   const [report, setReport] = useState<PublishedReport | null>(null);
   const [error, setError] = useState<UiError | null>(null);
+  const [downloadError, setDownloadError] = useState<UiError | null>(null);
   const [rev, setRev] = useState(0);
   const [sharing, setSharing] = useState(false);
   const [viewChoice, chooseView] = useState<{ id: number; paged: boolean }>();
@@ -858,6 +863,8 @@ function ReportPage({ id }: { id: number }) {
         {["admin", "member", "contributor"].includes(report.role) && <button onClick={() => {
           void guard(client.editReport(id)).then(d => navigate(`/report-drafts/${d.id}`)).catch(e => setError(toUiError(e)));
         }}>Düzenle</button>}
+        {["admin", "member", "contributor"].includes(report.role) &&
+          <FloemDownloadButton kind="reports" id={id} name={report.name} onError={e => setDownloadError(toUiError(e))}/>}
         <button onClick={load} title="Raporu ve veriyi yeniden yükle">⟳ Yenile</button>
         {report.can_share && (
           <button className="primary" onClick={() => setSharing(true)} title="Raporu e-postayla paylaş">
@@ -866,6 +873,7 @@ function ReportPage({ id }: { id: number }) {
         )}
       </div>
       {sharing && <ShareDialog report={report} onClose={() => setSharing(false)} />}
+      {downloadError && <ErrorPanel error={downloadError} />}
       {report.data_role_required && <p role="status">Verileri görmek için model yöneticisinin size bir veri rolü ataması gerekiyor.</p>}
       <div className="report-body">
         {Boolean(report.definition.paginated?.reports.length) && <button onClick={() => setPaged(!paged)}>{paged ? "Rapor tuvaline dön" : "Sayfalı raporları aç"}</button>}

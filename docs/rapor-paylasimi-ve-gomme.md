@@ -9,6 +9,15 @@
 
 Doğrudan paylaşım ve gömme son yayımlanmış rapor sürümünü açar. Web taslağının kaydedilmesi bu görünümleri değiştirmez. Gömülü sayfa açıkken yeni sürüm yayımlanırsa eski sürümle yapılan görsel sorgusu 409 döner. **Yenile** yeni tanımı açar. App kendi son App yayınına ait tasarımı kullanır.
 
+## Raporu Desktop için indirme (.floem)
+
+Çalışma alanı kataloğunda **Rapor** ve **Anlam modeli** satırlarında, ayrıca rapor ekranının üst çubuğunda **Desktop için indir** düğmesi bulunur. İnen `<ad>.floem` dosyası çift tıklanınca Floem BI Desktop'ta açılır; `.floem` ilişkilendirmesini Desktop yükleyicisi kurar.
+
+- **İçerik:** Model (`model.yaml`), rapor tanımı, sayfalı raporlar ve yayımlanmış verinin kopyası (`data.duckdb`). Hazırlanmış veriye bağlı modellerde bağlı veri sürümü dosyaya tablo olarak yazılır. Anlam modeli indirmesinde rapor boştur; Desktop boş bir sayfa açar. Sunucuda tutulmayan model diyagramı yerleşimi ve baskı şablonları (`documentTemplates.json`) dosyada yer almaz.
+- **Yetki:** Dosya filtresiz ham veridir. Yalnızca çalışma alanında yönetici, üye ya da katkıda bulunan olan kişi indirebilir. İzleyiciler ve raporu paylaşımla görenler indiremez. Modelde veri rolü (RLS) tanımlıysa yalnızca çalışma alanı yöneticisi indirebilir.
+- **Bağlantı:** Düğme yetkiyi denetler ve 2 dakika geçerli, imzalı bir `/api/downloads/…` bağlantısı alır. Yetki, indirme anında yeniden denetlenir.
+- **Geri yayımlama:** Desktop'ta düzenlenip aynı adla yayımlanan dosya mevcut raporu ve modeli günceller, yeni kopya açmaz.
+
 ## Entegrasyon oluşturma
 
 Raporun çalışma alanı yöneticisi **Paylaşım ve gömme → Gömme entegrasyonları** bölümünde ad ve kökenleri girer. Örneğin `https://portal.example.com`. Her satır bir tam kökendir. Farklı portlar ayrı köken sayılır. Yerel geliştirmede `http://127.0.0.1:PORT` ve `http://localhost:PORT` kullanılabilir.
