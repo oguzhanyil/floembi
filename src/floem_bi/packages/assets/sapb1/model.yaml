@@ -1,0 +1,3107 @@
+model:
+  ad: Adsız rapor
+veri_kaynaklari:
+- id: sap-b1-company
+  sunucu: ''
+tablolar:
+- ad: Firma
+  kaynak:
+    katman: veri
+    tablo: Firma
+  sorgu:
+    kaynak: sap-b1-company
+    sql: SELECT 1 AS FirmaKod, CompnyName AS Firma, MainCurncy AS ParaBirimi FROM dbo.OADM
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    anahtar: true
+    ozet: none
+  - ad: Firma
+    ozet: none
+  - ad: ParaBirimi
+    ozet: none
+  olculer:
+  - ad: Borç
+    ifade: '[Yerel muhasebe borcu]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Alacak
+    ifade: '[Yerel muhasebe alacağı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Belge
+    ifade: '[Belge satış tutarı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe
+    ifade: '[Muhasebe satış tutarı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Fark
+    ifade: '[Muhasebe farkı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: Tarih
+  kaynak:
+    katman: veri
+    tablo: Tarih
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Sinir AS (SELECT DATEFROMPARTS(YEAR(MIN(Ilk)),1,1) AS Ilk, DATEFROMPARTS(YEAR(MAX(Son)),12,31) AS Son\n   \
+      \       FROM (SELECT MIN(F_RefDate) AS Ilk, MAX(F_RefDate) AS Son FROM dbo.OFPR UNION ALL SELECT MIN(T_RefDate) AS Ilk,\
+      \ MAX(T_RefDate) AS Son FROM dbo.OFPR UNION ALL SELECT MIN(RefDate) AS Ilk, MAX(RefDate) AS Son FROM dbo.OJDT UNION\
+      \ ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OINV UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.ORIN UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.ORDR UNION ALL SELECT MIN(DocDate)\
+      \ AS Ilk, MAX(DocDate) AS Son FROM dbo.OPCH UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.ORPC\
+      \ UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OPOR UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.OPDN UNION ALL SELECT MIN(PredDate) AS Ilk, MAX(PredDate) AS Son FROM dbo.OOPR UNION ALL SELECT MIN(OpenDate)\
+      \ AS Ilk, MAX(OpenDate) AS Son FROM dbo.OOPR UNION ALL SELECT MIN(CloseDate) AS Ilk, MAX(CloseDate) AS Son FROM dbo.OOPR\
+      \ UNION ALL SELECT MIN(CntctDate) AS Ilk, MAX(CntctDate) AS Son FROM dbo.OCLG UNION ALL SELECT MIN(DocDate) AS Ilk,\
+      \ MAX(DocDate) AS Son FROM dbo.ORCT WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION\
+      \ ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OVPM WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate\
+      \ < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(CheckDate) AS Ilk, MAX(CheckDate) AS Son FROM dbo.OCHH WHERE CheckDate\
+      \ >= DATEFROMPARTS(2000,1,1) AND CheckDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.ODLN WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(PostDate) AS Ilk, MAX(PostDate) AS Son FROM dbo.OWOR WHERE PostDate >= DATEFROMPARTS(2000,1,1) AND PostDate <\
+      \ DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OIGN WHERE DocDate >= DATEFROMPARTS(2000,1,1)\
+      \ AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OIGE WHERE\
+      \ DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(ShipDate) AS Ilk, MAX(ShipDate)\
+      \ AS Son FROM dbo.RDR1 WHERE ShipDate >= DATEFROMPARTS(2000,1,1) AND ShipDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(ShipDate) AS Ilk, MAX(ShipDate) AS Son FROM dbo.POR1 WHERE ShipDate >= DATEFROMPARTS(2000,1,1) AND ShipDate <\
+      \ DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(StartDate) AS Ilk, MAX(StartDate) AS Son FROM dbo.OWOR WHERE StartDate\
+      \ >= DATEFROMPARTS(2000,1,1) AND StartDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DueDate) AS Ilk, MAX(DueDate)\
+      \ AS Son FROM dbo.OWOR WHERE DueDate >= DATEFROMPARTS(2000,1,1) AND DueDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(createDate) AS Ilk, MAX(createDate) AS Son FROM dbo.OSCL WHERE createDate >= DATEFROMPARTS(2000,1,1) AND createDate\
+      \ < DATEFROMPARTS(2100,1,1)) S),\n      R AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) V(n)),\n\
+      \      Sayilar AS (SELECT A.n+10*B.n+100*C.n+1000*D.n+10000*E.n+100000*F.n AS n\n                  FROM R A CROSS JOIN\
+      \ R B CROSS JOIN R C CROSS JOIN R D CROSS JOIN R E CROSS JOIN R F),\n      Gunler AS (SELECT DATEADD(day,n,Ilk) AS Gun\
+      \ FROM Sinir INNER JOIN Sayilar ON n<=DATEDIFF(day,Ilk,Son))\n      SELECT Gun AS Tarih, YEAR(Gun) AS Yil, MONTH(Gun)\
+      \ AS Ay, CONVERT(char(7),Gun,120) AS Donem FROM Gunler"
+  sutunlar:
+  - ad: Tarih
+    tip: date
+    anahtar: true
+    ozet: none
+  - ad: Yil
+    tip: int64
+  - ad: Ay
+    tip: int64
+  - ad: Donem
+    ozet: none
+  tarih_tablosu:
+    anahtar_sutun: Tarih
+- ad: KarsilastirmaTarihi
+  kaynak:
+    katman: veri
+    tablo: KarsilastirmaTarihi
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Sinir AS (SELECT DATEFROMPARTS(YEAR(MIN(Ilk)),1,1) AS Ilk, DATEFROMPARTS(YEAR(MAX(Son)),12,31) AS Son\n   \
+      \       FROM (SELECT MIN(F_RefDate) AS Ilk, MAX(F_RefDate) AS Son FROM dbo.OFPR UNION ALL SELECT MIN(T_RefDate) AS Ilk,\
+      \ MAX(T_RefDate) AS Son FROM dbo.OFPR UNION ALL SELECT MIN(RefDate) AS Ilk, MAX(RefDate) AS Son FROM dbo.OJDT UNION\
+      \ ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OINV UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.ORIN UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.ORDR UNION ALL SELECT MIN(DocDate)\
+      \ AS Ilk, MAX(DocDate) AS Son FROM dbo.OPCH UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.ORPC\
+      \ UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OPOR UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.OPDN UNION ALL SELECT MIN(PredDate) AS Ilk, MAX(PredDate) AS Son FROM dbo.OOPR UNION ALL SELECT MIN(OpenDate)\
+      \ AS Ilk, MAX(OpenDate) AS Son FROM dbo.OOPR UNION ALL SELECT MIN(CloseDate) AS Ilk, MAX(CloseDate) AS Son FROM dbo.OOPR\
+      \ UNION ALL SELECT MIN(CntctDate) AS Ilk, MAX(CntctDate) AS Son FROM dbo.OCLG UNION ALL SELECT MIN(DocDate) AS Ilk,\
+      \ MAX(DocDate) AS Son FROM dbo.ORCT WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION\
+      \ ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OVPM WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate\
+      \ < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(CheckDate) AS Ilk, MAX(CheckDate) AS Son FROM dbo.OCHH WHERE CheckDate\
+      \ >= DATEFROMPARTS(2000,1,1) AND CheckDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate)\
+      \ AS Son FROM dbo.ODLN WHERE DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(PostDate) AS Ilk, MAX(PostDate) AS Son FROM dbo.OWOR WHERE PostDate >= DATEFROMPARTS(2000,1,1) AND PostDate <\
+      \ DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OIGN WHERE DocDate >= DATEFROMPARTS(2000,1,1)\
+      \ AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DocDate) AS Ilk, MAX(DocDate) AS Son FROM dbo.OIGE WHERE\
+      \ DocDate >= DATEFROMPARTS(2000,1,1) AND DocDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(ShipDate) AS Ilk, MAX(ShipDate)\
+      \ AS Son FROM dbo.RDR1 WHERE ShipDate >= DATEFROMPARTS(2000,1,1) AND ShipDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(ShipDate) AS Ilk, MAX(ShipDate) AS Son FROM dbo.POR1 WHERE ShipDate >= DATEFROMPARTS(2000,1,1) AND ShipDate <\
+      \ DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(StartDate) AS Ilk, MAX(StartDate) AS Son FROM dbo.OWOR WHERE StartDate\
+      \ >= DATEFROMPARTS(2000,1,1) AND StartDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT MIN(DueDate) AS Ilk, MAX(DueDate)\
+      \ AS Son FROM dbo.OWOR WHERE DueDate >= DATEFROMPARTS(2000,1,1) AND DueDate < DATEFROMPARTS(2100,1,1) UNION ALL SELECT\
+      \ MIN(createDate) AS Ilk, MAX(createDate) AS Son FROM dbo.OSCL WHERE createDate >= DATEFROMPARTS(2000,1,1) AND createDate\
+      \ < DATEFROMPARTS(2100,1,1)) S),\n      R AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) V(n)),\n\
+      \      Sayilar AS (SELECT A.n+10*B.n+100*C.n+1000*D.n+10000*E.n+100000*F.n AS n\n                  FROM R A CROSS JOIN\
+      \ R B CROSS JOIN R C CROSS JOIN R D CROSS JOIN R E CROSS JOIN R F),\n      Gunler AS (SELECT DATEADD(day,n,Ilk) AS Gun\
+      \ FROM Sinir INNER JOIN Sayilar ON n<=DATEDIFF(day,Ilk,Son))\n      SELECT Gun AS Gun, YEAR(Gun) AS Yil, MONTH(Gun)\
+      \ AS Ay, CONVERT(char(7),Gun,120) AS Donem FROM Gunler"
+  sutunlar:
+  - ad: Gun
+    tip: date
+    ozet: none
+  - ad: Yil
+    tip: int64
+  - ad: Ay
+    tip: int64
+  - ad: Donem
+    ozet: none
+- ad: FinansalSecim
+  kaynak:
+    katman: veri
+    tablo: FinansalSecim
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT K.Secim, R.Rapor FROM dbo.OADM\n    CROSS JOIN (VALUES (N'Hariç'), (N'Dahil')) K(Secim)\n    CROSS JOIN (VALUES\
+      \ (N'Bilanço'), (N'Gelir Tablosu')) R(Rapor)"
+  sutunlar:
+  - ad: Secim
+    ozet: none
+  - ad: Rapor
+    ozet: none
+- ad: HesapBoyut
+  kaynak:
+    katman: veri
+    tablo: HesapBoyut
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT A0.AcctCode AS HesapKod, CONCAT(A0.AcctCode,N' ',A0.AcctName) AS Hesap,\n      LEFT(A0.AcctCode,3) AS AnaHesap,\
+      \ LEFT(A0.AcctCode,1) AS HesapSinifi, LEFT(K.Etkin,2) AS GelirGrubu,\n      CASE WHEN LEFT(A0.AcctCode,1) IN ('1','2','3','4','5')\
+      \ THEN N'Bilanço'\n           WHEN LEFT(K.Etkin,2) BETWEEN '60' AND '68' OR K.Etkin='691' THEN N'Gelir Tablosu'\n  \
+      \         ELSE N'Diğer' END AS TabloTuru,\n      COALESCE(CASE WHEN A0.Levels=1 THEN CONCAT(A0.AcctCode,N' ',A0.AcctName)\
+      \ END, CASE WHEN A1.Levels=1 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=1 THEN CONCAT(A2.AcctCode,N'\
+      \ ',A2.AcctName) END, CASE WHEN A3.Levels=1 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE WHEN A4.Levels=1 THEN\
+      \ CONCAT(A4.AcctCode,N' ',A4.AcctName) END, CASE WHEN A5.Levels=1 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName) END, CASE\
+      \ WHEN A6.Levels=1 THEN CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS Seviye1, COALESCE(CASE WHEN A0.Levels=2 THEN CONCAT(A0.AcctCode,N'\
+      \ ',A0.AcctName) END, CASE WHEN A1.Levels=2 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=2 THEN\
+      \ CONCAT(A2.AcctCode,N' ',A2.AcctName) END, CASE WHEN A3.Levels=2 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE\
+      \ WHEN A4.Levels=2 THEN CONCAT(A4.AcctCode,N' ',A4.AcctName) END, CASE WHEN A5.Levels=2 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName)\
+      \ END, CASE WHEN A6.Levels=2 THEN CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS Seviye2, COALESCE(CASE WHEN A0.Levels=3\
+      \ THEN CONCAT(A0.AcctCode,N' ',A0.AcctName) END, CASE WHEN A1.Levels=3 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END,\
+      \ CASE WHEN A2.Levels=3 THEN CONCAT(A2.AcctCode,N' ',A2.AcctName) END, CASE WHEN A3.Levels=3 THEN CONCAT(A3.AcctCode,N'\
+      \ ',A3.AcctName) END, CASE WHEN A4.Levels=3 THEN CONCAT(A4.AcctCode,N' ',A4.AcctName) END, CASE WHEN A5.Levels=3 THEN\
+      \ CONCAT(A5.AcctCode,N' ',A5.AcctName) END, CASE WHEN A6.Levels=3 THEN CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS\
+      \ Seviye3, COALESCE(CASE WHEN A0.Levels=4 THEN CONCAT(A0.AcctCode,N' ',A0.AcctName) END, CASE WHEN A1.Levels=4 THEN\
+      \ CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=4 THEN CONCAT(A2.AcctCode,N' ',A2.AcctName) END, CASE\
+      \ WHEN A3.Levels=4 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE WHEN A4.Levels=4 THEN CONCAT(A4.AcctCode,N' ',A4.AcctName)\
+      \ END, CASE WHEN A5.Levels=4 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName) END, CASE WHEN A6.Levels=4 THEN CONCAT(A6.AcctCode,N'\
+      \ ',A6.AcctName) END) AS Seviye4, COALESCE(CASE WHEN A0.Levels=5 THEN CONCAT(A0.AcctCode,N' ',A0.AcctName) END, CASE\
+      \ WHEN A1.Levels=5 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=5 THEN CONCAT(A2.AcctCode,N' ',A2.AcctName)\
+      \ END, CASE WHEN A3.Levels=5 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE WHEN A4.Levels=5 THEN CONCAT(A4.AcctCode,N'\
+      \ ',A4.AcctName) END, CASE WHEN A5.Levels=5 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName) END, CASE WHEN A6.Levels=5 THEN\
+      \ CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS Seviye5, COALESCE(CASE WHEN A0.Levels=6 THEN CONCAT(A0.AcctCode,N' ',A0.AcctName)\
+      \ END, CASE WHEN A1.Levels=6 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=6 THEN CONCAT(A2.AcctCode,N'\
+      \ ',A2.AcctName) END, CASE WHEN A3.Levels=6 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE WHEN A4.Levels=6 THEN\
+      \ CONCAT(A4.AcctCode,N' ',A4.AcctName) END, CASE WHEN A5.Levels=6 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName) END, CASE\
+      \ WHEN A6.Levels=6 THEN CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS Seviye6, COALESCE(CASE WHEN A0.Levels=7 THEN CONCAT(A0.AcctCode,N'\
+      \ ',A0.AcctName) END, CASE WHEN A1.Levels=7 THEN CONCAT(A1.AcctCode,N' ',A1.AcctName) END, CASE WHEN A2.Levels=7 THEN\
+      \ CONCAT(A2.AcctCode,N' ',A2.AcctName) END, CASE WHEN A3.Levels=7 THEN CONCAT(A3.AcctCode,N' ',A3.AcctName) END, CASE\
+      \ WHEN A4.Levels=7 THEN CONCAT(A4.AcctCode,N' ',A4.AcctName) END, CASE WHEN A5.Levels=7 THEN CONCAT(A5.AcctCode,N' ',A5.AcctName)\
+      \ END, CASE WHEN A6.Levels=7 THEN CONCAT(A6.AcctCode,N' ',A6.AcctName) END) AS Seviye7 FROM dbo.OACT A0 LEFT JOIN dbo.OACT\
+      \ A1 ON A1.AcctCode=A0.FatherNum LEFT JOIN dbo.OACT A2 ON A2.AcctCode=A1.FatherNum LEFT JOIN dbo.OACT A3 ON A3.AcctCode=A2.FatherNum\
+      \ LEFT JOIN dbo.OACT A4 ON A4.AcctCode=A3.FatherNum LEFT JOIN dbo.OACT A5 ON A5.AcctCode=A4.FatherNum LEFT JOIN dbo.OACT\
+      \ A6 ON A6.AcctCode=A5.FatherNum CROSS APPLY (VALUES (CASE LEFT(A0.AcctCode,3)\n        WHEN '710' THEN '620' WHEN '711'\
+      \ THEN '620' WHEN '720' THEN '620' WHEN '721' THEN '620'\n        WHEN '730' THEN '620' WHEN '731' THEN '620' WHEN '740'\
+      \ THEN '622' WHEN '741' THEN '622'\n        WHEN '750' THEN '630' WHEN '751' THEN '630' WHEN '760' THEN '631' WHEN '761'\
+      \ THEN '631'\n        WHEN '770' THEN '632' WHEN '771' THEN '632' WHEN '780' THEN '660' WHEN '781' THEN '660'\n    \
+      \    ELSE LEFT(A0.AcctCode,3) END)) K(Etkin)"
+  sutunlar:
+  - ad: HesapKod
+    anahtar: true
+    ozet: none
+  - ad: Hesap
+    ozet: none
+  - ad: AnaHesap
+    ozet: none
+  - ad: HesapSinifi
+    ozet: none
+  - ad: GelirGrubu
+    ozet: none
+  - ad: TabloTuru
+    ozet: none
+  - ad: Seviye1
+    ozet: none
+  - ad: Seviye2
+    ozet: none
+  - ad: Seviye3
+    ozet: none
+  - ad: Seviye4
+    ozet: none
+  - ad: Seviye5
+    ozet: none
+  - ad: Seviye6
+    ozet: none
+  - ad: Seviye7
+    ozet: none
+  hiyerarsiler:
+  - ad: Hesap planı
+    seviyeler:
+    - Seviye1
+    - Seviye2
+    - Seviye3
+    - Seviye4
+    - Seviye5
+    - Seviye6
+    - Seviye7
+- ad: Urun
+  kaynak:
+    katman: veri
+    tablo: Urun
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT I.ItemCode AS UrunKey,I.ItemCode AS UrunKod,CONCAT(I.ItemCode,N' · ',I.ItemName) AS Urun,\n             \
+      \    COALESCE(G.ItmsGrpNam,N'Grupsuz') AS KalemGrubu FROM dbo.OITM I LEFT JOIN dbo.OITB G ON I.ItmsGrpCod=G.ItmsGrpCod\n\
+      \                 UNION ALL SELECT '','',N'Hizmet satırı',N'Hizmet'"
+  sutunlar:
+  - ad: UrunKey
+    anahtar: true
+    ozet: none
+  - ad: UrunKod
+    ozet: none
+  - ad: Urun
+    ozet: none
+  - ad: KalemGrubu
+    ozet: none
+- ad: SatisTemsilcisi
+  kaynak:
+    katman: veri
+    tablo: SatisTemsilcisi
+  sorgu:
+    kaynak: sap-b1-company
+    sql: SELECT SlpCode AS SatisElemaniKey,SlpCode AS SatisElemaniKod,SlpName AS SatisElemani FROM dbo.OSLP
+  sutunlar:
+  - ad: SatisElemaniKey
+    tip: int64
+    anahtar: true
+    ozet: none
+  - ad: SatisElemaniKod
+    tip: int64
+    ozet: none
+  - ad: SatisElemani
+    ozet: none
+- ad: MuhatapBoyut
+  kaynak:
+    katman: veri
+    tablo: MuhatapBoyut
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT C.CardCode AS MuhatapKey, C.CardCode AS MuhatapKod, CONCAT(C.CardCode,N' · ',C.CardName) AS Muhatap,\n  \
+      \                   CASE C.CardType WHEN 'C' THEN N'Müşteri' WHEN 'S' THEN N'Tedarikçi' ELSE N'Aday' END AS Tur,\n \
+      \                    COALESCE(K.Name,NULLIF(C.Country,''),N'Belirtilmemiş') AS Ulke, C.GroupCode AS GrupKodu,\n    \
+      \                 C.Currency AS ParaBirimi, CONVERT(date,C.CreateDate) AS KayitTarihi, CONVERT(date,I.Ilk) AS IlkSatisTarihi\n\
+      \                     FROM dbo.OCRD C LEFT JOIN dbo.OCRY K ON K.Code=C.Country LEFT JOIN\n                         (SELECT\
+      \ CardCode,MIN(DocDate) AS Ilk FROM dbo.OINV WHERE CANCELED='N' GROUP BY CardCode) I ON I.CardCode=C.CardCode"
+  sutunlar:
+  - ad: MuhatapKey
+    anahtar: true
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: Tur
+    ozet: none
+  - ad: Ulke
+    ozet: none
+  - ad: GrupKodu
+    tip: int64
+  - ad: ParaBirimi
+    ozet: none
+  - ad: KayitTarihi
+    tip: date
+    ozet: none
+  - ad: IlkSatisTarihi
+    tip: date
+    ozet: none
+- ad: Finans
+  kaynak:
+    katman: veri
+    tablo: Finans
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date,J.RefDate) AS Tarih, L.Account AS HesapKod,\n              CONVERT(char(7),J.RefDate,120)\
+      \ AS Donem, YEAR(J.RefDate) AS Yil, LEFT(L.Account,1) AS HesapSinifi,\n              LEFT(L.Account,3) AS AnaHesap,\
+      \ CONCAT(L.Account,N' ',A.AcctName) AS Hesap,L.Debit AS Borc,\n              L.Credit AS Alacak,L.Debit-L.Credit AS\
+      \ Bakiye, J.TransId AS FisNo,1 AS Kayit,\n              CASE WHEN J.TransType='-3' THEN 1 ELSE 0 END AS KapanisFisi\n\
+      \              FROM dbo.JDT1 L JOIN dbo.OJDT J ON L.TransId=J.TransId LEFT JOIN dbo.OACT A ON A.AcctCode=L.Account"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: Yil
+    tip: int64
+  - ad: HesapSinifi
+    ozet: none
+  - ad: AnaHesap
+    ozet: none
+  - ad: Hesap
+    ozet: none
+  - ad: Borc
+    tip: decimal
+  - ad: Alacak
+    tip: decimal
+  - ad: Bakiye
+    tip: decimal
+  - ad: FisNo
+    tip: int64
+    ozet: none
+  - ad: Kayit
+    tip: int64
+  - ad: KapanisFisi
+    tip: int64
+  olculer:
+  - ad: Yerel muhasebe borcu
+    ifade: SUM(Finans[Borc])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel muhasebe alacağı
+    ifade: SUM(Finans[Alacak])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe dönem hareketi
+    ifade: '[Yerel muhasebe borcu] - [Yerel muhasebe alacağı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe açılış bakiyesi
+    ifade: VAR IlkGun = MIN(Tarih[Tarih]) RETURN CALCULATE([Muhasebe dönem hareketi], REMOVEFILTERS(Tarih), Tarih[Tarih] <
+      IlkGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe kapanış bakiyesi
+    ifade: VAR SonGun = MAX(Tarih[Tarih]) RETURN CALCULATE([Muhasebe dönem hareketi], REMOVEFILTERS(Tarih), Tarih[Tarih] <=
+      SonGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Fiş sayısı
+    ifade: DISTINCTCOUNT(Finans[FisNo])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Dönem sonucu
+    ifade: -CALCULATE([Finansal hareket], KEEPFILTERS(HesapBoyut[TabloTuru] = "Gelir Tablosu"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe net satış
+    ifade: -CALCULATE([Finansal hareket], KEEPFILTERS(HesapBoyut[GelirGrubu] IN {"60","61"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe brüt kârı
+    ifade: -CALCULATE([Finansal hareket], KEEPFILTERS(HesapBoyut[GelirGrubu] IN {"60","61","62"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe brüt kâr marjı
+    ifade: DIVIDE([Muhasebe brüt kârı], [Muhasebe net satış])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Muhasebe net kâr marjı
+    ifade: DIVIDE([Dönem sonucu], [Muhasebe net satış])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Finansal hareket
+    ifade: "VAR Son = MAX(Tarih[Tarih])\n        VAR Dahil = SELECTEDVALUE(FinansalSecim[Secim], \"Hariç\") = \"Dahil\"\n\
+      \        VAR GunSonu = CALCULATE([Muhasebe dönem hareketi], KEEPFILTERS(Finans[KapanisFisi] = 1), Tarih[Tarih] = Son)\n\
+      \        RETURN IF(Dahil, [Muhasebe dönem hareketi], [Muhasebe dönem hareketi] - GunSonu)"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Finansal kapanış
+    ifade: "VAR Son = MAX(Tarih[Tarih])\n        RETURN CALCULATE([Finansal hareket], REMOVEFILTERS(Tarih), Tarih[Tarih] <=\
+      \ Son)"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: İşaretli finansal bakiye
+    ifade: "CALCULATE([Finansal hareket], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {\"1\",\"2\"}))\n        - CALCULATE([Finansal\
+      \ hareket], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"}))"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Rapor dönemi
+    ifade: "VAR Ilk = MIN(Tarih[Tarih])\n        VAR Son = MAX(Tarih[Tarih])\n        VAR Bilanco = SELECTEDVALUE(FinansalSecim[Rapor],\
+      \ \"Bilanço\") = \"Bilanço\"\n        RETURN IF(Bilanco,\n            CALCULATE([İşaretli finansal bakiye], REMOVEFILTERS(Tarih),\
+      \ Tarih[Tarih] <= Son),\n            CALCULATE([İşaretli finansal bakiye], REMOVEFILTERS(Tarih), Tarih[Tarih] >= Ilk,\
+      \ Tarih[Tarih] <= Son))"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Karşılaştırma dönemi
+    ifade: "VAR Ilk = MIN(KarsilastirmaTarihi[Gun])\n        VAR Son = MAX(KarsilastirmaTarihi[Gun])\n        VAR Bilanco\
+      \ = SELECTEDVALUE(FinansalSecim[Rapor], \"Bilanço\") = \"Bilanço\"\n        RETURN IF(Bilanco,\n            CALCULATE([İşaretli\
+      \ finansal bakiye], REMOVEFILTERS(Tarih), Tarih[Tarih] <= Son),\n            CALCULATE([İşaretli finansal bakiye], REMOVEFILTERS(Tarih),\
+      \ Tarih[Tarih] >= Ilk, Tarih[Tarih] <= Son))"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Dönem farkı
+    ifade: '[Rapor dönemi] - [Karşılaştırma dönemi]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Sapma %
+    ifade: DIVIDE([Dönem farkı], ABS([Karşılaştırma dönemi]))
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Aktif bakiye
+    ifade: CALCULATE([Finansal kapanış], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {"1", "2"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Pasif bakiye
+    ifade: -CALCULATE([Finansal kapanış], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {"3", "4", "5", "6", "7", "8", "9"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Özkaynak
+    ifade: -CALCULATE([Finansal kapanış], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {"5", "6", "7"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Borç / özkaynak
+    ifade: DIVIDE(-CALCULATE([Finansal kapanış], KEEPFILTERS(HesapBoyut[HesapSinifi] IN {"3", "4"})), [Özkaynak])
+    bicim: '0.00'
+    klasor: SAP Business One
+  - ad: Cari oran
+    ifade: DIVIDE(CALCULATE([Finansal kapanış], KEEPFILTERS(HesapBoyut[HesapSinifi] = "1")), -CALCULATE([Finansal kapanış],
+      KEEPFILTERS(HesapBoyut[HesapSinifi] = "3")))
+    bicim: '0.00'
+    klasor: SAP Business One
+  - ad: Faaliyet kârı
+    ifade: -CALCULATE([Finansal hareket], KEEPFILTERS(HesapBoyut[GelirGrubu] IN {"60", "61", "62", "63"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Devir bakiyesi
+    ifade: COALESCE([Muhasebe açılış bakiyesi], 0)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kapanış bakiyesi
+    ifade: '[Muhasebe kapanış bakiyesi]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Ticari alacak
+    ifade: CALCULATE([Muhasebe kapanış bakiyesi], KEEPFILTERS(HesapBoyut[AnaHesap] = "120"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: PB
+    ifade: SELECTEDVALUE(Firma[ParaBirimi])
+    klasor: SAP Business One
+- ad: Cari
+  kaynak:
+    katman: veri
+    tablo: Cari
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, C.MuhatapKod AS MuhatapKey,C.* FROM (\n        SELECT CONVERT(date, J.RefDate) AS Tarih,\n\
+      \               CONVERT(char(7), J.RefDate, 120) AS Donem,\n               L.TransId AS FisNo, L.Line_ID AS SatirNo,\
+      \ L.Account AS HesapKod,\n               C.CardCode AS MuhatapKod, CONCAT(C.CardCode, N' · ', C.CardName) AS Muhatap,\n\
+      \               CONVERT(float, COALESCE(L.Debit, 0)) AS Borc,\n               CONVERT(float, COALESCE(L.Credit, 0))\
+      \ AS Alacak,\n               CONVERT(float, COALESCE(L.Debit, 0) - COALESCE(L.Credit, 0)) AS Bakiye,\n             \
+      \  CONVERT(float, SUM(COALESCE(L.Debit, 0) - COALESCE(L.Credit, 0))\n                 OVER (PARTITION BY L.ShortName\
+      \ ORDER BY J.RefDate, L.TransId, L.Line_ID\n                       ROWS UNBOUNDED PRECEDING)) AS YuruyenBakiye\n   \
+      \     FROM dbo.JDT1 L\n        JOIN dbo.OJDT J ON J.TransId = L.TransId\n        JOIN dbo.OCRD C ON C.CardCode = L.ShortName\n\
+      \        WHERE L.ShortName <> L.Account AND J.RefDate IS NOT NULL\n    ) C"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: FisNo
+    tip: int64
+    ozet: none
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: Borc
+    tip: double
+  - ad: Alacak
+    tip: double
+  - ad: Bakiye
+    tip: double
+  - ad: YuruyenBakiye
+    tip: double
+  olculer:
+  - ad: Cari yerel borç
+    ifade: SUM(Cari[Borc])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Cari yerel alacak
+    ifade: SUM(Cari[Alacak])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Cari dönem hareketi
+    ifade: '[Cari yerel borç] - [Cari yerel alacak]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Cari açılış bakiyesi
+    ifade: VAR IlkGun = MIN(Tarih[Tarih]) RETURN CALCULATE([Cari dönem hareketi], REMOVEFILTERS(Tarih), Tarih[Tarih] < IlkGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Cari kapanış bakiyesi
+    ifade: VAR SonGun = MAX(Tarih[Tarih]) RETURN CALCULATE([Cari dönem hareketi], REMOVEFILTERS(Tarih), Tarih[Tarih] <= SonGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Cari ticari alacak
+    ifade: CALCULATE([Cari kapanış bakiyesi], KEEPFILTERS(HesapBoyut[AnaHesap] = "120"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: Satis
+  kaynak:
+    katman: veri
+    tablo: Satis
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date,X.DocDate) AS Tarih, CONVERT(char(7),X.DocDate,120) AS Donem,\n       X.DocNum\
+      \ AS BelgeNo, CONCAT(X.Tur, ':', X.DocEntry) AS BelgeKimlik, X.LineNum AS SatirNo,\n       CONCAT(X.Tur, ':', X.DocEntry,\
+      \ ':', X.LineNum) AS KayitAnahtari, X.Tur AS BelgeTuru,\n       X.CardCode AS MuhatapKod, X.CardCode AS MuhatapKey,\
+      \ CONCAT(X.CardCode,N' · ',C.CardName) AS Muhatap,\n       X.ItemCode AS UrunKod, COALESCE(X.ItemCode,'') AS UrunKey,\
+      \ X.AcctCode AS HesapKod,\n       X.SlpCode AS SatisElemaniKod, X.SlpCode AS SatisElemaniKey, COALESCE(P.SlpName,N'Atanmamış')\
+      \ AS SatisElemani,\n       X.UomCode AS Birim, CASE WHEN X.Tur IN (N'Fatura',N'İade') THEN X.Yon * X.Net ELSE 0 END\
+      \ AS NetSatis, X.AcikNet AS AcikSiparis,\n          CASE WHEN X.Tur=N'Sipariş' THEN X.Net ELSE 0 END AS Siparis,\n \
+      \         CASE WHEN X.Tur<>N'Sipariş' AND X.Maliyet>0 THEN X.Yon*X.Kar END AS BrutKar,\n          CASE WHEN X.Tur<>N'Sipariş'\
+      \ AND X.Maliyet>0 THEN X.Yon*X.Net END AS MaliyetliNet,\n          CASE WHEN X.Tur<>N'Sipariş' THEN X.Yon*X.Quantity\
+      \ ELSE 0 END AS NetFaturaMiktar, CASE WHEN X.Tur=N'Sipariş' THEN X.Quantity ELSE 0 END AS SiparisMiktar,\n       X.AcikMiktar\
+      \ AS AcikSiparisMiktar, 1 AS SatirAdedi\n       FROM (SELECT N'Fatura' AS Tur, 1 AS Yon, H.DocDate, H.DocEntry, H.DocNum,\
+      \ H.CardCode,\n            H.SlpCode, L.LineNum, L.ItemCode, L.AcctCode, L.UomCode, L.Quantity, 0 AS AcikMiktar,\n \
+      \           CONVERT(decimal(19,6), L.LineTotal * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION\
+      \ BY H.DocEntry),0),0))) AS Net,\n            CONVERT(decimal(19,6), 0 * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal)\
+      \ OVER(PARTITION BY H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), L.GrssProfit - L.LineTotal *\
+      \ COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, L.StockPrice\
+      \ AS Maliyet\n          FROM dbo.OINV H INNER JOIN dbo.INV1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION ALL\
+      \ SELECT N'İade' AS Tur, -1 AS Yon, H.DocDate, H.DocEntry, H.DocNum, H.CardCode,\n            H.SlpCode, L.LineNum,\
+      \ L.ItemCode, L.AcctCode, L.UomCode, L.Quantity, 0 AS AcikMiktar,\n            CONVERT(decimal(19,6), L.LineTotal *\
+      \ (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0))) AS Net,\n \
+      \           CONVERT(decimal(19,6), 0 * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION\
+      \ BY H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), L.GrssProfit - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, L.StockPrice AS Maliyet\n          FROM dbo.ORIN\
+      \ H INNER JOIN dbo.RIN1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION ALL SELECT N'Sipariş' AS Tur, 1 AS Yon,\
+      \ H.DocDate, H.DocEntry, H.DocNum, H.CardCode,\n            H.SlpCode, L.LineNum, L.ItemCode, L.AcctCode, L.UomCode,\
+      \ L.Quantity, CASE WHEN H.DocStatus = 'O' AND L.LineStatus = 'O' THEN L.OpenQty ELSE 0 END AS AcikMiktar,\n        \
+      \    CONVERT(decimal(19,6), L.LineTotal * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION\
+      \ BY H.DocEntry),0),0))) AS Net,\n            CONVERT(decimal(19,6), CASE WHEN H.DocStatus = 'O' AND L.LineStatus =\
+      \ 'O' THEN L.OpenSum ELSE 0 END * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY\
+      \ H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), 0 - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, 0 AS Maliyet\n          FROM dbo.ORDR H INNER\
+      \ JOIN dbo.RDR1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N') X LEFT JOIN dbo.OCRD C ON C.CardCode=X.CardCode LEFT\
+      \ JOIN dbo.OSLP P ON P.SlpCode=X.SlpCode"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: BelgeNo
+    tip: int64
+    ozet: none
+  - ad: BelgeKimlik
+    ozet: none
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: KayitAnahtari
+    ozet: none
+  - ad: BelgeTuru
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: UrunKod
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: SatisElemaniKod
+    tip: int64
+    ozet: none
+  - ad: SatisElemaniKey
+    tip: int64
+    ozet: none
+  - ad: SatisElemani
+    ozet: none
+  - ad: Birim
+    ozet: none
+  - ad: NetSatis
+    tip: decimal
+  - ad: AcikSiparis
+    tip: decimal
+  - ad: Siparis
+    tip: decimal
+  - ad: BrutKar
+    tip: decimal
+  - ad: MaliyetliNet
+    tip: decimal
+  - ad: NetFaturaMiktar
+    tip: decimal
+  - ad: SiparisMiktar
+    tip: decimal
+  - ad: AcikSiparisMiktar
+    tip: decimal
+  - ad: SatirAdedi
+    tip: int64
+  olculer:
+  - ad: Yerel net satış · satır
+    ifade: SUM(Satis[NetSatis])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel satış faturası · satır
+    ifade: CALCULATE([Yerel net satış · satır], KEEPFILTERS(Satis[BelgeTuru] = "Fatura"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel satış iadesi · satır
+    ifade: -CALCULATE([Yerel net satış · satır], KEEPFILTERS(Satis[BelgeTuru] = "İade"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel açık satış siparişi
+    ifade: SUM(Satis[AcikSiparis])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel satır brüt kârı
+    ifade: SUM(Satis[BrutKar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel satır brüt kâr oranı
+    ifade: DIVIDE([Yerel satır brüt kârı], [Yerel net satış · satır])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Satış faturası adedi
+    ifade: CALCULATE(DISTINCTCOUNT(Satis[BelgeKimlik]), KEEPFILTERS(Satis[BelgeTuru] = "Fatura"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama yerel fatura · satır
+    ifade: DIVIDE([Yerel satış faturası · satır], [Satış faturası adedi])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Satış yapan muhatap
+    ifade: CALCULATE(DISTINCTCOUNT(Satis[MuhatapKey]), KEEPFILTERS(Satis[BelgeTuru] IN {"Fatura", "İade"}))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Satış belge satırı
+    ifade: COUNTROWS(Satis)
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Net satış
+    ifade: SUM(Satis[NetSatis])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Brüt kâr marjı
+    ifade: DIVIDE(SUM(Satis[BrutKar]),SUM(Satis[MaliyetliNet]))
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Maliyet kapsamı
+    ifade: DIVIDE(SUM(Satis[MaliyetliNet]), [Net satış])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Açık satış siparişi
+    ifade: SUM(Satis[AcikSiparis])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: İlk 10 müşteri payı
+    ifade: "VAR T = ADDCOLUMNS(VALUES(MuhatapBoyut[MuhatapKey]), \"@s\", [Net satış])\n            RETURN DIVIDE(SUMX(TOPN(10,\
+      \ T, [@s], DESC), [@s]), [Net satış])"
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Kümülatif satış payı
+    ifade: "VAR mevcut = [Net satış] VAR T = FILTER(ADDCOLUMNS(ALLSELECTED(MuhatapBoyut[Muhatap]), \"@s\", [Net satış]), [@s]\
+      \ > 0)\n            RETURN IF(mevcut > 0, DIVIDE(SUMX(FILTER(T, [@s] >= mevcut), [@s]), SUMX(T, [@s])))"
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Müşteri ABC sınıfı
+    ifade: "VAR mevcut = [Net satış] VAR T = FILTER(ADDCOLUMNS(ALLSELECTED(MuhatapBoyut[Muhatap]), \"@s\", [Net satış]), [@s]\
+      \ > 0)\n            VAR toplam = SUMX(T, [@s]) VAR onceki = DIVIDE(COALESCE(SUMX(FILTER(T, [@s] > mevcut), [@s]), 0),\
+      \ toplam)\n            RETURN IF(mevcut > 0, IF(onceki < 0.8, \"A\", IF(onceki < 0.95, \"B\", \"C\")))"
+    klasor: SAP Business One
+  - ad: ABC müşteri sayısı
+    ifade: "VAR T = FILTER(ADDCOLUMNS(ALLSELECTED(MuhatapBoyut[Muhatap]), \"@s\", [Net satış]), [@s] > 0) VAR toplam = SUMX(T,\
+      \ [@s])\n            VAR K = ADDCOLUMNS(T, \"@onceki\", VAR mevcut = [@s] RETURN DIVIDE(COALESCE(SUMX(FILTER(T, [@s]\
+      \ > mevcut), [@s]), 0), toplam))\n            VAR alt = MIN(MusteriABC[Alt]) VAR ust = MAX(MusteriABC[Ust])\n      \
+      \      RETURN COALESCE(COUNTROWS(FILTER(K, [@onceki] >= alt && [@onceki] < ust)), 0)"
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Müşteri analiz tarihi
+    ifade: IF(ISFILTERED(Tarih), MAX(Tarih[Tarih]), MAX(MusteriSegmenti[AnalizTarihi]))
+    klasor: SAP Business One
+  - ad: Analiz tarihine kadar son satış
+    ifade: "VAR refGun = [Müşteri analiz tarihi]\n            RETURN CALCULATE(MAX(Satis[Tarih]), REMOVEFILTERS(Tarih), Satis[Tarih]\
+      \ <= refGun, Satis[BelgeTuru] = \"Fatura\")"
+    klasor: SAP Business One
+  - ad: Müşteri segmenti
+    ifade: "VAR son = [Analiz tarihine kadar son satış]\n            VAR gun = DATEDIFF(son, [Müşteri analiz tarihi], DAY)\n\
+      \            RETURN IF(NOT ISBLANK(son), MAXX(FILTER(ALL(MusteriSegmenti),\n                MusteriSegmenti[Alt] <=\
+      \ gun && gun <= MusteriSegmenti[Ust]), MusteriSegmenti[Segment]))"
+    klasor: SAP Business One
+  - ad: Segment müşteri sayısı
+    ifade: "VAR refGun = [Müşteri analiz tarihi]\n    VAR T = ADDCOLUMNS(VALUES(MuhatapBoyut[MuhatapKey]), \"@son\",\n   \
+      \     CALCULATE(MAX(Satis[Tarih]), REMOVEFILTERS(Tarih), Satis[Tarih] <= refGun, Satis[BelgeTuru] = \"Fatura\"))\n \
+      \   VAR alt = MIN(MusteriSegmenti[Alt]) VAR ust = MAX(MusteriSegmenti[Ust])\n            RETURN COALESCE(COUNTROWS(FILTER(T,\
+      \ NOT ISBLANK([@son]) &&\n            DATEDIFF([@son],refGun,DAY) >= alt && DATEDIFF([@son],refGun,DAY) <= ust)), 0)"
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Risk altındaki müşteri
+    ifade: "VAR refGun = [Müşteri analiz tarihi]\n    VAR T = ADDCOLUMNS(VALUES(MuhatapBoyut[MuhatapKey]), \"@son\",\n   \
+      \     CALCULATE(MAX(Satis[Tarih]), REMOVEFILTERS(Tarih), Satis[Tarih] <= refGun, Satis[BelgeTuru] = \"Fatura\"))\n \
+      \   \n            RETURN COALESCE(COUNTROWS(FILTER(T, NOT ISBLANK([@son]) && DATEDIFF([@son],refGun,DAY) >= 181)), 0)"
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Faturalı müşteri
+    ifade: CALCULATE(DISTINCTCOUNT(Satis[MuhatapKey]), KEEPFILTERS(Satis[BelgeTuru] = "Fatura"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Yeni faturalı müşteri
+    ifade: VAR Ilk = MIN(Tarih[Tarih]) VAR Son = MAX(Tarih[Tarih]) RETURN CALCULATE([Faturalı müşteri], KEEPFILTERS(MuhatapBoyut[IlkSatisTarihi]
+      >= Ilk), KEEPFILTERS(MuhatapBoyut[IlkSatisTarihi] <= Son))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Müşteri başına net satış
+    ifade: DIVIDE([Net satış], [Faturalı müşteri])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Son satış tarihi
+    ifade: CALCULATE(MAX(Satis[Tarih]), KEEPFILTERS(Satis[BelgeTuru] = "Fatura"))
+    klasor: SAP Business One
+- ad: Satinalma
+  kaynak:
+    katman: veri
+    tablo: Satinalma
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date,X.DocDate) AS Tarih, CONVERT(char(7),X.DocDate,120) AS Donem,\n       X.DocNum\
+      \ AS BelgeNo, CONCAT(X.Tur, ':', X.DocEntry) AS BelgeKimlik, X.LineNum AS SatirNo,\n       CONCAT(X.Tur, ':', X.DocEntry,\
+      \ ':', X.LineNum) AS KayitAnahtari, X.Tur AS BelgeTuru,\n       X.CardCode AS MuhatapKod, X.CardCode AS MuhatapKey,\
+      \ CONCAT(X.CardCode,N' · ',C.CardName) AS Muhatap,\n       X.ItemCode AS UrunKod, COALESCE(X.ItemCode,'') AS UrunKey,\
+      \ X.AcctCode AS HesapKod,\n       X.SlpCode AS SatisElemaniKod, X.SlpCode AS SatisElemaniKey, COALESCE(P.SlpName,N'Atanmamış')\
+      \ AS SatisElemani,\n       X.UomCode AS Birim, CASE WHEN X.Tur=N'Fatura' THEN X.Net ELSE 0 END AS FaturaTutar, CASE\
+      \ WHEN X.Tur IN (N'Fatura',N'İade') THEN X.Yon * X.Net ELSE 0 END AS NetAlis,\n          CASE WHEN X.Tur=N'Mal Girişi'\
+      \ THEN X.Net ELSE 0 END AS MalGirisTutar,\n          X.AcikNet AS AcikSiparisTutar, CASE WHEN X.Tur=N'Sipariş' THEN\
+      \ X.Net ELSE 0 END AS SiparisTutar,\n          CASE WHEN X.Tur=N'Fatura' THEN X.Quantity ELSE 0 END AS FaturaMiktar,\
+      \ CASE WHEN X.Tur=N'Sipariş' THEN X.Quantity ELSE 0 END AS SiparisMiktar,\n       X.AcikMiktar AS AcikSiparisMiktar,\
+      \ 1 AS SatirAdedi\n       FROM (SELECT N'Fatura' AS Tur, 1 AS Yon, H.DocDate, H.DocEntry, H.DocNum, H.CardCode,\n  \
+      \          H.SlpCode, L.LineNum, L.ItemCode, L.AcctCode, L.UomCode, L.Quantity, 0 AS AcikMiktar,\n            CONVERT(decimal(19,6),\
+      \ L.LineTotal * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)))\
+      \ AS Net,\n            CONVERT(decimal(19,6), 0 * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION\
+      \ BY H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), 0 - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, 0 AS Maliyet\n          FROM dbo.OPCH H INNER\
+      \ JOIN dbo.PCH1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION ALL SELECT N'İade' AS Tur, -1 AS Yon, H.DocDate,\
+      \ H.DocEntry, H.DocNum, H.CardCode,\n            H.SlpCode, L.LineNum, L.ItemCode, L.AcctCode, L.UomCode, L.Quantity,\
+      \ 0 AS AcikMiktar,\n            CONVERT(decimal(19,6), L.LineTotal * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal)\
+      \ OVER(PARTITION BY H.DocEntry),0),0))) AS Net,\n            CONVERT(decimal(19,6), 0 * (1 - COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), 0\
+      \ - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS\
+      \ Kar, 0 AS Maliyet\n          FROM dbo.ORPC H INNER JOIN dbo.RPC1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION\
+      \ ALL SELECT N'Mal Girişi' AS Tur, 1 AS Yon, H.DocDate, H.DocEntry, H.DocNum, H.CardCode,\n            H.SlpCode, L.LineNum,\
+      \ L.ItemCode, L.AcctCode, L.UomCode, L.Quantity, 0 AS AcikMiktar,\n            CONVERT(decimal(19,6), L.LineTotal *\
+      \ (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0))) AS Net,\n \
+      \           CONVERT(decimal(19,6), 0 * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION\
+      \ BY H.DocEntry),0),0))) AS AcikNet,\n            CONVERT(decimal(19,6), 0 - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, 0 AS Maliyet\n          FROM dbo.OPDN H INNER\
+      \ JOIN dbo.PDN1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION ALL SELECT N'Sipariş' AS Tur, 1 AS Yon, H.DocDate,\
+      \ H.DocEntry, H.DocNum, H.CardCode,\n            H.SlpCode, L.LineNum, L.ItemCode, L.AcctCode, L.UomCode, L.Quantity,\
+      \ CASE WHEN H.DocStatus = 'O' AND L.LineStatus = 'O' THEN L.OpenQty ELSE 0 END AS AcikMiktar,\n            CONVERT(decimal(19,6),\
+      \ L.LineTotal * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)))\
+      \ AS Net,\n            CONVERT(decimal(19,6), CASE WHEN H.DocStatus = 'O' AND L.LineStatus = 'O' THEN L.OpenSum ELSE\
+      \ 0 END * (1 - COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0))) AS\
+      \ AcikNet,\n            CONVERT(decimal(19,6), 0 - L.LineTotal * COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal)\
+      \ OVER(PARTITION BY H.DocEntry),0),0)) AS Kar, 0 AS Maliyet\n          FROM dbo.OPOR H INNER JOIN dbo.POR1 L ON L.DocEntry=H.DocEntry\
+      \ WHERE H.CANCELED='N') X LEFT JOIN dbo.OCRD C ON C.CardCode=X.CardCode LEFT JOIN dbo.OSLP P ON P.SlpCode=X.SlpCode"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: BelgeNo
+    tip: int64
+    ozet: none
+  - ad: BelgeKimlik
+    ozet: none
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: KayitAnahtari
+    ozet: none
+  - ad: BelgeTuru
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: UrunKod
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: SatisElemaniKod
+    tip: int64
+    ozet: none
+  - ad: SatisElemaniKey
+    tip: int64
+    ozet: none
+  - ad: SatisElemani
+    ozet: none
+  - ad: Birim
+    ozet: none
+  - ad: FaturaTutar
+    tip: decimal
+  - ad: NetAlis
+    tip: decimal
+  - ad: MalGirisTutar
+    tip: decimal
+  - ad: AcikSiparisTutar
+    tip: decimal
+  - ad: SiparisTutar
+    tip: decimal
+  - ad: FaturaMiktar
+    tip: decimal
+  - ad: SiparisMiktar
+    tip: decimal
+  - ad: AcikSiparisMiktar
+    tip: decimal
+  - ad: SatirAdedi
+    tip: int64
+  olculer:
+  - ad: Yerel alış faturası · satır
+    ifade: SUM(Satinalma[FaturaTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel açık satınalma siparişi
+    ifade: SUM(Satinalma[AcikSiparisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Yerel satınalma siparişi
+    ifade: SUM(Satinalma[SiparisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Alış faturaları
+    ifade: SUM(Satinalma[FaturaTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Mal girişi tutarı
+    ifade: SUM(Satinalma[MalGirisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Açık satınalma siparişi
+    ifade: SUM(Satinalma[AcikSiparisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Sipariş karşılama oranı
+    ifade: 1 - DIVIDE([Açık satınalma siparişi], [Yerel satınalma siparişi], 1)
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Satınalma belge tutarı
+    ifade: '[Mal girişi tutarı] + [Alış faturaları] + [Yerel satınalma siparişi]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Açık sipariş toplamı
+    ifade: '[Açık satış siparişi] + [Açık satınalma siparişi]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: Firsat
+  kaynak:
+    katman: veri
+    tablo: Firsat
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, O.CardCode AS MuhatapKey,O.SlpCode AS SatisElemaniKey,\n             CONVERT(date,T.Gun) AS\
+      \ Tarih, CONVERT(char(7),T.Gun,120) AS Donem, O.OpprId AS FirsatNo,O.CardCode AS MuhatapKod,\n             CONCAT(O.CardCode,N'\
+      \ · ',C.CardName) AS Muhatap, O.SlpCode AS SatisElemaniKod,COALESCE(P.SlpName,N'Atanmamış') AS SatisElemani,\n     \
+      \        COALESCE(S.Descript,N'Belirsiz') AS Asama,COALESCE(R.Descript,N'Belirtilmemiş') AS Kaynak,COALESCE(I.IndName,N'Belirtilmemiş')\
+      \ AS Sektor,\n             CASE O.Status WHEN 'O' THEN N'Açık' WHEN 'W' THEN N'Kazanıldı' WHEN 'L' THEN N'Kaybedildi'\
+      \ ELSE N'Diğer' END AS Durum,\n             O.MaxSumLoc AS Tutar,O.WtSumLoc AS AgirlikliTutar, CASE WHEN O.Status='O'\
+      \ THEN O.MaxSumLoc ELSE 0 END AS AcikTutar,\n             1 AS Adet,CASE WHEN O.Status='O' THEN 1 ELSE 0 END AS AcikAdet,DATEDIFF(day,O.OpenDate,O.CloseDate)\
+      \ AS DonguGun,\n             O.Name AS FirsatAdi,B.DocNum AS SiparisNo,B.BelgeKimlik AS BagliBelgeKimlik\n         \
+      \    FROM dbo.OOPR O LEFT JOIN dbo.OCRD C ON C.CardCode=O.CardCode LEFT JOIN dbo.OSLP P ON P.SlpCode=O.SlpCode\n   \
+      \          LEFT JOIN dbo.OOST S ON S.Num=O.StepLast LEFT JOIN dbo.OOSR R ON R.Num=O.Source LEFT JOIN dbo.OOND I ON I.IndCode=O.Industry\n\
+      \             LEFT JOIN (SELECT P.OpprId, H.DocNum, CONCAT(N'Sipariş:', H.DocEntry) AS BelgeKimlik\n        FROM (SELECT\
+      \ P.*, ROW_NUMBER() OVER (PARTITION BY P.OpprId ORDER BY P.DocNumber DESC,P.Line DESC) AS rn\n              FROM dbo.OPR1\
+      \ P WHERE P.ObjType='17') P\n        JOIN dbo.ORDR H ON H.DocEntry=P.DocId OR (COALESCE(P.DocId,0)<=0 AND H.DocNum=P.DocNumber\n\
+      \             AND NOT EXISTS (SELECT 1 FROM dbo.ORDR H2 WHERE H2.DocNum=P.DocNumber AND H2.DocEntry<>H.DocEntry))\n\
+      \        WHERE P.rn=1 AND H.CANCELED='N') B ON O.OpprId=B.OpprId AND O.Status='W'\n             CROSS APPLY (VALUES\
+      \ (CASE WHEN O.Status='O' THEN O.PredDate ELSE O.CloseDate END)) T(Gun)"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: SatisElemaniKey
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: FirsatNo
+    tip: int64
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: SatisElemaniKod
+    tip: int64
+    ozet: none
+  - ad: SatisElemani
+    ozet: none
+  - ad: Asama
+    ozet: none
+  - ad: Kaynak
+    ozet: none
+  - ad: Sektor
+    ozet: none
+  - ad: Durum
+    ozet: none
+  - ad: Tutar
+    tip: decimal
+  - ad: AgirlikliTutar
+    tip: decimal
+  - ad: AcikTutar
+    tip: decimal
+  - ad: Adet
+    tip: int64
+  - ad: AcikAdet
+    tip: int64
+  - ad: DonguGun
+    tip: int64
+  - ad: FirsatAdi
+    ozet: none
+  - ad: SiparisNo
+    tip: int64
+    ozet: none
+  - ad: BagliBelgeKimlik
+    ozet: none
+  olculer:
+  - ad: Demo fırsat sayısı
+    ifade: COUNTROWS(Firsat)
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Demo açık fırsat sayısı
+    ifade: SUM(Firsat[AcikAdet])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Demo açık fırsat tutarı
+    ifade: SUM(Firsat[AcikTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Demo ağırlıklı fırsat tutarı
+    ifade: SUM(Firsat[AgirlikliTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kazanılan tutar
+    ifade: CALCULATE(SUM(Firsat[Tutar]), KEEPFILTERS(Firsat[Durum] = "Kazanıldı"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kaybedilen tutar
+    ifade: CALCULATE(SUM(Firsat[Tutar]), KEEPFILTERS(Firsat[Durum] = "Kaybedildi"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kazanılan fırsat sayısı
+    ifade: CALCULATE(COUNTROWS(Firsat), KEEPFILTERS(Firsat[Durum] = "Kazanıldı"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Kaybedilen fırsat sayısı
+    ifade: CALCULATE(COUNTROWS(Firsat), KEEPFILTERS(Firsat[Durum] = "Kaybedildi"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Kazanma oranı
+    ifade: DIVIDE([Kazanılan fırsat sayısı], [Kazanılan fırsat sayısı] + [Kaybedilen fırsat sayısı])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Beklenen açık gelir
+    ifade: CALCULATE(SUM(Firsat[AgirlikliTutar]), KEEPFILTERS(Firsat[Durum] = "Açık"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Ortalama satış döngüsü
+    ifade: CALCULATE(AVERAGE(Firsat[DonguGun]), KEEPFILTERS(Firsat[Durum] <> "Açık"))
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: Bağlı sipariş tutarı
+    ifade: "VAR Siparisler = CALCULATETABLE(VALUES(Firsat[BagliBelgeKimlik]), KEEPFILTERS(Firsat[Durum] = \"Kazanıldı\"))\n\
+      \        RETURN CALCULATE(SUM(Satis[Siparis]), REMOVEFILTERS(Tarih), REMOVEFILTERS(MuhatapBoyut),\n                \
+      \         REMOVEFILTERS(SatisTemsilcisi), TREATAS(Siparisler, Satis[BelgeKimlik]))"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Bağlı açık sipariş
+    ifade: "VAR Siparisler = CALCULATETABLE(VALUES(Firsat[BagliBelgeKimlik]), KEEPFILTERS(Firsat[Durum] = \"Kazanıldı\"))\n\
+      \        RETURN CALCULATE(SUM(Satis[AcikSiparis]), REMOVEFILTERS(Tarih), REMOVEFILTERS(MuhatapBoyut),\n            \
+      \             REMOVEFILTERS(SatisTemsilcisi), TREATAS(Siparisler, Satis[BelgeKimlik]))"
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Teslim edilen sipariş
+    ifade: '[Bağlı sipariş tutarı] - [Bağlı açık sipariş]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: FirsatAsama
+  kaynak:
+    katman: veri
+    tablo: FirsatAsama
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT DISTINCT P.OpprId AS FirsatNo, COALESCE(S.Descript,N'Belirsiz') AS Asama\n             FROM dbo.OPR1 P LEFT\
+      \ JOIN dbo.OOST S ON S.Num=P.Step_Id"
+  sutunlar:
+  - ad: FirsatNo
+    tip: int64
+    ozet: none
+  - ad: Asama
+    ozet: none
+  olculer:
+  - ad: Aşamaya ulaşan fırsat
+    ifade: DISTINCTCOUNT(FirsatAsama[FirsatNo])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: FirsatDonusum
+  kaynak:
+    katman: veri
+    tablo: FirsatDonusum
+  sorgu:
+    kaynak: sap-b1-company
+    sql: SELECT Adim FROM (VALUES (N'Kazanılan fırsat'),(N'Siparişe bağlanan'),(N'Teslim edilen')) D(Adim)
+  sutunlar:
+  - ad: Adim
+    ozet: none
+  olculer:
+  - ad: Dönüşüm tutarı
+    ifade: SWITCH(SELECTEDVALUE(FirsatDonusum[Adim]), "Kazanılan fırsat", [Kazanılan tutar], "Siparişe bağlanan", [Bağlı sipariş
+      tutarı], "Teslim edilen", [Teslim edilen sipariş])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: Muhatap
+  kaynak:
+    katman: veri
+    tablo: Muhatap
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, C.MuhatapKod AS MuhatapKey,C.* FROM (\n        SELECT C.CardCode AS MuhatapKod, CONCAT(C.CardCode,\
+      \ N' · ', C.CardName) AS Muhatap,\n               CASE C.CardType WHEN 'C' THEN N'Müşteri' WHEN 'S' THEN N'Tedarikçi'\n\
+      \                    WHEN 'L' THEN N'Aday' ELSE N'Diğer' END AS Tur,\n               CONVERT(float, COALESCE(C.Balance,\
+      \ 0)) AS Bakiye,\n               CONVERT(float, CASE WHEN C.CardType = 'C' AND C.Balance > 0 THEN C.Balance ELSE 0 END)\
+      \ AS MusteriAlacak,\n               CONVERT(float, CASE WHEN C.CardType = 'S' AND C.Balance < 0 THEN -C.Balance ELSE\
+      \ 0 END) AS TedarikciBorc,\n               CONVERT(bigint, 1) AS Adet,\n               CONVERT(bigint, CASE WHEN C.CardType\
+      \ = 'C' THEN 1 ELSE 0 END) AS MusteriAdet,\n               CONVERT(bigint, CASE WHEN C.CardType = 'S' THEN 1 ELSE 0\
+      \ END) AS TedarikciAdet\n        FROM dbo.OCRD C\n        WHERE C.CardName IS NOT NULL\n    ) C"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: Tur
+    ozet: none
+  - ad: Bakiye
+    tip: double
+  - ad: MusteriAlacak
+    tip: double
+  - ad: TedarikciBorc
+    tip: double
+  - ad: Adet
+    tip: int64
+  - ad: MusteriAdet
+    tip: int64
+  - ad: TedarikciAdet
+    tip: int64
+- ad: Aktivite
+  kaynak:
+    katman: veri
+    tablo: Aktivite
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Gunler AS (\n             SELECT DISTINCT CONVERT(date,J.RefDate) AS Gun FROM dbo.JDT1 L JOIN dbo.OJDT J ON\
+      \ J.TransId=L.TransId\n             JOIN dbo.OCRD C ON C.CardCode=L.ShortName WHERE L.ShortName<>L.Account),\n     \
+      \        Sirali AS (SELECT Gun,LAG(Gun) OVER(ORDER BY Gun) AS Onceki FROM Gunler),\n             Analiz AS (SELECT MAX(Gun)\
+      \ AS Gun FROM Sirali WHERE DATEDIFF(day,Onceki,Gun)<=90)\n             SELECT 1 AS FirmaKod,A.CardCode AS MuhatapKey,A.SlpCode\
+      \ AS SatisElemaniKey,\n             CONVERT(date,A.CntctDate) AS Tarih,CONVERT(char(7),A.CntctDate,120) AS Donem,A.ClgCode\
+      \ AS AktiviteNo,\n             A.CardCode AS MuhatapKod,CONCAT(A.CardCode,N' · ',C.CardName) AS Muhatap,A.SlpCode AS\
+      \ SatisElemaniKod,\n             COALESCE(P.SlpName,N'Atanmamış') AS SatisElemani,CASE A.Action WHEN 'C' THEN N'Telefon'\
+      \ WHEN 'M' THEN N'Toplantı'\n             WHEN 'T' THEN N'Görev' WHEN 'E' THEN N'Not' WHEN 'P' THEN N'Kampanya' ELSE\
+      \ N'Diğer' END AS Tur,\n             CASE WHEN A.Closed='Y' THEN N'Tamamlandı' WHEN A.CntctDate>Analiz.Gun OR Analiz.Gun\
+      \ IS NULL THEN N'Planlandı' ELSE N'Gecikmiş' END AS Durum,\n             CASE A.Priority WHEN '2' THEN N'Yüksek' WHEN\
+      \ '0' THEN N'Düşük' ELSE N'Normal' END AS Oncelik,\n             1 AS Adet, CASE WHEN A.Closed='Y' THEN 0 ELSE 1 END\
+      \ AS AcikAdet, CASE WHEN A.Priority='2' THEN 1 ELSE 0 END AS YuksekAdet,\n             O.OpprId AS FirsatNo, COALESCE(K.Name,A.Details,N'')\
+      \ AS Konu,\n             CASE O.Status WHEN 'O' THEN N'Açık' WHEN 'W' THEN N'Kazanıldı' WHEN 'L' THEN N'Kaybedildi'\
+      \ ELSE N'Fırsat yok' END AS FirsatSonucu\n             FROM dbo.OCLG A CROSS JOIN Analiz LEFT JOIN dbo.OCLS K ON K.Code=A.CntctSbjct\n\
+      \             LEFT JOIN dbo.OOPR O ON A.OprId=O.OpprId LEFT JOIN dbo.OCRD C ON C.CardCode=A.CardCode\n             LEFT\
+      \ JOIN dbo.OSLP P ON P.SlpCode=A.SlpCode WHERE COALESCE(A.inactive,'N')='N'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: SatisElemaniKey
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Donem
+    ozet: none
+  - ad: AktiviteNo
+    tip: int64
+    ozet: none
+  - ad: MuhatapKod
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: SatisElemaniKod
+    tip: int64
+    ozet: none
+  - ad: SatisElemani
+    ozet: none
+  - ad: Tur
+    ozet: none
+  - ad: Durum
+    ozet: none
+  - ad: Oncelik
+    ozet: none
+  - ad: Adet
+    tip: int64
+  - ad: AcikAdet
+    tip: int64
+  - ad: YuksekAdet
+    tip: int64
+  - ad: FirsatNo
+    tip: int64
+    ozet: none
+  - ad: Konu
+    ozet: none
+  - ad: FirsatSonucu
+    ozet: none
+  olculer:
+  - ad: Demo aktivite sayısı
+    ifade: COUNTROWS(Aktivite)
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Demo açık aktivite sayısı
+    ifade: SUM(Aktivite[AcikAdet])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Tamamlanan aktivite
+    ifade: '[Demo aktivite sayısı] - [Demo açık aktivite sayısı]'
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Geciken aktivite
+    ifade: CALCULATE(COUNTROWS(Aktivite), KEEPFILTERS(Aktivite[Durum] = "Gecikmiş"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Planlanan aktivite
+    ifade: CALCULATE(COUNTROWS(Aktivite), KEEPFILTERS(Aktivite[Durum] = "Planlandı"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Tamamlanma oranı
+    ifade: DIVIDE([Tamamlanan aktivite], [Tamamlanan aktivite] + [Geciken aktivite])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Fırsat başına aktivite
+    ifade: DIVIDE(CALCULATE(COUNTROWS(Aktivite), KEEPFILTERS(Aktivite[FirsatNo] > 0)), CALCULATE(DISTINCTCOUNT(Aktivite[FirsatNo]),
+      KEEPFILTERS(Aktivite[FirsatNo] > 0)))
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: İlk bekleyen aktivite
+    ifade: CALCULATE(MIN(Aktivite[Tarih]), KEEPFILTERS(Aktivite[Durum] IN {"Gecikmiş","Planlandı"}))
+    klasor: SAP Business One
+- ad: Yaslandirma
+  kaynak:
+    katman: veri
+    tablo: Yaslandirma
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, C.CardCode AS MuhatapKey, CONCAT(C.CardCode,N' · ',C.CardName) AS Muhatap,\n            CONVERT(date,L.DueDate)\
+      \ AS VadeTarihi, L.BalDueDeb-L.BalDueCred AS AcikBakiye,\n            CASE WHEN L.DueDate IS NULL THEN N'Vadesiz' WHEN\
+      \ DATEDIFF(day,L.DueDate,GETDATE())<=0 THEN N'Vadesi gelmedi'\n                 WHEN DATEDIFF(day,L.DueDate,GETDATE())<=30\
+      \ THEN N'01–30 gün' WHEN DATEDIFF(day,L.DueDate,GETDATE())<=60 THEN N'31–60 gün'\n                 WHEN DATEDIFF(day,L.DueDate,GETDATE())<=90\
+      \ THEN N'61–90 gün' ELSE N'90+ gün' END AS VadeGrubu\n            FROM dbo.JDT1 L JOIN dbo.OCRD C ON C.CardCode=L.ShortName\n\
+      \            WHERE C.CardType='C' AND L.ShortName<>L.Account AND L.BalDueDeb<>L.BalDueCred"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: Muhatap
+    ozet: none
+  - ad: VadeTarihi
+    tip: date
+    ozet: none
+  - ad: AcikBakiye
+    tip: decimal
+  - ad: VadeGrubu
+    ozet: none
+  olculer:
+  - ad: Açık müşteri alacağı
+    ifade: CALCULATE(SUM(Yaslandirma[AcikBakiye]), KEEPFILTERS(Yaslandirma[AcikBakiye] > 0))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Açık müşteri alacak kaydı
+    ifade: -CALCULATE(SUM(Yaslandirma[AcikBakiye]), KEEPFILTERS(Yaslandirma[AcikBakiye] < 0))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Vadesi geçmiş alacak
+    ifade: CALCULATE([Açık müşteri alacağı], KEEPFILTERS(Yaslandirma[VadeGrubu] IN {"01–30 gün", "31–60 gün", "61–90 gün",
+      "90+ gün"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Gecikmiş alacak oranı
+    ifade: DIVIDE([Vadesi geçmiş alacak], [Açık müşteri alacağı])
+    bicim: 0.0%
+    klasor: SAP Business One
+- ad: Mutabakat
+  kaynak:
+    katman: veri
+    tablo: Mutabakat
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Belgeler AS (SELECT CONVERT(date,H.DocDate) AS Tarih,L.AcctCode AS HesapKod,\n        CONVERT(decimal(19,6),1\
+      \ * L.LineTotal*(1-COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)))\
+      \ AS Belge\n        FROM dbo.OINV H JOIN dbo.INV1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N' UNION ALL SELECT CONVERT(date,H.DocDate)\
+      \ AS Tarih,L.AcctCode AS HesapKod,\n        CONVERT(decimal(19,6),-1 * L.LineTotal*(1-COALESCE(CONVERT(float,H.DiscSum)\
+      \ / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0))) AS Belge\n        FROM dbo.ORIN H JOIN dbo.RIN1 L\
+      \ ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N')\n        SELECT 1 AS FirmaKod, X.Tarih,X.HesapKod,SUM(X.Belge) AS Belge,SUM(X.Muhasebe)\
+      \ AS Muhasebe\n        FROM (SELECT Tarih,HesapKod,Belge,0 AS Muhasebe FROM Belgeler UNION ALL SELECT CONVERT(date,J.RefDate),L.Account,0,SUM(L.Credit-L.Debit)\n\
+      \        FROM dbo.JDT1 L JOIN dbo.OJDT J ON L.TransId=J.TransId\n        WHERE J.TransType IN ('13','14') AND LEFT(L.Account,3)\
+      \ IN (SELECT LEFT(HesapKod,3) FROM Belgeler)\n        GROUP BY CONVERT(date,J.RefDate),L.Account) X GROUP BY X.Tarih,X.HesapKod"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: Belge
+    tip: decimal
+  - ad: Muhasebe
+    tip: decimal
+  olculer:
+  - ad: Belge satış tutarı
+    ifade: SUM(Mutabakat[Belge])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe satış tutarı
+    ifade: SUM(Mutabakat[Muhasebe])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Muhasebe farkı
+    ifade: '[Belge satış tutarı] - [Muhasebe satış tutarı]'
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: AlisMutabakat
+  kaynak:
+    katman: veri
+    tablo: AlisMutabakat
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Belgeler AS (SELECT CONVERT(date,H.DocDate) AS Tarih,L.AcctCode AS HesapKod,\n        CONVERT(decimal(19,6),1\
+      \ * L.LineTotal*(1-COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)))\
+      \ AS Belge\n        FROM dbo.OPCH H JOIN dbo.PCH1 L ON L.DocEntry=H.DocEntry WHERE H.CANCELED='N')\n        SELECT 1\
+      \ AS FirmaKod, X.Tarih,X.HesapKod,SUM(X.Belge) AS Belge,SUM(X.Muhasebe) AS Muhasebe\n        FROM (SELECT Tarih,HesapKod,Belge,0\
+      \ AS Muhasebe FROM Belgeler UNION ALL SELECT CONVERT(date,J.RefDate),L.Account,0,SUM(L.Debit-L.Credit)\n        FROM\
+      \ dbo.JDT1 L JOIN dbo.OJDT J ON L.TransId=J.TransId\n        WHERE J.TransType IN ('18','19') AND LEFT(L.Account,3)\
+      \ IN (SELECT LEFT(HesapKod,3) FROM Belgeler)\n        GROUP BY CONVERT(date,J.RefDate),L.Account) X GROUP BY X.Tarih,X.HesapKod"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: Belge
+    tip: decimal
+  - ad: Muhasebe
+    tip: decimal
+  olculer:
+  - ad: Alış muhasebe tutarı
+    ifade: SUM(AlisMutabakat[Muhasebe])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Alış mutabakat farkı
+    ifade: SUM(AlisMutabakat[Belge]) - [Alış muhasebe tutarı]
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: MusteriABC
+  kaynak:
+    katman: veri
+    tablo: MusteriABC
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT S.Sira, S.Sinif, S.Alt, S.Ust FROM dbo.OADM C CROSS JOIN (VALUES\n        (1,N'A · satışın ilk %80 kısmı',0.00,0.80),(2,N'B\
+      \ · sonraki %15',0.80,0.95),\n        (3,N'C · son %5',0.95,2.00)) S(Sira,Sinif,Alt,Ust)"
+  sutunlar:
+  - ad: Sira
+    tip: int64
+  - ad: Sinif
+    ozet: none
+    siralama_sutunu: Sira
+  - ad: Alt
+    tip: decimal
+  - ad: Ust
+    tip: decimal
+- ad: MusteriSegmenti
+  kaynak:
+    katman: veri
+    tablo: MusteriSegmenti
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Gunler AS (\n        SELECT DISTINCT CONVERT(date,J.RefDate) AS Gun FROM dbo.OJDT J JOIN dbo.JDT1 L ON L.TransId=J.TransId\n\
+      \        JOIN dbo.OCRD C ON C.CardCode=L.ShortName WHERE L.ShortName<>L.Account AND J.RefDate IS NOT NULL),\n      \
+      \  Aralik AS (SELECT Gun,LAG(Gun) OVER(ORDER BY Gun) AS Onceki FROM Gunler),\n        Varsayilan AS (SELECT MAX(CASE\
+      \ WHEN DATEDIFF(day,Onceki,Gun)<=90 THEN Gun END) AS AnalizTarihi FROM Aralik)\n        SELECT S.Sira,S.Segment,S.Alt,S.Ust,V.AnalizTarihi\
+      \ FROM Varsayilan V CROSS JOIN (VALUES\n          (1,N'Aktif (0–90 gün)',0,90),(2,N'Yavaşlayan (91–180 gün)',91,180),\n\
+      \          (3,N'Risk altında (181–365 gün)',181,365),(4,N'Kayıp (365+ gün)',366,100000)) S(Sira,Segment,Alt,Ust)"
+  sutunlar:
+  - ad: Sira
+    tip: int64
+  - ad: Segment
+    ozet: none
+    siralama_sutunu: Sira
+  - ad: Alt
+    tip: int64
+  - ad: Ust
+    tip: int64
+  - ad: AnalizTarihi
+    tip: date
+    ozet: none
+- ad: Depo
+  kaynak:
+    katman: veri
+    tablo: Depo
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT W.WhsCode AS DepoKod, CONCAT(W.WhsCode, N' · ', W.WhsName) AS Depo,\n    CASE WHEN W.Inactive = 'Y' THEN\
+      \ N'Pasif' ELSE N'Etkin' END AS DepoDurumu\n    FROM dbo.OWHS W"
+  sutunlar:
+  - ad: DepoKod
+    anahtar: true
+    ozet: none
+  - ad: Depo
+    ozet: none
+  - ad: DepoDurumu
+    ozet: none
+- ad: TahsilatOdeme
+  kaynak:
+    katman: veri
+    tablo: TahsilatOdeme
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, P.DocDate) AS Tarih, N'Tahsilat' AS Yon, P.DocNum AS BelgeNo,\n        CONCAT(N'Tahsilat:',\
+      \ P.DocEntry) AS BelgeKimlik, NULLIF(P.CardCode, N'') AS MuhatapKey,\n        CASE P.DocType WHEN 'C' THEN N'Müşteri'\
+      \ WHEN 'S' THEN N'Tedarikçi' ELSE N'Hesap' END AS KarsiTaraf,\n        M.Yontem AS OdemeSekli, CONVERT(decimal(19,6),\
+      \ M.Tutar) AS Tutar,\n        CONVERT(decimal(19,6),  M.Tutar) AS NakitEtkisi\n      FROM dbo.ORCT P\n      CROSS APPLY\
+      \ (VALUES (N'Nakit', P.CashSum), (N'Çek', P.CheckSum), (N'Havale / EFT', P.TrsfrSum),\n                          (N'Kredi\
+      \ kartı', P.CreditSum)) M(Yontem, Tutar)\n      WHERE P.Canceled = 'N' AND M.Tutar <> 0\n    UNION ALL\n    SELECT 1\
+      \ AS FirmaKod, CONVERT(date, P.DocDate) AS Tarih, N'Ödeme' AS Yon, P.DocNum AS BelgeNo,\n        CONCAT(N'Ödeme:', P.DocEntry)\
+      \ AS BelgeKimlik, NULLIF(P.CardCode, N'') AS MuhatapKey,\n        CASE P.DocType WHEN 'C' THEN N'Müşteri' WHEN 'S' THEN\
+      \ N'Tedarikçi' ELSE N'Hesap' END AS KarsiTaraf,\n        M.Yontem AS OdemeSekli, CONVERT(decimal(19,6), M.Tutar) AS\
+      \ Tutar,\n        CONVERT(decimal(19,6), - M.Tutar) AS NakitEtkisi\n      FROM dbo.OVPM P\n      CROSS APPLY (VALUES\
+      \ (N'Nakit', P.CashSum), (N'Çek', P.CheckSum), (N'Havale / EFT', P.TrsfrSum),\n                          (N'Kredi kartı',\
+      \ P.CreditSum)) M(Yontem, Tutar)\n      WHERE P.Canceled = 'N' AND M.Tutar <> 0"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Yon
+    ozet: none
+  - ad: BelgeNo
+    tip: int64
+    ozet: none
+  - ad: BelgeKimlik
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: KarsiTaraf
+    ozet: none
+  - ad: OdemeSekli
+    ozet: none
+  - ad: Tutar
+    tip: decimal
+  - ad: NakitEtkisi
+    tip: decimal
+  olculer:
+  - ad: Tahsilat
+    ifade: CALCULATE(SUM(TahsilatOdeme[Tutar]), KEEPFILTERS(TahsilatOdeme[Yon] = "Tahsilat"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Ödeme
+    ifade: CALCULATE(SUM(TahsilatOdeme[Tutar]), KEEPFILTERS(TahsilatOdeme[Yon] = "Ödeme"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Net nakit akışı
+    ifade: SUM(TahsilatOdeme[NakitEtkisi])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Tahsilat adedi
+    ifade: CALCULATE(DISTINCTCOUNT(TahsilatOdeme[BelgeKimlik]), KEEPFILTERS(TahsilatOdeme[Yon] = "Tahsilat"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ödeme adedi
+    ifade: CALCULATE(DISTINCTCOUNT(TahsilatOdeme[BelgeKimlik]), KEEPFILTERS(TahsilatOdeme[Yon] = "Ödeme"))
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: TahsilatPerformansi
+  kaynak:
+    katman: veri
+    tablo: TahsilatPerformansi
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, P.DocDate) AS Tarih, I.CardCode AS MuhatapKey,\n    I.DocNum AS FaturaNo, CONVERT(date,\
+      \ I.DocDueDate) AS VadeTarihi,\n    CONVERT(decimal(19,6), R.SumApplied) AS Tutar,\n    DATEDIFF(day, I.DocDate, P.DocDate)\
+      \ AS TahsilatGun,\n    CASE WHEN P.DocDate > I.DocDueDate THEN DATEDIFF(day, I.DocDueDate, P.DocDate) ELSE 0 END AS\
+      \ GecikmeGun,\n    CONVERT(decimal(19,6), R.SumApplied * DATEDIFF(day, I.DocDate, P.DocDate)) AS TutarGun,\n    CONVERT(decimal(19,6),\
+      \ R.SumApplied * CASE WHEN P.DocDate > I.DocDueDate\n        THEN DATEDIFF(day, I.DocDueDate, P.DocDate) ELSE 0 END)\
+      \ AS TutarGecikmeGun,\n    CONVERT(decimal(19,6), CASE WHEN P.DocDate <= I.DocDueDate THEN R.SumApplied ELSE 0 END)\
+      \ AS VadesindeTutar,\n    CASE WHEN P.DocDate <= I.DocDueDate THEN N'Vadesinde' WHEN DATEDIFF(day, I.DocDueDate, P.DocDate)\
+      \ <= 15 THEN N'1–15 gün'\n         WHEN DATEDIFF(day, I.DocDueDate, P.DocDate) <= 30 THEN N'16–30 gün'\n         WHEN\
+      \ DATEDIFF(day, I.DocDueDate, P.DocDate) <= 60 THEN N'31–60 gün' ELSE N'60+ gün' END AS GecikmeGrubu,\n    CASE WHEN\
+      \ P.DocDate <= I.DocDueDate THEN 1 WHEN DATEDIFF(day, I.DocDueDate, P.DocDate) <= 15 THEN 2\n         WHEN DATEDIFF(day,\
+      \ I.DocDueDate, P.DocDate) <= 30 THEN 3\n         WHEN DATEDIFF(day, I.DocDueDate, P.DocDate) <= 60 THEN 4 ELSE 5 END\
+      \ AS GecikmeSira\n    FROM dbo.RCT2 R JOIN dbo.ORCT P ON P.DocEntry = R.DocNum JOIN dbo.OINV I ON I.DocEntry = R.DocEntry\n\
+      \    WHERE P.Canceled = 'N' AND R.InvType = '13'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: FaturaNo
+    tip: int64
+    ozet: none
+  - ad: VadeTarihi
+    tip: date
+    ozet: none
+  - ad: Tutar
+    tip: decimal
+  - ad: TahsilatGun
+    tip: int64
+  - ad: GecikmeGun
+    tip: int64
+  - ad: TutarGun
+    tip: decimal
+  - ad: TutarGecikmeGun
+    tip: decimal
+  - ad: VadesindeTutar
+    tip: decimal
+  - ad: GecikmeGrubu
+    ozet: none
+    siralama_sutunu: GecikmeSira
+  - ad: GecikmeSira
+    tip: int64
+  olculer:
+  - ad: Faturaya uygulanan tahsilat
+    ifade: SUM(TahsilatPerformansi[Tutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Ortalama tahsilat süresi
+    ifade: DIVIDE(SUM(TahsilatPerformansi[TutarGun]), SUM(TahsilatPerformansi[Tutar]))
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Ortalama tahsilat gecikmesi
+    ifade: DIVIDE(SUM(TahsilatPerformansi[TutarGecikmeGun]), SUM(TahsilatPerformansi[Tutar]))
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Vadesinde tahsilat oranı
+    ifade: DIVIDE(SUM(TahsilatPerformansi[VadesindeTutar]), SUM(TahsilatPerformansi[Tutar]))
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Tahsil edilen fatura
+    ifade: DISTINCTCOUNT(TahsilatPerformansi[FaturaNo])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Vadesi geçmiş tahsilat
+    ifade: CALCULATE([Faturaya uygulanan tahsilat], KEEPFILTERS(TahsilatPerformansi[GecikmeGrubu] <> "Vadesinde"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: Cek
+  kaynak:
+    katman: veri
+    tablo: Cek
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, C.CheckDate) AS Tarih, C.CheckKey AS CekKey, C.CheckNum AS CekNo,\n    COALESCE(NULLIF(C.BankCode,\
+      \ N''), N'Belirtilmemiş') AS Banka, NULLIF(C.CardCode, N'') AS MuhatapKey,\n    CONVERT(decimal(19,6), C.CheckSum) AS\
+      \ Tutar,\n    CASE WHEN C.Deposited = 'Y' THEN N'Bankaya verildi' ELSE N'Portföyde' END AS Durum,\n    CONVERT(decimal(19,6),\
+      \ CASE WHEN C.Deposited = 'Y' THEN 0 ELSE C.CheckSum END) AS PortfoyTutari,\n    CASE WHEN C.Deposited = 'Y' THEN 0\
+      \ ELSE 1 END AS PortfoyAdedi,\n    CASE WHEN C.Deposited = 'Y' THEN N'Bankaya verildi' WHEN C.CheckDate < CONVERT(date,\
+      \ GETDATE()) THEN N'Vadesi geçmiş'\n         WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.CheckDate) <= 30 THEN N'0–30\
+      \ gün'\n         WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.CheckDate) <= 90 THEN N'31–90 gün' ELSE N'90+ gün' END\
+      \ AS VadeGrubu,\n    CASE WHEN C.Deposited = 'Y' THEN 5 WHEN C.CheckDate < CONVERT(date, GETDATE()) THEN 1\n       \
+      \  WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.CheckDate) <= 30 THEN 2\n         WHEN DATEDIFF(day, CONVERT(date,\
+      \ GETDATE()), C.CheckDate) <= 90 THEN 3 ELSE 4 END AS VadeSira\n    FROM dbo.OCHH C WHERE C.Canceled = 'N'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: CekKey
+    tip: int64
+    ozet: none
+  - ad: CekNo
+    tip: int64
+    ozet: none
+  - ad: Banka
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: Tutar
+    tip: decimal
+  - ad: Durum
+    ozet: none
+  - ad: PortfoyTutari
+    tip: decimal
+  - ad: PortfoyAdedi
+    tip: int64
+  - ad: VadeGrubu
+    ozet: none
+    siralama_sutunu: VadeSira
+  - ad: VadeSira
+    tip: int64
+  olculer:
+  - ad: Çek tutarı
+    ifade: SUM(Cek[Tutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Portföydeki çek
+    ifade: CALCULATE(SUM(Cek[PortfoyTutari]), REMOVEFILTERS(Tarih))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Portföydeki çek adedi
+    ifade: CALCULATE(SUM(Cek[PortfoyAdedi]), REMOVEFILTERS(Tarih))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Vadesi geçmiş çek
+    ifade: CALCULATE([Portföydeki çek], KEEPFILTERS(Cek[VadeGrubu] = "Vadesi geçmiş"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+- ad: BankaHareket
+  kaynak:
+    katman: veri
+    tablo: BankaHareket
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, J.RefDate) AS Tarih, L.Account AS HesapKod, L.TransId AS FisNo,\n    L.Line_ID\
+      \ AS SatirNo, CONVERT(decimal(19,6), L.Debit) AS Borc, CONVERT(decimal(19,6), L.Credit) AS Alacak,\n    CONVERT(decimal(19,6),\
+      \ L.Debit - L.Credit) AS Tutar,\n    CASE WHEN L.ExtrMatch > 0 THEN N'Mutabık' ELSE N'Mutabakat bekliyor' END AS MutabakatDurumu,\n\
+      \    CASE WHEN L.ExtrMatch > 0 THEN 0 ELSE 1 END AS AcikKayit,\n    CONVERT(decimal(19,6), CASE WHEN L.ExtrMatch > 0\
+      \ THEN 0 ELSE L.Debit - L.Credit END) AS AcikTutar,\n    COALESCE(NULLIF(L.LineMemo, N''), J.Memo, N'') AS Aciklama\n\
+      \    FROM dbo.JDT1 L JOIN dbo.OJDT J ON J.TransId = L.TransId\n    WHERE L.Account IN (SELECT B.GLAccount FROM dbo.DSC1\
+      \ B WHERE B.GLAccount IS NOT NULL) OR L.Account LIKE '102%'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: HesapKod
+    ozet: none
+  - ad: FisNo
+    tip: int64
+    ozet: none
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: Borc
+    tip: decimal
+  - ad: Alacak
+    tip: decimal
+  - ad: Tutar
+    tip: decimal
+  - ad: MutabakatDurumu
+    ozet: none
+  - ad: AcikKayit
+    tip: int64
+  - ad: AcikTutar
+    tip: decimal
+  - ad: Aciklama
+    ozet: none
+  olculer:
+  - ad: Banka hareketi
+    ifade: SUM(BankaHareket[Tutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Banka bakiyesi
+    ifade: VAR SonGun = MAX(Tarih[Tarih]) RETURN CALCULATE(SUM(BankaHareket[Tutar]), REMOVEFILTERS(Tarih), Tarih[Tarih] <=
+      SonGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Mutabakat bekleyen tutar
+    ifade: VAR SonGun = MAX(Tarih[Tarih]) RETURN CALCULATE(SUM(BankaHareket[AcikTutar]), REMOVEFILTERS(Tarih), Tarih[Tarih]
+      <= SonGun)
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Mutabakat bekleyen kayıt
+    ifade: VAR SonGun = MAX(Tarih[Tarih]) RETURN CALCULATE(SUM(BankaHareket[AcikKayit]), REMOVEFILTERS(Tarih), Tarih[Tarih]
+      <= SonGun)
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: Stok
+  kaynak:
+    katman: veri
+    tablo: Stok
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Son AS (\n      SELECT ItemCode, Warehouse, MAX(CASE WHEN InQty > 0 THEN DocDate END) AS SonGiris,\n      \
+      \       MAX(CASE WHEN OutQty > 0 THEN DocDate END) AS SonCikis\n      FROM dbo.OINM GROUP BY ItemCode, Warehouse)\n\
+      \    SELECT 1 AS FirmaKod, W.ItemCode AS UrunKey, W.WhsCode AS DepoKod, COALESCE(I.InvntryUom, N'') AS Birim,\n    \
+      \  W.OnHand AS Eldeki, W.IsCommited AS Ayrilan, W.OnOrder AS Siparis,\n      W.OnHand - W.IsCommited + W.OnOrder AS\
+      \ Kullanilabilir, W.MinStock AS MinStok,\n      CONVERT(decimal(19,6), CASE WHEN W.AvgPrice <> 0 THEN W.AvgPrice ELSE\
+      \ I.AvgPrice END) AS BirimMaliyet,\n      CONVERT(decimal(19,6), W.OnHand * CASE WHEN W.AvgPrice <> 0 THEN W.AvgPrice\
+      \ ELSE I.AvgPrice END) AS StokDegeri,\n      CONVERT(date, S.SonGiris) AS SonGiris, CONVERT(date, S.SonCikis) AS SonCikis,\n\
+      \      DATEDIFF(day, COALESCE(S.SonCikis, S.SonGiris), GETDATE()) AS HareketsizGun,\n      CASE WHEN W.OnHand <= 0 THEN\
+      \ N'Stok yok' WHEN S.SonCikis IS NULL THEN N'Çıkış yok'\n           ELSE CASE WHEN DATEDIFF(day, S.SonCikis, GETDATE())\
+      \ <= 90 THEN N'0–90 gün' WHEN DATEDIFF(day, S.SonCikis, GETDATE()) <= 180 THEN N'91–180 gün' WHEN DATEDIFF(day, S.SonCikis,\
+      \ GETDATE()) <= 365 THEN N'181–365 gün' ELSE N'365+ gün' END END AS HareketsizlikGrubu,\n      CASE WHEN W.OnHand <=\
+      \ 0 THEN 6 WHEN S.SonCikis IS NULL THEN 5\n           ELSE CASE WHEN DATEDIFF(day, S.SonCikis, GETDATE()) <= 90 THEN\
+      \ 1 WHEN DATEDIFF(day, S.SonCikis, GETDATE()) <= 180 THEN 2 WHEN DATEDIFF(day, S.SonCikis, GETDATE()) <= 365 THEN 3\
+      \ ELSE 4 END END AS HareketsizlikSira,\n      CASE WHEN W.MinStock > 0 AND W.OnHand - W.IsCommited < W.MinStock THEN\
+      \ 1 ELSE 0 END AS KritikStok,\n      CASE WHEN W.MinStock > 0 AND W.OnHand - W.IsCommited < W.MinStock THEN W.MinStock\
+      \ - (W.OnHand - W.IsCommited)\n           ELSE 0 END AS EksikMiktar,\n      CASE WHEN W.OnHand < 0 THEN 1 ELSE 0 END\
+      \ AS NegatifStok\n    FROM dbo.OITW W JOIN dbo.OITM I ON I.ItemCode = W.ItemCode\n    LEFT JOIN Son S ON S.ItemCode\
+      \ = W.ItemCode AND S.Warehouse = W.WhsCode\n    WHERE I.InvntItem = 'Y' AND (W.OnHand <> 0 OR W.IsCommited <> 0 OR W.OnOrder\
+      \ <> 0 OR W.MinStock > 0)"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: DepoKod
+    ozet: none
+  - ad: Birim
+    ozet: none
+  - ad: Eldeki
+    tip: decimal
+  - ad: Ayrilan
+    tip: decimal
+  - ad: Siparis
+    tip: decimal
+  - ad: Kullanilabilir
+    tip: decimal
+  - ad: MinStok
+    tip: decimal
+  - ad: BirimMaliyet
+    tip: decimal
+  - ad: StokDegeri
+    tip: decimal
+  - ad: SonGiris
+    tip: date
+    ozet: none
+  - ad: SonCikis
+    tip: date
+    ozet: none
+  - ad: HareketsizGun
+    tip: int64
+  - ad: HareketsizlikGrubu
+    ozet: none
+    siralama_sutunu: HareketsizlikSira
+  - ad: HareketsizlikSira
+    tip: int64
+  - ad: KritikStok
+    tip: int64
+  - ad: EksikMiktar
+    tip: decimal
+  - ad: NegatifStok
+    tip: int64
+  olculer:
+  - ad: Stok miktarı
+    ifade: SUM(Stok[Eldeki])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Stok değeri
+    ifade: SUM(Stok[StokDegeri])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kullanılabilir stok
+    ifade: SUM(Stok[Kullanilabilir])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Stoktaki kalem
+    ifade: CALCULATE(DISTINCTCOUNT(Stok[UrunKey]), KEEPFILTERS(Stok[Eldeki] > 0))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Kritik stok satırı
+    ifade: SUM(Stok[KritikStok])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Negatif stok satırı
+    ifade: SUM(Stok[NegatifStok])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ayrılan miktar
+    ifade: SUM(Stok[Ayrilan])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Siparişteki miktar
+    ifade: SUM(Stok[Siparis])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Minimum stok
+    ifade: SUM(Stok[MinStok])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Minimuma göre eksik
+    ifade: SUM(Stok[EksikMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Hareketsiz stok değeri
+    ifade: CALCULATE([Stok değeri], KEEPFILTERS(Stok[HareketsizlikGrubu] IN {"181–365 gün", "365+ gün", "Çıkış yok"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Hareketsiz stok payı
+    ifade: DIVIDE([Hareketsiz stok değeri], [Stok değeri])
+    bicim: 0.0%
+    klasor: SAP Business One
+- ad: StokHareket
+  kaynak:
+    katman: veri
+    tablo: StokHareket
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, M.DocDate) AS Tarih, M.ItemCode AS UrunKey, M.Warehouse AS DepoKod,\n    CASE\
+      \ M.TransType WHEN 13 THEN N'Satış faturası' WHEN 14 THEN N'Satış alacak dekontu' WHEN 15 THEN N'Teslimat' WHEN 16 THEN\
+      \ N'Satış iadesi' WHEN 18 THEN N'Alış faturası' WHEN 19 THEN N'Alış alacak dekontu' WHEN 20 THEN N'Mal girişi (satınalma)'\
+      \ WHEN 21 THEN N'Mal iadesi' WHEN 59 THEN N'Stok girişi' WHEN 60 THEN N'Stok çıkışı' WHEN 67 THEN N'Depo transferi'\
+      \ WHEN 69 THEN N'İthalat masrafı' WHEN 162 THEN N'Stok yeniden değerleme' WHEN 202 THEN N'Üretim emri' WHEN 310000001\
+      \ THEN N'Açılış bakiyesi' WHEN -2 THEN N'Açılış bakiyesi' WHEN 10000071 THEN N'Stok kaydı (sayım)' ELSE CONCAT(N'Diğer\
+      \ (', M.TransType, N')') END AS HareketTuru, CASE M.TransType WHEN 13 THEN N'Satış' WHEN 14 THEN N'Satış' WHEN 15 THEN\
+      \ N'Satış' WHEN 16 THEN N'Satış' WHEN 18 THEN N'Satınalma' WHEN 19 THEN N'Satınalma' WHEN 20 THEN N'Satınalma' WHEN\
+      \ 21 THEN N'Satınalma' WHEN 59 THEN N'Stok ve üretim' WHEN 60 THEN N'Stok ve üretim' WHEN 67 THEN N'Transfer' WHEN 69\
+      \ THEN N'Değerleme' WHEN 162 THEN N'Değerleme' WHEN 202 THEN N'Stok ve üretim' WHEN 310000001 THEN N'Açılış ve sayım'\
+      \ WHEN -2 THEN N'Açılış ve sayım' WHEN 10000071 THEN N'Açılış ve sayım' ELSE N'Diğer' END AS HareketGrubu,\n    SUM(M.InQty)\
+      \ AS GirisMiktar, SUM(M.OutQty) AS CikisMiktar,\n    CONVERT(decimal(19,6), SUM(CASE WHEN M.TransValue > 0 THEN M.TransValue\
+      \ ELSE 0 END)) AS GirisTutar,\n    CONVERT(decimal(19,6), SUM(CASE WHEN M.TransValue < 0 THEN -M.TransValue ELSE 0 END))\
+      \ AS CikisTutar,\n    CONVERT(decimal(19,6), SUM(M.TransValue)) AS NetTutar, COUNT_BIG(*) AS HareketAdedi\n    FROM\
+      \ dbo.OINM M\n    GROUP BY CONVERT(date, M.DocDate), M.ItemCode, M.Warehouse, M.TransType"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: DepoKod
+    ozet: none
+  - ad: HareketTuru
+    ozet: none
+  - ad: HareketGrubu
+    ozet: none
+  - ad: GirisMiktar
+    tip: decimal
+  - ad: CikisMiktar
+    tip: decimal
+  - ad: GirisTutar
+    tip: decimal
+  - ad: CikisTutar
+    tip: decimal
+  - ad: NetTutar
+    tip: decimal
+  - ad: HareketAdedi
+    tip: int64
+  olculer:
+  - ad: Stok giriş tutarı
+    ifade: SUM(StokHareket[GirisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Stok çıkış tutarı
+    ifade: SUM(StokHareket[CikisTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Net stok hareketi
+    ifade: SUM(StokHareket[NetTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Satılan malın stok maliyeti
+    ifade: CALCULATE([Stok çıkış tutarı], KEEPFILTERS(StokHareket[HareketGrubu] = "Satış"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Dönem stok devir hızı
+    ifade: DIVIDE([Satılan malın stok maliyeti], [Stok değeri])
+    bicim: '0.00'
+    klasor: SAP Business One
+  - ad: Stok hareket adedi
+    ifade: SUM(StokHareket[HareketAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: SeriParti
+  kaynak:
+    katman: veri
+    tablo: SeriParti
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, X.ItemCode AS UrunKey, X.WhsCode AS DepoKod, X.Takip, X.Numara,\n    CONVERT(date, X.SonKullanma)\
+      \ AS SonKullanmaTarihi, CONVERT(date, X.Giris) AS GirisTarihi, X.Miktar,\n    CONVERT(decimal(19,6), X.Miktar * CASE\
+      \ WHEN W.AvgPrice <> 0 THEN W.AvgPrice ELSE I.AvgPrice END) AS Deger,\n    CASE WHEN X.SonKullanma IS NULL THEN N'SKT\
+      \ yok' WHEN X.SonKullanma < CONVERT(date, GETDATE()) THEN N'Süresi geçmiş'\n           WHEN DATEDIFF(day, CONVERT(date,\
+      \ GETDATE()), X.SonKullanma) <= 30 THEN N'0–30 gün'\n           WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.SonKullanma)\
+      \ <= 90 THEN N'31–90 gün' ELSE N'90+ gün' END AS SKTGrubu, CASE WHEN X.SonKullanma IS NULL THEN 5 WHEN X.SonKullanma\
+      \ < CONVERT(date, GETDATE()) THEN 1\n           WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.SonKullanma) <= 30 THEN\
+      \ 2\n           WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.SonKullanma) <= 90 THEN 3 ELSE 4 END AS SKTSira\n   \
+      \ FROM (SELECT Q.ItemCode, Q.WhsCode, N'Parti' AS Takip, B.DistNumber AS Numara, B.ExpDate AS SonKullanma,\n       \
+      \          B.InDate AS Giris, Q.Quantity AS Miktar\n          FROM dbo.OBTQ Q JOIN dbo.OBTN B ON B.AbsEntry = Q.MdAbsEntry\
+      \ WHERE Q.Quantity > 0\n          UNION ALL\n          SELECT Q.ItemCode, Q.WhsCode, N'Seri', S.DistNumber, S.ExpDate,\
+      \ S.InDate, Q.Quantity\n          FROM dbo.OSRQ Q JOIN dbo.OSRN S ON S.ItemCode = Q.ItemCode AND S.SysNumber = Q.SysNumber\n\
+      \          WHERE Q.Quantity > 0) X\n    JOIN dbo.OITM I ON I.ItemCode = X.ItemCode\n    LEFT JOIN dbo.OITW W ON W.ItemCode\
+      \ = X.ItemCode AND W.WhsCode = X.WhsCode"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: DepoKod
+    ozet: none
+  - ad: Takip
+    ozet: none
+  - ad: Numara
+    ozet: none
+  - ad: SonKullanmaTarihi
+    tip: date
+    ozet: none
+  - ad: GirisTarihi
+    tip: date
+    ozet: none
+  - ad: Miktar
+    tip: decimal
+  - ad: Deger
+    tip: decimal
+  - ad: SKTGrubu
+    ozet: none
+    siralama_sutunu: SKTSira
+  - ad: SKTSira
+    tip: int64
+  olculer:
+  - ad: Parti / seri miktarı
+    ifade: SUM(SeriParti[Miktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Parti / seri değeri
+    ifade: SUM(SeriParti[Deger])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: SKT riski taşıyan değer
+    ifade: CALCULATE([Parti / seri değeri], KEEPFILTERS(SeriParti[SKTGrubu] IN {"Süresi geçmiş", "0–30 gün"}))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Süresi geçmiş parti değeri
+    ifade: CALCULATE([Parti / seri değeri], KEEPFILTERS(SeriParti[SKTGrubu] = "Süresi geçmiş"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Parti / seri sayısı
+    ifade: DISTINCTCOUNT(SeriParti[Numara])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: UretimEmri
+  kaynak:
+    katman: veri
+    tablo: UretimEmri
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "WITH Cikis AS (\n      SELECT BaseEntry, SUM(Quantity * StockPrice) AS Tutar FROM dbo.IGE1 WHERE BaseType = 202\
+      \ GROUP BY BaseEntry),\n    Giris AS (\n      SELECT L.BaseEntry,\n             SUM(CASE WHEN L.ItemCode = O.ItemCode\
+      \ THEN L.Quantity * L.StockPrice ELSE 0 END) AS Urun,\n             SUM(CASE WHEN L.ItemCode <> O.ItemCode THEN L.Quantity\
+      \ * L.StockPrice ELSE 0 END) AS Iade\n      FROM dbo.IGN1 L JOIN dbo.OWOR O ON O.DocEntry = L.BaseEntry WHERE L.BaseType\
+      \ = 202 GROUP BY L.BaseEntry)\n    SELECT 1 AS FirmaKod, O.DocEntry AS UretimEmriKey, O.DocNum AS EmirNo, O.ItemCode\
+      \ AS UrunKey,\n      CASE O.Type WHEN 'S' THEN N'Standart' WHEN 'P' THEN N'Özel' WHEN 'D' THEN N'Demontaj' ELSE N'Diğer'\
+      \ END AS EmirTuru,\n      CASE O.Status WHEN 'P' THEN N'Planlandı' WHEN 'R' THEN N'Serbest bırakıldı' WHEN 'L' THEN\
+      \ N'Kapandı' ELSE N'Diğer' END AS Durum,\n      CONVERT(date, O.PostDate) AS Tarih, CONVERT(date, O.StartDate) AS BaslangicTarihi,\n\
+      \      CONVERT(date, O.DueDate) AS BitisTarihi, CONVERT(date, O.CloseDate) AS KapanisTarihi,\n      O.Warehouse AS DepoKod,\
+      \ O.PlannedQty AS PlanlananMiktar, O.CmpltQty AS TamamlananMiktar, O.RjctQty AS RedMiktar,\n      CASE WHEN O.Status\
+      \ IN ('P', 'R') AND O.PlannedQty > O.CmpltQty THEN O.PlannedQty - O.CmpltQty ELSE 0 END AS KalanMiktar,\n      1 AS\
+      \ EmirAdedi, CASE WHEN O.Status IN ('P', 'R') THEN 1 ELSE 0 END AS AcikEmir,\n      CASE WHEN O.Status IN ('P', 'R')\
+      \ AND O.DueDate < CONVERT(date, GETDATE()) THEN 1 ELSE 0 END AS GecikenEmir,\n      CASE WHEN O.Status IN ('P', 'R')\
+      \ AND O.DueDate < CONVERT(date, GETDATE()) THEN DATEDIFF(day, O.DueDate, GETDATE()) ELSE 0 END AS GecikmeGun,\n    \
+      \  CASE WHEN O.Status = 'L' THEN 1 ELSE 0 END AS KapananEmir,\n      CASE WHEN O.Status = 'L' AND O.CloseDate <= O.DueDate\
+      \ THEN 1 ELSE 0 END AS ZamanindaKapanan,\n      CASE WHEN O.Status = 'L' THEN DATEDIFF(day, O.StartDate, O.CloseDate)\
+      \ END AS UretimSuresiGun,\n      CASE WHEN O.Status = 'L' AND O.CloseDate > O.DueDate THEN DATEDIFF(day, O.DueDate,\
+      \ O.CloseDate)\n           WHEN O.Status = 'L' THEN 0 END AS KapanisGecikmeGun,\n      CASE WHEN O.Status NOT IN ('P',\
+      \ 'R') THEN N'Kapandı' WHEN O.DueDate >= CONVERT(date, GETDATE()) THEN N'Zamanında'\n           WHEN DATEDIFF(day, O.DueDate,\
+      \ GETDATE()) <= 7 THEN N'1–7 gün' WHEN DATEDIFF(day, O.DueDate, GETDATE()) <= 30 THEN N'8–30 gün'\n           ELSE N'30+\
+      \ gün' END AS GecikmeGrubu,\n      CASE WHEN O.Status NOT IN ('P', 'R') THEN 5 WHEN O.DueDate >= CONVERT(date, GETDATE())\
+      \ THEN 1\n           WHEN DATEDIFF(day, O.DueDate, GETDATE()) <= 7 THEN 2 WHEN DATEDIFF(day, O.DueDate, GETDATE()) <=\
+      \ 30 THEN 3\n           ELSE 4 END AS GecikmeSira,\n      CASE WHEN O.OriginNum IS NULL THEN 0 ELSE 1 END AS SiparisBagli,\n\
+      \      CONVERT(decimal(19,6), COALESCE(C.Tutar, 0) - COALESCE(G.Iade, 0)) AS MalzemeMaliyeti,\n      CONVERT(decimal(19,6),\
+      \ COALESCE(G.Urun, 0)) AS UretimGirisDegeri,\n      O.OriginNum AS SatisSiparisNo, NULLIF(O.CardCode, N'') AS MuhatapKey\n\
+      \    FROM dbo.OWOR O LEFT JOIN Cikis C ON C.BaseEntry = O.DocEntry LEFT JOIN Giris G ON G.BaseEntry = O.DocEntry\n \
+      \   WHERE O.Status <> 'C'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: UretimEmriKey
+    tip: int64
+    ozet: none
+  - ad: EmirNo
+    tip: int64
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: EmirTuru
+    ozet: none
+  - ad: Durum
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: BaslangicTarihi
+    tip: date
+    ozet: none
+  - ad: BitisTarihi
+    tip: date
+    ozet: none
+  - ad: KapanisTarihi
+    tip: date
+    ozet: none
+  - ad: DepoKod
+    ozet: none
+  - ad: PlanlananMiktar
+    tip: decimal
+  - ad: TamamlananMiktar
+    tip: decimal
+  - ad: RedMiktar
+    tip: decimal
+  - ad: KalanMiktar
+    tip: decimal
+  - ad: EmirAdedi
+    tip: int64
+  - ad: AcikEmir
+    tip: int64
+  - ad: GecikenEmir
+    tip: int64
+  - ad: GecikmeGun
+    tip: int64
+  - ad: KapananEmir
+    tip: int64
+  - ad: ZamanindaKapanan
+    tip: int64
+  - ad: UretimSuresiGun
+    tip: int64
+  - ad: KapanisGecikmeGun
+    tip: int64
+  - ad: GecikmeGrubu
+    ozet: none
+    siralama_sutunu: GecikmeSira
+  - ad: GecikmeSira
+    tip: int64
+  - ad: SiparisBagli
+    tip: int64
+  - ad: MalzemeMaliyeti
+    tip: decimal
+  - ad: UretimGirisDegeri
+    tip: decimal
+  - ad: SatisSiparisNo
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  olculer:
+  - ad: Planlanan üretim
+    ifade: SUM(UretimEmri[PlanlananMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Tamamlanan üretim
+    ifade: SUM(UretimEmri[TamamlananMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Reddedilen üretim
+    ifade: SUM(UretimEmri[RedMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Kalan üretim
+    ifade: SUM(UretimEmri[KalanMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Üretim gerçekleşme oranı
+    ifade: DIVIDE([Tamamlanan üretim], [Planlanan üretim])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Fire oranı
+    ifade: DIVIDE([Reddedilen üretim], [Tamamlanan üretim] + [Reddedilen üretim])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Üretim emri
+    ifade: SUM(UretimEmri[EmirAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Açık üretim emri
+    ifade: CALCULATE(SUM(UretimEmri[AcikEmir]), REMOVEFILTERS(Tarih))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Geciken üretim emri
+    ifade: CALCULATE(SUM(UretimEmri[GecikenEmir]), REMOVEFILTERS(Tarih))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Zamanında tamamlama oranı
+    ifade: DIVIDE(SUM(UretimEmri[ZamanindaKapanan]), SUM(UretimEmri[KapananEmir]))
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Ortalama üretim süresi
+    ifade: AVERAGE(UretimEmri[UretimSuresiGun])
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Üretim malzeme maliyeti
+    ifade: SUM(UretimEmri[MalzemeMaliyeti])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Üretim giriş değeri
+    ifade: SUM(UretimEmri[UretimGirisDegeri])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Kapanan üretim emri
+    ifade: SUM(UretimEmri[KapananEmir])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama kapanış gecikmesi
+    ifade: AVERAGE(UretimEmri[KapanisGecikmeGun])
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Gerçekleşen birim maliyet
+    ifade: DIVIDE(CALCULATE([Üretim malzeme maliyeti], KEEPFILTERS(UretimEmri[KapananEmir] = 1)), CALCULATE([Tamamlanan üretim],
+      KEEPFILTERS(UretimEmri[KapananEmir] = 1)))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Satış siparişine bağlı emir
+    ifade: SUM(UretimEmri[SiparisBagli])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: UretimBilesen
+  kaynak:
+    katman: veri
+    tablo: UretimBilesen
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT L.DocEntry AS UretimEmriKey, L.LineNum AS SatirNo, L.ItemCode AS BilesenKod,\n    CONCAT(L.ItemCode, N' ·\
+      \ ', COALESCE(I.ItemName, N'')) AS Bilesen,\n    CASE L.ItemType WHEN 290 THEN N'Kaynak' ELSE N'Kalem' END AS BilesenTuru,\n\
+      \    L.PlannedQty AS PlanlananMiktar, L.IssuedQty AS CekilenMiktar,\n    CASE WHEN O.Status IN ('P', 'R') AND L.PlannedQty\
+      \ > L.IssuedQty THEN L.PlannedQty - L.IssuedQty ELSE 0 END AS KalanIhtiyac,\n    CASE WHEN O.Status = 'L' THEN L.IssuedQty\
+      \ - L.PlannedQty ELSE 0 END AS Sapma,\n    CONVERT(decimal(19,6), L.PlannedQty * COALESCE(I.AvgPrice, 0)) AS PlanlananMaliyet\n\
+      \    FROM dbo.WOR1 L JOIN dbo.OWOR O ON O.DocEntry = L.DocEntry LEFT JOIN dbo.OITM I ON I.ItemCode = L.ItemCode\n  \
+      \  WHERE O.Status <> 'C' AND L.ItemType <> -18"
+  sutunlar:
+  - ad: UretimEmriKey
+    tip: int64
+    ozet: none
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: BilesenKod
+    ozet: none
+  - ad: Bilesen
+    ozet: none
+  - ad: BilesenTuru
+    ozet: none
+  - ad: PlanlananMiktar
+    tip: decimal
+  - ad: CekilenMiktar
+    tip: decimal
+  - ad: KalanIhtiyac
+    tip: decimal
+  - ad: Sapma
+    tip: decimal
+  - ad: PlanlananMaliyet
+    tip: decimal
+  olculer:
+  - ad: Bileşen planlanan miktar
+    ifade: SUM(UretimBilesen[PlanlananMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Bileşen çekilen miktar
+    ifade: SUM(UretimBilesen[CekilenMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Kalan bileşen ihtiyacı
+    ifade: SUM(UretimBilesen[KalanIhtiyac])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Malzeme çekme oranı
+    ifade: DIVIDE([Bileşen çekilen miktar], [Bileşen planlanan miktar])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Malzeme sapması
+    ifade: SUM(UretimBilesen[Sapma])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+- ad: UrunAgaci
+  kaynak:
+    katman: veri
+    tablo: UrunAgaci
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT T.Code AS UrunKey,\n    CASE T.TreeType WHEN 'P' THEN N'Üretim' WHEN 'S' THEN N'Satış' WHEN 'A' THEN N'Montaj'\
+      \ WHEN 'T' THEN N'Şablon' ELSE N'Diğer' END AS AgacTuru,\n    T.Qauntity AS AgacMiktari, C.ChildNum AS SatirNo, C.Code\
+      \ AS BilesenKod,\n    CONCAT(C.Code, N' · ', COALESCE(I.ItemName, N'')) AS Bilesen,\n    CASE C.Type WHEN 290 THEN N'Kaynak'\
+      \ ELSE N'Kalem' END AS BilesenTuru, C.Quantity AS BilesenMiktari,\n    CONVERT(decimal(19,6), C.Quantity / NULLIF(T.Qauntity,\
+      \ 0)) AS BirimBasinaMiktar,\n    CONVERT(decimal(19,6), COALESCE(I.AvgPrice, 0)) AS BilesenBirimMaliyet,\n    CONVERT(decimal(19,6),\
+      \ C.Quantity / NULLIF(T.Qauntity, 0) * COALESCE(I.AvgPrice, 0)) AS BirimMalzemeMaliyeti,\n    1 AS SatirAdedi\n    FROM\
+      \ dbo.OITT T JOIN dbo.ITT1 C ON C.Father = T.Code LEFT JOIN dbo.OITM I ON I.ItemCode = C.Code\n    WHERE C.Type <> -18"
+  sutunlar:
+  - ad: UrunKey
+    ozet: none
+  - ad: AgacTuru
+    ozet: none
+  - ad: AgacMiktari
+    tip: decimal
+  - ad: SatirNo
+    tip: int64
+    ozet: none
+  - ad: BilesenKod
+    ozet: none
+  - ad: Bilesen
+    ozet: none
+  - ad: BilesenTuru
+    ozet: none
+  - ad: BilesenMiktari
+    tip: decimal
+  - ad: BirimBasinaMiktar
+    tip: decimal
+  - ad: BilesenBirimMaliyet
+    tip: decimal
+  - ad: BirimMalzemeMaliyeti
+    tip: decimal
+  - ad: SatirAdedi
+    tip: int64
+  olculer:
+  - ad: Ürün ağacı sayısı
+    ifade: DISTINCTCOUNT(UrunAgaci[UrunKey])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ürün ağacı satırı
+    ifade: SUM(UrunAgaci[SatirAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama bileşen sayısı
+    ifade: DIVIDE([Ürün ağacı satırı], [Ürün ağacı sayısı])
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: Birim malzeme maliyeti
+    ifade: SUM(UrunAgaci[BirimMalzemeMaliyeti])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Birim başına bileşen miktarı
+    ifade: SUM(UrunAgaci[BirimBasinaMiktar])
+    bicim: '#,0.####'
+    klasor: SAP Business One
+- ad: MalzemeIhtiyaci
+  kaynak:
+    katman: veri
+    tablo: MalzemeIhtiyaci
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, I.ItemCode AS UrunKey, COALESCE(I.InvntryUom, N'') AS Birim,\n    CASE WHEN I.PrcrmntMtd =\
+      \ 'M' THEN N'Üretim' ELSE N'Satınalma' END AS TedarikYontemi,\n    CASE WHEN I.CardCode IS NULL OR I.CardCode = N''\
+      \ THEN N'Tanımsız' ELSE CONCAT(I.CardCode, N' · ', V.CardName) END AS Tedarikci,\n    COALESCE(I.LeadTime, 0) AS TedarikSuresiGun,\
+      \ I.OnHand AS Eldeki, I.IsCommited AS Ayrilan, I.OnOrder AS Siparis,\n    K.Kullanilabilir, I.MinLevel AS MinStok, I.MaxLevel\
+      \ AS MaxStok, H.Ihtiyac,\n    CASE WHEN H.Ihtiyac > 0 THEN 1 ELSE 0 END AS IhtiyacVar,\n    CONVERT(decimal(19,6), CASE\
+      \ WHEN H.Ihtiyac <= 0 THEN 0 WHEN COALESCE(I.OrdrMulti, 0) > 0\n         THEN CEILING(A.Miktar / I.OrdrMulti) * I.OrdrMulti\
+      \ ELSE A.Miktar END) AS OnerilenMiktar,\n    CONVERT(decimal(19,6), CASE WHEN I.LastPurPrc <> 0 THEN I.LastPurPrc ELSE\
+      \ I.AvgPrice END) AS BirimFiyat,\n    CONVERT(decimal(19,6), CASE WHEN H.Ihtiyac <= 0 THEN 0 WHEN COALESCE(I.OrdrMulti,\
+      \ 0) > 0\n         THEN CEILING(A.Miktar / I.OrdrMulti) * I.OrdrMulti ELSE A.Miktar END\n         * CASE WHEN I.LastPurPrc\
+      \ <> 0 THEN I.LastPurPrc ELSE I.AvgPrice END) AS TahminiTutar,\n    T.Tuketim AS Tuketim90Gun,\n    CONVERT(decimal(19,2),\
+      \ CASE WHEN T.Tuketim > 0 THEN K.Kullanilabilir * 90 / T.Tuketim END) AS KapsamaGun,\n    CASE WHEN T.Tuketim <= 0 THEN\
+      \ N'Tüketim yok' WHEN K.Kullanilabilir <= 0 THEN N'Stok yok'\n         WHEN K.Kullanilabilir * 90 / T.Tuketim < COALESCE(I.LeadTime,\
+      \ 0) THEN N'Tedarik süresinden kısa'\n         WHEN K.Kullanilabilir * 90 / T.Tuketim <= 30 THEN N'0–30 gün'\n     \
+      \    WHEN K.Kullanilabilir * 90 / T.Tuketim <= 90 THEN N'31–90 gün' ELSE N'90+ gün' END AS KapsamaGrubu,\n    CASE WHEN\
+      \ T.Tuketim <= 0 THEN 6 WHEN K.Kullanilabilir <= 0 THEN 1\n         WHEN K.Kullanilabilir * 90 / T.Tuketim < COALESCE(I.LeadTime,\
+      \ 0) THEN 2\n         WHEN K.Kullanilabilir * 90 / T.Tuketim <= 30 THEN 3\n         WHEN K.Kullanilabilir * 90 / T.Tuketim\
+      \ <= 90 THEN 4 ELSE 5 END AS KapsamaSira,\n    CASE WHEN T.Tuketim <= 0 THEN 0 WHEN K.Kullanilabilir * 90 / T.Tuketim\
+      \ < COALESCE(I.LeadTime, 0) THEN 1 ELSE 0 END AS KapsamaRiski,\n    CASE WHEN I.MaxLevel > 0 AND I.OnHand > I.MaxLevel\
+      \ THEN I.OnHand - I.MaxLevel ELSE 0 END AS FazlaMiktar,\n    CONVERT(decimal(19,6), CASE WHEN I.MaxLevel > 0 AND I.OnHand\
+      \ > I.MaxLevel THEN (I.OnHand - I.MaxLevel) * I.AvgPrice\n         ELSE 0 END) AS FazlaTutar,\n    CASE WHEN I.MaxLevel\
+      \ > 0 AND I.OnHand > I.MaxLevel THEN 1 ELSE 0 END AS MaksimumUstu,\n    1 AS KalemAdedi\n    FROM dbo.OITM I LEFT JOIN\
+      \ dbo.OCRD V ON V.CardCode = I.CardCode\n    LEFT JOIN (SELECT ItemCode, SUM(OutQty) AS Cikis FROM dbo.OINM\n      \
+      \         WHERE DocDate >= DATEADD(day, -90, CONVERT(date, GETDATE())) AND TransType <> 67 GROUP BY ItemCode) C ON C.ItemCode\
+      \ = I.ItemCode\n    CROSS APPLY (VALUES (I.OnHand - I.IsCommited + I.OnOrder)) K(Kullanilabilir)\n    CROSS APPLY (VALUES\
+      \ (COALESCE(C.Cikis, 0))) T(Tuketim)\n    CROSS APPLY (VALUES (CASE\n        WHEN K.Kullanilabilir < I.MinLevel THEN\
+      \ CASE WHEN I.MaxLevel > I.MinLevel THEN I.MaxLevel ELSE I.MinLevel END - K.Kullanilabilir\n        WHEN K.Kullanilabilir\
+      \ < 0 THEN -K.Kullanilabilir ELSE 0 END)) H(Ihtiyac)\n    CROSS APPLY (VALUES (CASE WHEN H.Ihtiyac < COALESCE(I.MinOrdrQty,\
+      \ 0) THEN I.MinOrdrQty ELSE H.Ihtiyac END)) A(Miktar)\n    WHERE I.InvntItem = 'Y' AND COALESCE(I.frozenFor, 'N') =\
+      \ 'N'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: Birim
+    ozet: none
+  - ad: TedarikYontemi
+    ozet: none
+  - ad: Tedarikci
+    ozet: none
+  - ad: TedarikSuresiGun
+    tip: int64
+  - ad: Eldeki
+    tip: decimal
+  - ad: Ayrilan
+    tip: decimal
+  - ad: Siparis
+    tip: decimal
+  - ad: Kullanilabilir
+    tip: decimal
+  - ad: MinStok
+    tip: decimal
+  - ad: MaxStok
+    tip: decimal
+  - ad: Ihtiyac
+    tip: decimal
+  - ad: IhtiyacVar
+    tip: int64
+  - ad: OnerilenMiktar
+    tip: decimal
+  - ad: BirimFiyat
+    tip: decimal
+  - ad: TahminiTutar
+    tip: decimal
+  - ad: Tuketim90Gun
+    tip: decimal
+  - ad: KapsamaGun
+    tip: decimal
+  - ad: KapsamaGrubu
+    ozet: none
+    siralama_sutunu: KapsamaSira
+  - ad: KapsamaSira
+    tip: int64
+  - ad: KapsamaRiski
+    tip: int64
+  - ad: FazlaMiktar
+    tip: decimal
+  - ad: FazlaTutar
+    tip: decimal
+  - ad: MaksimumUstu
+    tip: int64
+  - ad: KalemAdedi
+    tip: int64
+  olculer:
+  - ad: İhtiyaç olan kalem
+    ifade: SUM(MalzemeIhtiyaci[IhtiyacVar])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Eldeki stok
+    ifade: SUM(MalzemeIhtiyaci[Eldeki])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Ayrılan stok
+    ifade: SUM(MalzemeIhtiyaci[Ayrilan])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Siparişteki stok
+    ifade: SUM(MalzemeIhtiyaci[Siparis])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Kullanılabilir miktar
+    ifade: SUM(MalzemeIhtiyaci[Kullanilabilir])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Minimum seviye
+    ifade: SUM(MalzemeIhtiyaci[MinStok])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Maksimum seviye
+    ifade: SUM(MalzemeIhtiyaci[MaxStok])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Tahmini tutar
+    ifade: SUM(MalzemeIhtiyaci[TahminiTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Net ihtiyaç miktarı
+    ifade: SUM(MalzemeIhtiyaci[Ihtiyac])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Önerilen miktar
+    ifade: SUM(MalzemeIhtiyaci[OnerilenMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Önerilen satınalma tutarı
+    ifade: CALCULATE(SUM(MalzemeIhtiyaci[TahminiTutar]), KEEPFILTERS(MalzemeIhtiyaci[TedarikYontemi] = "Satınalma"))
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Önerilen üretim miktarı
+    ifade: CALCULATE(SUM(MalzemeIhtiyaci[OnerilenMiktar]), KEEPFILTERS(MalzemeIhtiyaci[TedarikYontemi] = "Üretim"))
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Ortalama tedarik süresi
+    ifade: CALCULATE(AVERAGE(MalzemeIhtiyaci[TedarikSuresiGun]), KEEPFILTERS(MalzemeIhtiyaci[IhtiyacVar] = 1))
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Tedarik süresi
+    ifade: AVERAGE(MalzemeIhtiyaci[TedarikSuresiGun])
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Son 90 gün tüketim
+    ifade: SUM(MalzemeIhtiyaci[Tuketim90Gun])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Stok kapsama süresi
+    ifade: DIVIDE([Kullanılabilir miktar], [Son 90 gün tüketim] / 90)
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Tedarik süresinden kısa kapsama
+    ifade: SUM(MalzemeIhtiyaci[KapsamaRiski])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Fazla stok miktarı
+    ifade: SUM(MalzemeIhtiyaci[FazlaMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Fazla stok tutarı
+    ifade: SUM(MalzemeIhtiyaci[FazlaTutar])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Maksimum üstü kalem
+    ifade: SUM(MalzemeIhtiyaci[MaksimumUstu])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: MİP kalem sayısı
+    ifade: SUM(MalzemeIhtiyaci[KalemAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: MipHareket
+  kaynak:
+    katman: veri
+    tablo: MipHareket
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, X.Gun) AS Tarih, X.ItemCode AS UrunKey, X.Kaynak, X.Yon,\n    X.BelgeNo, CONVERT(decimal(19,6),\
+      \ X.Talep) AS TalepMiktar, CONVERT(decimal(19,6), X.Arz) AS ArzMiktar,\n    CONVERT(decimal(19,6), X.Arz - X.Talep)\
+      \ AS NetMiktar,\n    CONVERT(decimal(19,6), (X.Arz + X.Talep) * COALESCE(I.AvgPrice, 0)) AS MaliyetTutari,\n    CASE\
+      \ WHEN X.Gun < CONVERT(date, GETDATE()) THEN N'Gecikmiş' WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.Gun) <= 30 THEN\
+      \ N'0–30 gün'\n         WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.Gun) <= 60 THEN N'31–60 gün'\n         WHEN DATEDIFF(day,\
+      \ CONVERT(date, GETDATE()), X.Gun) <= 90 THEN N'61–90 gün' ELSE N'90+ gün' END AS ZamanGrubu,\n    CASE WHEN X.Gun <\
+      \ CONVERT(date, GETDATE()) THEN 1 WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.Gun) <= 30 THEN 2\n         WHEN DATEDIFF(day,\
+      \ CONVERT(date, GETDATE()), X.Gun) <= 60 THEN 3\n         WHEN DATEDIFF(day, CONVERT(date, GETDATE()), X.Gun) <= 90\
+      \ THEN 4 ELSE 5 END AS ZamanSira\n    FROM (SELECT L.ShipDate AS Gun, L.ItemCode, N'Satış siparişi' AS Kaynak, N'Talep'\
+      \ AS Yon, H.DocNum AS BelgeNo,\n                 L.OpenQty AS Talep, 0 AS Arz\n          FROM dbo.RDR1 L JOIN dbo.ORDR\
+      \ H ON H.DocEntry = L.DocEntry\n          WHERE H.CANCELED = 'N' AND H.DocStatus = 'O' AND L.LineStatus = 'O' AND L.OpenQty\
+      \ > 0\n          UNION ALL\n          SELECT L.ShipDate, L.ItemCode, N'Satınalma siparişi', N'Arz', H.DocNum, 0, L.OpenQty\n\
+      \          FROM dbo.POR1 L JOIN dbo.OPOR H ON H.DocEntry = L.DocEntry\n          WHERE H.CANCELED = 'N' AND H.DocStatus\
+      \ = 'O' AND L.LineStatus = 'O' AND L.OpenQty > 0\n          UNION ALL\n          SELECT O.DueDate, O.ItemCode, N'Üretim\
+      \ emri', N'Arz', O.DocNum, 0, O.PlannedQty - O.CmpltQty\n          FROM dbo.OWOR O WHERE O.Status IN ('P', 'R') AND\
+      \ O.PlannedQty > O.CmpltQty\n          UNION ALL\n          SELECT O.StartDate, L.ItemCode, N'Üretim bileşeni', N'Talep',\
+      \ O.DocNum, L.PlannedQty - L.IssuedQty, 0\n          FROM dbo.WOR1 L JOIN dbo.OWOR O ON O.DocEntry = L.DocEntry\n  \
+      \        WHERE O.Status IN ('P', 'R') AND L.ItemType = 4 AND L.PlannedQty > L.IssuedQty) X\n    JOIN dbo.OITM I ON I.ItemCode\
+      \ = X.ItemCode\n    WHERE I.InvntItem = 'Y'"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: Kaynak
+    ozet: none
+  - ad: Yon
+    ozet: none
+  - ad: BelgeNo
+    tip: int64
+    ozet: none
+  - ad: TalepMiktar
+    tip: decimal
+  - ad: ArzMiktar
+    tip: decimal
+  - ad: NetMiktar
+    tip: decimal
+  - ad: MaliyetTutari
+    tip: decimal
+  - ad: ZamanGrubu
+    ozet: none
+    siralama_sutunu: ZamanSira
+  - ad: ZamanSira
+    tip: int64
+  olculer:
+  - ad: Açık talep miktarı
+    ifade: SUM(MipHareket[TalepMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Planlı arz miktarı
+    ifade: SUM(MipHareket[ArzMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Arz talep farkı
+    ifade: SUM(MipHareket[NetMiktar])
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Gecikmiş talep miktarı
+    ifade: CALCULATE([Açık talep miktarı], KEEPFILTERS(MipHareket[ZamanGrubu] = "Gecikmiş"))
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Gecikmiş arz miktarı
+    ifade: CALCULATE([Planlı arz miktarı], KEEPFILTERS(MipHareket[ZamanGrubu] = "Gecikmiş"))
+    bicim: '#,0.##'
+    klasor: SAP Business One
+  - ad: Talep ve arz tutarı
+    ifade: SUM(MipHareket[MaliyetTutari])
+    bicim: '#,0.00'
+    klasor: SAP Business One
+  - ad: Öngörülen stok
+    ifade: '[Eldeki stok] + [Arz talep farkı]'
+    bicim: '#,0.##'
+    klasor: SAP Business One
+- ad: ServisCagrisi
+  kaynak:
+    katman: veri
+    tablo: ServisCagrisi
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, CONVERT(date, S.createDate) AS Tarih, S.callID AS CagriNo,\n    NULLIF(S.customer, N'') AS\
+      \ MuhatapKey, COALESCE(S.itemCode, '') AS UrunKey, COALESCE(S.subject, N'') AS Konu,\n    CASE S.status WHEN -3 THEN\
+      \ N'Açık' WHEN -2 THEN N'Beklemede' WHEN -1 THEN N'Kapalı'\n         ELSE COALESCE(D.Name, N'Diğer') END AS Durum,\n\
+      \    CASE WHEN S.status = -1 THEN 0 ELSE 1 END AS AcikCagri, CASE WHEN S.status = -1 THEN 1 ELSE 0 END AS KapananCagri,\n\
+      \    CASE S.priority WHEN 'H' THEN N'Yüksek' WHEN 'M' THEN N'Orta' ELSE N'Düşük' END AS Oncelik,\n    COALESCE(T.Name,\
+      \ N'Belirtilmemiş') AS CagriTuru, COALESCE(P.Name, N'Belirtilmemiş') AS SorunTuru,\n    CASE WHEN E.empID IS NULL THEN\
+      \ N'Atanmamış' ELSE CONCAT(E.firstName, N' ', E.lastName) END AS Teknisyen,\n    CONVERT(date, S.closeDate) AS KapanisTarihi,\n\
+      \    CASE WHEN S.status = -1 AND S.closeDate IS NOT NULL THEN DATEDIFF(day, S.createDate, S.closeDate) END AS CozumGun,\n\
+      \    CASE WHEN S.status <> -1 THEN DATEDIFF(day, S.createDate, GETDATE()) END AS AcikGun,\n    S.contractID AS SozlesmeNo,\
+      \ 1 AS CagriAdedi,\n    CASE WHEN C.ContractID IS NULL THEN N'Sözleşmesiz' ELSE N'Sözleşmeli' END AS Kapsam,\n    CASE\
+      \ WHEN C.ContractID IS NULL THEN 0 ELSE 1 END AS SozlesmeliCagri,\n    CASE WHEN S.status = -1 THEN N'Kapalı' WHEN DATEDIFF(day,\
+      \ S.createDate, GETDATE()) <= 7 THEN N'0–7 gün'\n         WHEN DATEDIFF(day, S.createDate, GETDATE()) <= 30 THEN N'8–30\
+      \ gün'\n         WHEN DATEDIFF(day, S.createDate, GETDATE()) <= 60 THEN N'31–60 gün' ELSE N'60+ gün' END AS AcikYasGrubu,\n\
+      \    CASE WHEN S.status = -1 THEN 5 WHEN DATEDIFF(day, S.createDate, GETDATE()) <= 7 THEN 1\n         WHEN DATEDIFF(day,\
+      \ S.createDate, GETDATE()) <= 30 THEN 2\n         WHEN DATEDIFF(day, S.createDate, GETDATE()) <= 60 THEN 3 ELSE 4 END\
+      \ AS AcikYasSira,\n    CASE WHEN S.status = -1 AND S.closeDate IS NOT NULL AND DATEDIFF(day, S.createDate, S.closeDate)\
+      \ <= 7\n         THEN 1 ELSE 0 END AS YediGundeCozulen,\n    CASE WHEN EXISTS (SELECT 1 FROM dbo.OSCL R WHERE R.customer\
+      \ = S.customer AND R.itemCode = S.itemCode\n                      AND R.callID < S.callID AND R.createDate <= S.createDate\n\
+      \                      AND R.createDate >= DATEADD(day, -30, S.createDate)) THEN 1 ELSE 0 END AS TekrarCagri\n    FROM\
+      \ dbo.OSCL S LEFT JOIN dbo.OSCS D ON D.statusID = S.status LEFT JOIN dbo.OSCT T ON T.callTypeID = S.callType\n    LEFT\
+      \ JOIN dbo.OSCP P ON P.prblmTypID = S.problemTyp LEFT JOIN dbo.OHEM E ON E.empID = S.technician\n    LEFT JOIN dbo.OCTR\
+      \ C ON C.ContractID = S.contractID"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: CagriNo
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: UrunKey
+    ozet: none
+  - ad: Konu
+    ozet: none
+  - ad: Durum
+    ozet: none
+  - ad: AcikCagri
+    tip: int64
+  - ad: KapananCagri
+    tip: int64
+  - ad: Oncelik
+    ozet: none
+  - ad: CagriTuru
+    ozet: none
+  - ad: SorunTuru
+    ozet: none
+  - ad: Teknisyen
+    ozet: none
+  - ad: KapanisTarihi
+    tip: date
+    ozet: none
+  - ad: CozumGun
+    tip: int64
+  - ad: AcikGun
+    tip: int64
+  - ad: SozlesmeNo
+    tip: int64
+    ozet: none
+  - ad: CagriAdedi
+    tip: int64
+  - ad: Kapsam
+    ozet: none
+  - ad: SozlesmeliCagri
+    tip: int64
+  - ad: AcikYasGrubu
+    ozet: none
+    siralama_sutunu: AcikYasSira
+  - ad: AcikYasSira
+    tip: int64
+  - ad: YediGundeCozulen
+    tip: int64
+  - ad: TekrarCagri
+    tip: int64
+  olculer:
+  - ad: Servis çağrısı
+    ifade: SUM(ServisCagrisi[CagriAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Açık servis çağrısı
+    ifade: CALCULATE(SUM(ServisCagrisi[AcikCagri]), REMOVEFILTERS(Tarih))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Kapanan servis çağrısı
+    ifade: SUM(ServisCagrisi[KapananCagri])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama çözüm süresi
+    ifade: AVERAGE(ServisCagrisi[CozumGun])
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Yüksek öncelikli açık çağrı
+    ifade: CALCULATE([Açık servis çağrısı], KEEPFILTERS(ServisCagrisi[Oncelik] = "Yüksek"))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama açık kalma süresi
+    ifade: CALCULATE(AVERAGE(ServisCagrisi[AcikGun]), REMOVEFILTERS(Tarih))
+    bicim: '#,0.0'
+    klasor: SAP Business One
+  - ad: Kapanma oranı
+    ifade: DIVIDE([Kapanan servis çağrısı], [Servis çağrısı])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: 7 gün içinde çözüm oranı
+    ifade: DIVIDE(SUM(ServisCagrisi[YediGundeCozulen]), [Kapanan servis çağrısı])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Sözleşmeli çağrı oranı
+    ifade: DIVIDE(SUM(ServisCagrisi[SozlesmeliCagri]), [Servis çağrısı])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Tekrarlayan çağrı
+    ifade: SUM(ServisCagrisi[TekrarCagri])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Tekrarlayan çağrı oranı
+    ifade: DIVIDE([Tekrarlayan çağrı], [Servis çağrısı])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Servis verilen müşteri
+    ifade: DISTINCTCOUNT(ServisCagrisi[MuhatapKey])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: ServisSozlesmesi
+  kaynak:
+    katman: veri
+    tablo: ServisSozlesmesi
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, C.ContractID AS SozlesmeNo, NULLIF(C.CstmrCode, N'') AS MuhatapKey,\n    CASE C.CntrcType\
+      \ WHEN 'C' THEN N'Müşteri' WHEN 'I' THEN N'Kalem' WHEN 'S' THEN N'Seri numarası' ELSE N'Diğer' END AS SozlesmeTuru,\n\
+      \    CASE C.Status WHEN 'A' THEN N'Onaylandı' WHEN 'F' THEN N'Beklemede' WHEN 'D' THEN N'Taslak'\n         WHEN 'T'\
+      \ THEN N'Feshedildi' ELSE N'Diğer' END AS Durum,\n    CONVERT(date, C.StartDate) AS BaslangicTarihi, CONVERT(date, C.EndDate)\
+      \ AS BitisTarihi,\n    CONVERT(date, C.TermDate) AS FesihTarihi, A.Aktif AS AktifSozlesme,\n    CASE WHEN A.Aktif =\
+      \ 1 AND DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) <= 60 THEN 1 ELSE 0 END AS YakindaBitecek,\n    1 AS SozlesmeAdedi,\n\
+      \    CASE WHEN A.Aktif = 1 THEN DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) END AS KalanGun,\n    CASE WHEN C.Status\
+      \ = 'T' OR (C.TermDate IS NOT NULL AND C.TermDate <= GETDATE()) THEN N'Feshedildi' WHEN C.Status <> 'A' THEN N'Onaylanmadı'\
+      \ WHEN C.EndDate < CONVERT(date, GETDATE()) THEN N'Süresi doldu' WHEN C.StartDate > GETDATE() THEN N'Başlamadı' WHEN\
+      \ DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) <= 30 THEN N'0–30 gün' WHEN DATEDIFF(day, CONVERT(date, GETDATE()),\
+      \ C.EndDate) <= 60 THEN N'31–60 gün' WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) <= 180 THEN N'61–180 gün'\
+      \ ELSE N'180+ gün' END AS BitisGrubu, CASE WHEN C.Status = 'T' OR (C.TermDate IS NOT NULL AND C.TermDate <= GETDATE())\
+      \ THEN 7 WHEN C.Status <> 'A' THEN 8 WHEN C.EndDate < CONVERT(date, GETDATE()) THEN 6 WHEN C.StartDate > GETDATE() THEN\
+      \ 5 WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) <= 30 THEN 1 WHEN DATEDIFF(day, CONVERT(date, GETDATE()),\
+      \ C.EndDate) <= 60 THEN 2 WHEN DATEDIFF(day, CONVERT(date, GETDATE()), C.EndDate) <= 180 THEN 3 ELSE 4 END AS BitisSira,\n\
+      \    CASE WHEN C.Status = 'A' AND C.EndDate < CONVERT(date, GETDATE()) AND (C.TermDate IS NULL OR C.TermDate > C.EndDate)\n\
+      \         THEN 1 ELSE 0 END AS SuresiDolan,\n    COALESCE(K.Cagri, 0) AS CagriSayisi, COALESCE(K.Acik, 0) AS AcikCagriSayisi\n\
+      \    FROM dbo.OCTR C\n    LEFT JOIN (SELECT contractID, COUNT(*) AS Cagri, SUM(CASE WHEN status <> -1 THEN 1 ELSE 0\
+      \ END) AS Acik\n               FROM dbo.OSCL WHERE contractID IS NOT NULL GROUP BY contractID) K ON K.contractID = C.ContractID\n\
+      \    CROSS APPLY (VALUES (CASE WHEN C.Status = 'A' AND C.StartDate <= GETDATE() AND C.EndDate >= CONVERT(date, GETDATE())\n\
+      \                              AND (C.TermDate IS NULL OR C.TermDate > GETDATE()) THEN 1 ELSE 0 END)) A(Aktif)"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: SozlesmeNo
+    tip: int64
+    ozet: none
+  - ad: MuhatapKey
+    ozet: none
+  - ad: SozlesmeTuru
+    ozet: none
+  - ad: Durum
+    ozet: none
+  - ad: BaslangicTarihi
+    tip: date
+    ozet: none
+  - ad: BitisTarihi
+    tip: date
+    ozet: none
+  - ad: FesihTarihi
+    tip: date
+    ozet: none
+  - ad: AktifSozlesme
+    tip: int64
+  - ad: YakindaBitecek
+    tip: int64
+  - ad: SozlesmeAdedi
+    tip: int64
+  - ad: KalanGun
+    tip: int64
+  - ad: BitisGrubu
+    ozet: none
+    siralama_sutunu: BitisSira
+  - ad: BitisSira
+    tip: int64
+  - ad: SuresiDolan
+    tip: int64
+  - ad: CagriSayisi
+    tip: int64
+  - ad: AcikCagriSayisi
+    tip: int64
+  olculer:
+  - ad: Servis sözleşmesi
+    ifade: SUM(ServisSozlesmesi[SozlesmeAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Aktif servis sözleşmesi
+    ifade: SUM(ServisSozlesmesi[AktifSozlesme])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: 60 gün içinde bitecek sözleşme
+    ifade: SUM(ServisSozlesmesi[YakindaBitecek])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Süresi dolmuş sözleşme
+    ifade: SUM(ServisSozlesmesi[SuresiDolan])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Sözleşme kapsamındaki çağrı
+    ifade: SUM(ServisSozlesmesi[CagriSayisi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Sözleşmelerdeki açık çağrı
+    ifade: SUM(ServisSozlesmesi[AcikCagriSayisi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Sözleşme başına çağrı
+    ifade: DIVIDE([Sözleşme kapsamındaki çağrı], [Servis sözleşmesi])
+    bicim: '0.0'
+    klasor: SAP Business One
+- ad: Calisan
+  kaynak:
+    katman: veri
+    tablo: Calisan
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT 1 AS FirmaKod, E.empID AS CalisanKey, CONCAT(E.firstName, N' ', E.lastName) AS Calisan,\n    COALESCE(D.Name,\
+      \ N'Belirtilmemiş') AS Departman, COALESCE(P.name, N'Belirtilmemiş') AS Pozisyon,\n    COALESCE(B.Name, N'Belirtilmemiş')\
+      \ AS Sube, COALESCE(NULLIF(E.jobTitle, N''), N'Belirtilmemiş') AS Unvan,\n    CASE E.sex WHEN 'M' THEN N'Erkek' WHEN\
+      \ 'F' THEN N'Kadın' ELSE N'Belirtilmemiş' END AS Cinsiyet,\n    CONVERT(date, E.startDate) AS IseGirisTarihi, CONVERT(date,\
+      \ E.termDate) AS AyrilisTarihi,\n    A.Aktif AS AktifCalisan, CASE WHEN E.sex = 'F' THEN A.Aktif ELSE 0 END AS AktifKadin,\n\
+      \    CONVERT(decimal(9,2), DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) / 365.25) AS KidemYil,\n    CASE\
+      \ WHEN E.birthDate IS NULL THEN N'Belirtilmemiş' WHEN DATEDIFF(year, E.birthDate, GETDATE()) < 25 THEN N'25 altı' WHEN\
+      \ DATEDIFF(year, E.birthDate, GETDATE()) < 35 THEN N'25–34'\n         WHEN DATEDIFF(year, E.birthDate, GETDATE()) <\
+      \ 45 THEN N'35–44' WHEN DATEDIFF(year, E.birthDate, GETDATE()) < 55 THEN N'45–54' ELSE N'55 ve üstü' END AS YasGrubu,\n\
+      \    CASE WHEN E.birthDate IS NULL THEN 6 WHEN DATEDIFF(year, E.birthDate, GETDATE()) < 25 THEN 1 WHEN DATEDIFF(year,\
+      \ E.birthDate, GETDATE()) < 35 THEN 2\n         WHEN DATEDIFF(year, E.birthDate, GETDATE()) < 45 THEN 3 WHEN DATEDIFF(year,\
+      \ E.birthDate, GETDATE()) < 55 THEN 4 ELSE 5 END AS YasSira,\n    CASE WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate,\
+      \ GETDATE())) < 365 THEN N'1 yıldan az' WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) < 1096 THEN\
+      \ N'1–3 yıl' WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) < 1826 THEN N'3–5 yıl'\n         WHEN\
+      \ DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) < 3653 THEN N'5–10 yıl' ELSE N'10 yıl ve üstü' END AS\
+      \ KidemGrubu,\n    CASE WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) < 365 THEN 1 WHEN DATEDIFF(day,\
+      \ E.startDate, COALESCE(E.termDate, GETDATE())) < 1096 THEN 2 WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE()))\
+      \ < 1826 THEN 3\n         WHEN DATEDIFF(day, E.startDate, COALESCE(E.termDate, GETDATE())) < 3653 THEN 4 ELSE 5 END\
+      \ AS KidemSira,\n    1 AS CalisanAdedi\n    FROM dbo.OHEM E LEFT JOIN dbo.OUDP D ON D.Code = E.dept LEFT JOIN dbo.OHPS\
+      \ P ON P.posID = E.position\n    LEFT JOIN dbo.OUBR B ON B.Code = E.branch\n    CROSS APPLY (VALUES (CASE WHEN E.Active\
+      \ = 'Y' AND (E.termDate IS NULL OR E.termDate > GETDATE()) THEN 1 ELSE 0 END)) A(Aktif)"
+  sutunlar:
+  - ad: FirmaKod
+    tip: int64
+    ozet: none
+  - ad: CalisanKey
+    tip: int64
+    ozet: none
+  - ad: Calisan
+    ozet: none
+  - ad: Departman
+    ozet: none
+  - ad: Pozisyon
+    ozet: none
+  - ad: Sube
+    ozet: none
+  - ad: Unvan
+    ozet: none
+  - ad: Cinsiyet
+    ozet: none
+  - ad: IseGirisTarihi
+    tip: date
+    ozet: none
+  - ad: AyrilisTarihi
+    tip: date
+    ozet: none
+  - ad: AktifCalisan
+    tip: int64
+  - ad: AktifKadin
+    tip: int64
+  - ad: KidemYil
+    tip: decimal
+  - ad: YasGrubu
+    ozet: none
+    siralama_sutunu: YasSira
+  - ad: YasSira
+    tip: int64
+  - ad: KidemGrubu
+    ozet: none
+    siralama_sutunu: KidemSira
+  - ad: KidemSira
+    tip: int64
+  - ad: CalisanAdedi
+    tip: int64
+  olculer:
+  - ad: Çalışan sayısı
+    ifade: SUM(Calisan[CalisanAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Aktif çalışan
+    ifade: SUM(Calisan[AktifCalisan])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ortalama kıdem
+    ifade: CALCULATE(AVERAGE(Calisan[KidemYil]), KEEPFILTERS(Calisan[AktifCalisan] = 1))
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: Departman sayısı
+    ifade: CALCULATE(DISTINCTCOUNT(Calisan[Departman]), KEEPFILTERS(Calisan[AktifCalisan] = 1))
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Kadın çalışan oranı
+    ifade: DIVIDE(SUM(Calisan[AktifKadin]), [Aktif çalışan])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: 1 yıldan kısa kıdemli çalışan
+    ifade: CALCULATE([Aktif çalışan], KEEPFILTERS(Calisan[KidemGrubu] = "1 yıldan az"))
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: PersonelHareket
+  kaynak:
+    katman: veri
+    tablo: PersonelHareket
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT E.empID AS CalisanKey, CONVERT(date, E.startDate) AS Tarih, N'İşe giriş' AS Hareket,\n    1 AS IseGiris,\
+      \ 0 AS Ayrilis FROM dbo.OHEM E WHERE E.startDate >= (SELECT DATEFROMPARTS(YEAR(MIN(F_RefDate)), 1, 1) FROM dbo.OFPR)\
+      \ AND E.startDate <= (SELECT DATEFROMPARTS(YEAR(MAX(T_RefDate)), 12, 31) FROM dbo.OFPR)\n    UNION ALL\n    SELECT E.empID,\
+      \ CONVERT(date, E.termDate), N'Ayrılış', 0, 1 FROM dbo.OHEM E WHERE E.termDate >= (SELECT DATEFROMPARTS(YEAR(MIN(F_RefDate)),\
+      \ 1, 1) FROM dbo.OFPR) AND E.termDate <= (SELECT DATEFROMPARTS(YEAR(MAX(T_RefDate)), 12, 31) FROM dbo.OFPR)"
+  sutunlar:
+  - ad: CalisanKey
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: Hareket
+    ozet: none
+  - ad: IseGiris
+    tip: int64
+  - ad: Ayrilis
+    tip: int64
+  olculer:
+  - ad: İşe giriş
+    ifade: SUM(PersonelHareket[IseGiris])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Ayrılış
+    ifade: SUM(PersonelHareket[Ayrilis])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Personel devir oranı
+    ifade: DIVIDE([Ayrılış], [Aktif çalışan])
+    bicim: 0.0%
+    klasor: SAP Business One
+  - ad: Net personel değişimi
+    ifade: '[İşe giriş] - [Ayrılış]'
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: Devamsizlik
+  kaynak:
+    katman: veri
+    tablo: Devamsizlik
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT A.empID AS CalisanKey, CONVERT(date, A.FromDate) AS Tarih,\n    CONVERT(date, COALESCE(A.ToDate, A.FromDate))\
+      \ AS BitisTarihi,\n    DATEDIFF(day, A.FromDate, COALESCE(A.ToDate, A.FromDate)) + 1 AS Gun, 1 AS KayitAdedi,\n    CASE\
+      \ WHEN DATEDIFF(day, A.FromDate, COALESCE(A.ToDate, A.FromDate)) + 1 <= 1 THEN N'1 gün' WHEN DATEDIFF(day, A.FromDate,\
+      \ COALESCE(A.ToDate, A.FromDate)) + 1 <= 3 THEN N'2–3 gün' WHEN DATEDIFF(day, A.FromDate, COALESCE(A.ToDate, A.FromDate))\
+      \ + 1 <= 5 THEN N'4–5 gün'\n         ELSE N'6 gün ve üstü' END AS SureGrubu,\n    CASE WHEN DATEDIFF(day, A.FromDate,\
+      \ COALESCE(A.ToDate, A.FromDate)) + 1 <= 1 THEN 1 WHEN DATEDIFF(day, A.FromDate, COALESCE(A.ToDate, A.FromDate)) + 1\
+      \ <= 3 THEN 2 WHEN DATEDIFF(day, A.FromDate, COALESCE(A.ToDate, A.FromDate)) + 1 <= 5 THEN 3 ELSE 4 END AS SureSira\n\
+      \    FROM dbo.HEM1 A WHERE A.FromDate >= (SELECT DATEFROMPARTS(YEAR(MIN(F_RefDate)), 1, 1) FROM dbo.OFPR) AND A.FromDate\
+      \ <= (SELECT DATEFROMPARTS(YEAR(MAX(T_RefDate)), 12, 31) FROM dbo.OFPR)"
+  sutunlar:
+  - ad: CalisanKey
+    tip: int64
+    ozet: none
+  - ad: Tarih
+    tip: date
+    ozet: none
+  - ad: BitisTarihi
+    tip: date
+    ozet: none
+  - ad: Gun
+    tip: int64
+  - ad: KayitAdedi
+    tip: int64
+  - ad: SureGrubu
+    ozet: none
+    siralama_sutunu: SureSira
+  - ad: SureSira
+    tip: int64
+  olculer:
+  - ad: Devamsızlık günü
+    ifade: SUM(Devamsizlik[Gun])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Devamsızlık kaydı
+    ifade: SUM(Devamsizlik[KayitAdedi])
+    bicim: '#,0'
+    klasor: SAP Business One
+  - ad: Çalışan başına devamsızlık
+    ifade: DIVIDE([Devamsızlık günü], [Aktif çalışan])
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: Ortalama devamsızlık süresi
+    ifade: DIVIDE([Devamsızlık günü], [Devamsızlık kaydı])
+    bicim: '0.0'
+    klasor: SAP Business One
+  - ad: Devamsızlık yapan çalışan
+    ifade: DISTINCTCOUNT(Devamsizlik[CalisanKey])
+    bicim: '#,0'
+    klasor: SAP Business One
+- ad: TeklifSatirlari
+  kaynak:
+    katman: veri
+    tablo: TeklifSatirlari
+  sorgu:
+    kaynak: sap-b1-company
+    sql: "SELECT h.DocEntry, h.DocNum, h.Series, h.DocDate, h.DocDueDate,\n       c.CompnyName, h.CardCode, h.CardName, h.Address,\
+      \ h.NumAtCard, h.Comments,\n       h.DocCur, h.CANCELED AS Canceled, l.LineNum + 1 AS SatirNo, l.ItemCode,\n       l.Dscription,\
+      \ l.Quantity, l.unitMsr AS Unit, l.ShipDate, l.WhsCode,\n       l.PriceBefDi, l.Currency AS PriceCurrency, l.DiscPrcnt,\n\
+      \       CASE WHEN h.DocCur = c.MainCurncy THEN l.LineTotal ELSE l.TotalFrgn END AS Amount,\n       CASE WHEN h.DocCur\
+      \ = c.MainCurncy THEN h.DiscSum ELSE h.DiscSumFC END AS Discount,\n       CASE WHEN h.DocCur = c.MainCurncy THEN h.VatSum\
+      \ ELSE h.VatSumFC END AS Tax,\n       CASE WHEN h.DocCur = c.MainCurncy THEN h.DocTotal ELSE h.DocTotalFC END AS Total\n\
+      FROM dbo.OQUT AS h\nLEFT JOIN dbo.QUT1 AS l ON l.DocEntry = h.DocEntry\nCROSS JOIN dbo.OADM AS c"
+  sutunlar:
+  - ad: DocEntry
+    tip: int32
+  - ad: DocNum
+    tip: int32
+  - ad: Series
+    tip: int32
+  - ad: DocDate
+    tip: date
+  - ad: DocDueDate
+    tip: date
+  - ad: CompnyName
+  - ad: CardCode
+  - ad: CardName
+  - ad: Address
+  - ad: NumAtCard
+  - ad: Comments
+  - ad: DocCur
+  - ad: Canceled
+  - ad: SatirNo
+    tip: int32
+  - ad: ItemCode
+  - ad: Dscription
+  - ad: Quantity
+    tip: decimal
+  - ad: Unit
+  - ad: ShipDate
+    tip: date
+  - ad: WhsCode
+  - ad: PriceBefDi
+    tip: decimal
+  - ad: PriceCurrency
+  - ad: DiscPrcnt
+    tip: decimal
+  - ad: Amount
+    tip: decimal
+  - ad: Discount
+    tip: decimal
+  - ad: Tax
+    tip: decimal
+  - ad: Total
+    tip: decimal
+iliskiler:
+- kimden: Finans[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Finans[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Finans[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: Cari[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Cari[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Cari[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Cari[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: Satis[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Satis[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Satis[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Satis[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: Satis[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: Satis[SatisElemaniKey]
+  kime: SatisTemsilcisi[SatisElemaniKey]
+- kimden: Satinalma[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Satinalma[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Satinalma[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Satinalma[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: Satinalma[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: Satinalma[SatisElemaniKey]
+  kime: SatisTemsilcisi[SatisElemaniKey]
+- kimden: Firsat[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Firsat[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Firsat[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Firsat[SatisElemaniKey]
+  kime: SatisTemsilcisi[SatisElemaniKey]
+- kimden: Muhatap[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Muhatap[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Aktivite[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Aktivite[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Aktivite[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Aktivite[SatisElemaniKey]
+  kime: SatisTemsilcisi[SatisElemaniKey]
+- kimden: Yaslandirma[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Yaslandirma[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Mutabakat[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Mutabakat[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Mutabakat[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: AlisMutabakat[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: AlisMutabakat[Tarih]
+  kime: Tarih[Tarih]
+- kimden: AlisMutabakat[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: TahsilatOdeme[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: TahsilatOdeme[Tarih]
+  kime: Tarih[Tarih]
+- kimden: TahsilatOdeme[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: TahsilatPerformansi[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: TahsilatPerformansi[Tarih]
+  kime: Tarih[Tarih]
+- kimden: TahsilatPerformansi[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Cek[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Cek[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Cek[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: BankaHareket[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: BankaHareket[Tarih]
+  kime: Tarih[Tarih]
+- kimden: BankaHareket[HesapKod]
+  kime: HesapBoyut[HesapKod]
+- kimden: Stok[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: Stok[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: Stok[DepoKod]
+  kime: Depo[DepoKod]
+- kimden: StokHareket[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: StokHareket[Tarih]
+  kime: Tarih[Tarih]
+- kimden: StokHareket[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: StokHareket[DepoKod]
+  kime: Depo[DepoKod]
+- kimden: SeriParti[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: SeriParti[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: SeriParti[DepoKod]
+  kime: Depo[DepoKod]
+- kimden: UretimEmri[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: UretimEmri[Tarih]
+  kime: Tarih[Tarih]
+- kimden: UretimEmri[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: UretimEmri[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: UretimEmri[DepoKod]
+  kime: Depo[DepoKod]
+- kimden: UrunAgaci[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: MalzemeIhtiyaci[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: MalzemeIhtiyaci[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: MipHareket[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: MipHareket[Tarih]
+  kime: Tarih[Tarih]
+- kimden: MipHareket[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: ServisCagrisi[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: ServisCagrisi[Tarih]
+  kime: Tarih[Tarih]
+- kimden: ServisCagrisi[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: ServisCagrisi[UrunKey]
+  kime: Urun[UrunKey]
+- kimden: ServisSozlesmesi[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: ServisSozlesmesi[MuhatapKey]
+  kime: MuhatapBoyut[MuhatapKey]
+- kimden: Calisan[FirmaKod]
+  kime: Firma[FirmaKod]
+- kimden: PersonelHareket[Tarih]
+  kime: Tarih[Tarih]
+- kimden: Devamsizlik[Tarih]
+  kime: Tarih[Tarih]
+- kimden: FirsatAsama[FirsatNo]
+  kime: Firsat[FirsatNo]
+- kimden: UretimBilesen[UretimEmriKey]
+  kime: UretimEmri[UretimEmriKey]
+- kimden: PersonelHareket[CalisanKey]
+  kime: Calisan[CalisanKey]
+- kimden: Devamsizlik[CalisanKey]
+  kime: Calisan[CalisanKey]

@@ -130,6 +130,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         es.addEventListener("report", dispatch as EventListener);
         es.addEventListener("dataset", dispatch as EventListener);
         es.addEventListener("app", dispatch as EventListener);
+        es.addEventListener("data-center", dispatch as EventListener);
         es.onerror = () => {
           es?.close();             // bilet tek kullanımlık: tarayıcının kendi yeniden bağlanması işe yaramaz
           retry(5000);

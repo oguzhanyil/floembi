@@ -49,6 +49,7 @@ from ..importer.loader import Cancelled
 from ..prepared import PreparedFileError, PreparedTarget, export_snapshot, preparation_plan
 from ..model.publication import ModelTarget, publication_model
 from ..paginated.service import run as run_paginated
+from .. import packages
 
 
 class ConnectionIn(BaseModel):
@@ -126,6 +127,17 @@ class SourceRefreshIn(BaseModel):
     source_id: str = Field(min_length=1, max_length=160)
     connection_id: str = Field(min_length=1, max_length=160)
     database: str | None = Field(default=None, max_length=128)
+
+
+class PackageTargetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: str = Field(min_length=1, max_length=160)
+    database: str = Field(min_length=1, max_length=128)
+
+
+class PackageInstallIn(PackageTargetIn):
+    modules: list[str] = Field(default_factory=list, max_length=50)
+    name: str | None = Field(default=None, max_length=160)
 
 
 class TableSourceIn(BaseModel):
@@ -717,6 +729,56 @@ def create_app(
         conn = connector_factory(spec)
         runner.start(job, lambda j: d.run_refresh(j, lambda _: conn, targets, binding=selected, keep_databases=database is None))
         return job.to_dict()
+
+    # ------------------------------------------------------------ paketler
+    @app.exception_handler(packages.PackageError)
+    async def _package_error(_: Request, e: packages.PackageError):
+        return _err(400, e.code, e.message)
+
+    def package_target(package_id: str, body: PackageTargetIn):
+        package = packages.get_package(package_id)
+        spec = store.get(body.connection_id)          # şifre kayıtlı değilse credentials_required
+        if spec.kind != package.kaynak_turu:
+            raise packages.PackageError(
+                f"{package.ad} paketi için {get_connector_type(package.kaynak_turu).label} bağlantısı seçin",
+                "source_invalid")
+        conn = connector_factory(spec)
+        result = packages.check(package, lambda queries: conn.describe_errors(body.database, queries))
+        return package, spec, conn, result
+
+    @app.get("/packages", dependencies=[Depends(auth)])
+    def list_packages():
+        return [p.public() for p in packages.list_packages()]
+
+    @app.post("/packages/{package_id}/check", dependencies=[Depends(auth)])
+    def check_package(package_id: str, body: PackageTargetIn):
+        return package_target(package_id, body)[3]
+
+    @app.post("/packages/{package_id}/install", dependencies=[Depends(auth)])
+    def install_package(package_id: str, body: PackageInstallIn):
+        """Yeni belge açar, paketi seçili modüllerle kurar ve veritabanından yenileme işini başlatır."""
+        ensure_idle()
+        package, spec, conn, result = package_target(package_id, body)
+        if not result["ok"]:
+            raise packages.PackageError("Seçilen veritabanı paketin temel tablolarını karşılamıyor. "
+                                        "Doğru şirket veritabanını seçin.", "package_incompatible")
+        ready = {m["id"] for m in result["modules"] if m["ok"]}
+        wanted = set(body.modules) | {m.id for m in package.moduller if m.zorunlu}
+        skipped = sorted(wanted - ready)
+        document = Document.new(work_dir, body.name or package.belge_adi)
+        try:
+            summary = packages.install_content(package, document, wanted & ready)
+        except BaseException:
+            document.close()
+            raise
+        replace_doc(document)
+        targets = document.refresh_targets()
+        selected = _source_reference(package.kaynak_id, spec, body.database)
+        job = Job("refresh", document.id, [JobTable(t.ad, body.database) for t in targets])
+        runner.start(job, lambda j: document.run_refresh(j, lambda _: conn, targets, binding=selected))
+        return {"document": document.state(), "job": job.to_dict(), "check": result,
+                "installed": sorted((wanted & ready) | {m.id for m in package.moduller if m.zorunlu}),
+                "skipped": skipped, "removed": summary}
 
     @app.post("/document/{document_id}/table-source", dependencies=[Depends(auth)])
     def change_table_source(document_id: str, body: TableSourceIn):

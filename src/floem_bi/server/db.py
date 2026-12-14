@@ -420,6 +420,36 @@ publish_uploads = Table(
     Column("result", Text),
 )
 
+# Veri Merkezi: Floem SAP Aktarım gibi istemcilerin sistem yöneticisinin verdiği anahtarla yüklediği .floem
+# dosyaları. Anahtar yalnızca yükler; dosyaları yalnızca sistem yöneticileri görür ve indirir.
+collection_keys = Table(
+    "collection_keys", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("digest", String(64), nullable=False, unique=True),
+    Column("created_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("last_used_at", DateTime(timezone=True)),
+)
+
+collected_files = Table(
+    "collected_files", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("key_id", String(32), ForeignKey("collection_keys.id", ondelete="SET NULL"), index=True),
+    Column("key_name", String(120), nullable=False),        # anahtar silinse de gönderen görünsün
+    Column("file_name", String(200), nullable=False),
+    Column("size", BigInteger, nullable=False),
+    Column("received", BigInteger, nullable=False, default=0),
+    Column("sha256", String(64), nullable=False),
+    Column("status", String(12), nullable=False, default="uploading"),   # uploading | verifying | ready
+    Column("info", Text, nullable=False),                   # kaynak özeti (JSON): şirket, sunucu, modüller...
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    Column("updated_at", DateTime(timezone=True), nullable=False, default=now, index=True),
+    Column("completed_at", DateTime(timezone=True)),
+)
+
 # Rapor paylaşımı (H6: e-postayla paylaş). Paylaşılan kullanıcı raporu İzleyici olarak görür.
 shares = Table(
     "shares", metadata,

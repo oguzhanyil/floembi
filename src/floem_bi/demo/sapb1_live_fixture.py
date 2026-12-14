@@ -32,9 +32,9 @@ def sample_company():
         table("OADM", f"CompnyName {S},MainCurncy nvarchar(3)", [("Örnek Anadolu Makine A.Ş.", "TRY")])
         table("OFPR", "F_RefDate date, T_RefDate date", [(date(2025,1,1),date(2026,12,31))])
         table("OITB", f"ItmsGrpCod int,ItmsGrpNam {S}", list(enumerate(["Makine", "Yedek parça", "Elektrik", "Hidrolik"], 1)))
-        table("OITM", f"ItemCode {S},ItemName {S},ItmsGrpCod int", [
-            (f"P{i:02}", item, (i-1)%4+1) for i,item in enumerate(
-            ["Redüktör", "Kayış", "Motor", "Pompa", "Pres", "Pim", "Pano", "Silindir", "Torna", "Rulman"],1)])
+        # OITM, stok/üretim modüllerinin miktarlarıyla birlikte belgelerden sonra yazılır (sapb1_modules_fixture).
+        items = [(f"P{i:02}", item, (i-1)%4+1) for i,item in enumerate(
+            ["Redüktör", "Kayış", "Motor", "Pompa", "Pres", "Pim", "Pano", "Silindir", "Torna", "Rulman"],1)]
         table("OSLP", f"SlpCode int,SlpName {S}", list(enumerate(["Ege", "İç Anadolu", "Marmara", "Akdeniz", "Karadeniz"],1)))
         customers = [(f"C{i:02}",f"Örnek {n}", "C", i*5800) for i,n in enumerate(
             ["Makine","Yedek Parça","Mekanik","Elektrik","Pano","Montaj","Endüstri","Metal","Döküm","Hidrolik","Kalıp","Otomasyon"],1)]
@@ -45,7 +45,9 @@ def sample_company():
               [(*row,countries[i % 4][0], 100 + i % 3,"TRY",date(2024,12,1)) for i,row in enumerate(customers + vendors)])
         accounts = [
             ("1","Varlıklar",None,1,1),("10","Dönen varlıklar","1",2,1),("100","Kasa","10",3,1),
-            ("100.01","Merkez kasa","100",4,1),("120","Alıcılar","10",3,1),("120.01","Yurtiçi müşteriler","120",4,1),
+            ("100.01","Merkez kasa","100",4,1),("101","Alınan çekler","10",3,1),("101.01","Portföydeki çekler","101",4,1),
+            ("102","Bankalar","10",3,1),("102.01","Örnek Banka TL hesabı","102",4,1),
+            ("120","Alıcılar","10",3,1),("120.01","Yurtiçi müşteriler","120",4,1),
             ("153","Stoklar","10",3,1),("153.01","Ticari mallar","153",4,1),
             ("3","Kısa vadeli yabancı kaynaklar",None,1,2),("320","Satıcılar","3",2,2),("320.01","Yurtiçi satıcılar","320",3,2),
             ("5","Özkaynaklar",None,1,3),("500","Sermaye","5",2,3),("500.01","Ödenmiş sermaye","500",3,3),
@@ -55,8 +57,9 @@ def sample_company():
             ("62","Satışların maliyeti","6",2,5),("620","Satılan mamuller maliyeti","62",3,5),("620.01","Malzeme maliyeti","620",4,5),
         ]
         table("OACT", f"AcctCode {S},AcctName {S},FatherNum {S},Levels int,GroupMask int", accounts)
-        header_fields = f"DocEntry int,DocNum int,DocDate date,CardCode {S},SlpCode int,DiscSum {M},DocStatus char(1),CANCELED char(1)"
-        line_fields = f"DocEntry int,LineNum int,ItemCode {S},AcctCode {S},UomCode {S},Quantity {M},OpenQty {M},LineTotal {M},GrssProfit {M},StockPrice {M},OpenSum {M},LineStatus char(1)"
+        header_fields = f"DocEntry int,DocNum int,DocDate date,DocDueDate date,CardCode {S},SlpCode int,DiscSum {M},DocStatus char(1),CANCELED char(1)"
+        created = {}
+        line_fields = f"DocEntry int,LineNum int,ItemCode {S},AcctCode {S},UomCode {S},Quantity {M},OpenQty {M},LineTotal {M},GrssProfit {M},StockPrice {M},OpenSum {M},LineStatus char(1),ShipDate date"
         transactions = [(1, date(2025,1,1), 30)]
         entries = [(1,0,"100.01","100.01",120000,0,date(2025,1,1),0,0),(1,1,"500.01","500.01",0,120000,date(2025,1,1),0,0)]
         txid = 1
@@ -89,7 +92,11 @@ def sample_company():
                     cost = unit * cost_percent // 100 if item % 6 else 0
                     account = ("600.01" if item<=7 else "601.01") if kind in (13,14,17) else "153.01"
                     open_qty = quantity//2 if doc_open and j%3!=2 else 0
-                    lines.append((i,j,f"P{item:02}",account,"ADET",quantity,open_qty,amount,amount-cost*quantity,cost,open_qty*unit,"O" if open_qty else "C"))
+                    # Açık sipariş satırlarının teslim tarihleri bugünden geriye ve ileriye yayılır (MİP zaman çizelgesi).
+                    ship = (date.today()+timedelta(days=(i*13+j*29)%150-30) if open_qty and kind in (17,22)
+                            else day+timedelta(days=30))
+                    lines.append((i,j,f"P{item:02}",account,"ADET",quantity,open_qty,amount,amount-cost*quantity,cost,open_qty*unit,
+                                  "O" if open_qty else "C",ship))
                     subtotal += amount
                     if active and kind in (13,14,18,19):
                         posted = Decimal(amount)*Decimal("0.95")
@@ -99,11 +106,16 @@ def sample_company():
                         if kind in (13,14) and cost:
                             a,b = ("620.01","153.01") if kind==13 else ("153.01","620.01")
                             journal(day,kind,a,b,cost*quantity)
-                headers.append((i,kind*10000+i,day,partner,i%5+1,Decimal(subtotal)*Decimal("0.05"),"O" if doc_open else "C","N" if active else "Y"))
+                headers.append((i,kind*10000+i,day,day+timedelta(days=30),partner,i%5+1,Decimal(subtotal)*Decimal("0.05"),"O" if doc_open else "C","N" if active else "Y"))
             table(head,header_fields,headers)
             table(line,line_fields,lines)
-        table("OJDT","TransId int,RefDate date,TransType int",transactions)
-        table("JDT1",f"TransId int,Line_ID int,Account {S},ShortName {S},Debit {M},Credit {M},DueDate date,BalDueDeb {M},BalDueCred {M}", entries)
+            created[head] = (headers, lines)
+        from .sapb1_modules_fixture import module_tables
+        module_tables(table, items, customers, vendors, created, journal)
+        # Banka satırlarının çoğu ekstreyle eşleşmiş (ExtrMatch); her beşinci fiş mutabakat bekler.
+        table("OJDT",f"TransId int,RefDate date,TransType int,Memo {S}",[(*t, f"Fiş {t[0]}") for t in transactions])
+        table("JDT1",f"TransId int,Line_ID int,Account {S},ShortName {S},Debit {M},Credit {M},DueDate date,BalDueDeb {M},BalDueCred {M},ExtrMatch int,LineMemo {S}",
+              [(*e, e[0] if e[2] == "102.01" and e[0] % 5 else 0, "") for e in entries])
         table("OOST",f"Num int,Descript {S}",list(enumerate(["İlk temas","İhtiyaç analizi","Teklif","Müzakere"],1)))
         table("OOSR",f"Num int,Descript {S}", list(enumerate(["Fuar","Doğrudan talep","Öneri"],1)))
         table("OOND",f"IndCode int,IndName {S}", [(1,"Üretim"),(2,"Ticaret")])

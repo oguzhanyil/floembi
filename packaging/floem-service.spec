@@ -20,7 +20,9 @@ a = Analysis(
     pathex=["../src"],
     hiddenimports=hiddenimports,
     datas=copy_metadata("pbixray", recursive=True) + copy_metadata("segno") + copy_metadata("python-barcode")
-          + [("POWERBI-THIRD-PARTY-NOTICES.txt", ".")],
+          + [("POWERBI-THIRD-PARTY-NOTICES.txt", "."),
+             # Hazır analiz paketlerinin model / rapor tanımları (veri içermez)
+             ("../src/floem_bi/packages/assets", "floem_bi/packages/assets")],
     excludes=["tkinter", "pytest", "IPython", "matplotlib", "PIL", "numpy.tests"],
     noarchive=False,
 )

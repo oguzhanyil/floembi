@@ -114,3 +114,17 @@ code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); 
 .viewas-upn { margin-left: 26px; max-width: 320px; }
 .viewas-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; border-bottom: 1px solid #f0d77a; color: #4d3800; font-size: 13px; }
 .viewas-bar span { flex: 1; }
+
+/* Hazır analiz paketleri */
+.modal.package-dialog { width: min(760px, 96vw); }
+.package-dialog .modal-body { overflow-y: auto; }
+.package-list { display: grid; gap: 8px; }
+.package-card, .package-module { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.package-card.selected { border-color: var(--accent); }
+.package-card small, .package-module small { display: block; color: var(--muted); margin-top: 2px; }
+.package-modules { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.package-modules legend { font-weight: 600; margin-bottom: 4px; }
+.package-module.unavailable { opacity: .75; }
+.package-ok { color: #107c10; }
+.package-fail, .package-error { color: #a4262c; }
+.package-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 600px; }

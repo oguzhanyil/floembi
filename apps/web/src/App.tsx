@@ -29,6 +29,7 @@ const Explore = lazy(() => import("./Explore"));
 const Forecasts = lazy(() => import("./Forecasts"));
 const DeveloperAccess = lazy(() => import("./DeveloperAccess"));
 const ModelEditor = lazy(() => import("./ModelEditor"));
+const DataCenterPage = lazy(() => import("./DataCenter"));
 
 export function App() {
   if (window.location.pathname.startsWith("/embed/")) return <Suspense fallback="Rapor yükleniyor…"><EmbedViewer /></Suspense>;
@@ -98,6 +99,7 @@ function Router() {
   else if (path === "/inbox") page = <InboxPage />;
   else if (path === "/admin/mail" && isAdmin) page = <MailSettingsPage />;
   else if (path === "/admin/users" && isAdmin) page = <UsersPage />;
+  else if (path === "/admin/data-center" && isAdmin) page = <Suspense fallback="Veri Merkezi yükleniyor…"><DataCenterPage /></Suspense>;
   return <Shell>{page}</Shell>;
 }
 
@@ -154,7 +156,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const items = [item("/", "Giriş", "home"), item("/apps", "Uygulamalar", "apps"),
     ...(mailMode === "outbox" ? [item("/inbox", "Gelen e-postalar", "inbox")] : []),
     ...workspaces.map(w => item(`/workspaces/${w.id}`, w.name, "workspace", "Çalışma alanları")),
-    ...(isAdmin ? [item("/admin/users", "Kullanıcılar", "users", "Yönetim"), item("/admin/mail", "E-posta sunucusu", "settings", "Yönetim")] : [])];
+    ...(isAdmin ? [item("/admin/data-center", "Veri Merkezi", "dataset", "Yönetim"), item("/admin/users", "Kullanıcılar", "users", "Yönetim"),
+      item("/admin/mail", "E-posta sunucusu", "settings", "Yönetim")] : [])];
   return (
     <div className="shell">
       <header className="topbar">

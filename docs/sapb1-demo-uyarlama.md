@@ -1,5 +1,11 @@
 # SAP B1 Demo → Floem BI uyarlaması
 
+**Güncelleme (11.12.2026):** SAP B1 raporu artık Desktop'taki **Paketler** penceresinden
+kurulan bir pakettir; SQL Server ve SAP HANA için ayrı paketi vardır. Paket temel modüle ek
+olarak Bankacılık, Stok, Üretim, MİP, Hizmet ve İnsan Kaynakları modüllerini içerir; her modülün
+üç rapor sayfası vardır.
+Ayrıntılar: [SAP Business One paketleri](sapb1-paketi.md).
+
 **Güncelleme:** Yeni ortak model demosu `data/SAPB1Demo-Floem-F06.floem` dosyasıdır
 (9 sayfa, 13 tablo, 29 FDX ölçüsü). [F06 kapsamı ve kalan ölçü işleri](f06-ortak-model-ve-olcu-gecisi.md).
 F01–F04 ile düzeltilen önceki veri demosu `data/SAPB1Demo-Floem-F01-F04.floem` dosyasıdır.

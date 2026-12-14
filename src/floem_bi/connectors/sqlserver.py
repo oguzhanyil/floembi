@@ -193,6 +193,29 @@ class SqlServerConnector:
         checked = ensure_read_only(sql, "tsql")
         return self._execute(database, checked, limit, timeout)
 
+    def describe_errors(self, database: str | None, queries: dict[str, str]) -> dict[str, str]:
+        """Sorguları çalıştırmadan derler (sys.dm_exec_describe_first_result_set).
+
+        Eksik tablo / sütun ya da yetki hatası olan sorguların adını ve SQL Server iletisini döndürür.
+        Veri okunmaz; tek bağlantı kullanılır.
+        """
+        errors: dict[str, str] = {}
+        with self._connect(database, timeout=60) as cn:
+            cur = cn.cursor()
+            for name, sql in queries.items():
+                checked = ensure_read_only(sql, "tsql")
+                try:
+                    row = cur.execute(
+                        "SELECT TOP (1) error_message FROM sys.dm_exec_describe_first_result_set(?, NULL, 0) "
+                        "WHERE error_message IS NOT NULL", (checked,)).fetchone()
+                except pyodbc.Error as e:
+                    friendly = _friendly(e, self.spec)
+                    errors[name] = (friendly.detail or friendly.message)[:500]
+                    continue
+                if row:
+                    errors[name] = row[0]
+        return errors
+
     # ------------------------------------------------------------ içe aktarım
     @contextmanager
     def extract(self, source: SourceRef, timeout: int = 0):

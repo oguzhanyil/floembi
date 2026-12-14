@@ -128,7 +128,7 @@ def test_publish_demo_and_open_report_and_quotation(server):
             action = v["format"].get("action", {})
             if action.get("type") == "page":
                 pending.append(action["pageId"])
-    assert len(reached) == len(pages) == 17
+    assert len(reached) == len(pages) == 35
     net = server.post(route + "/query", headers=auth, json={"values": [{"measure": "Net satış"}]})
     assert net.is_success and float(net.json()["rows"][0][0]) > 0, net.text
     assert {t["id"] for t in definition["paginated"]["reports"]} == {"teklif", "teklif-yedek", "teklif-indirim"}

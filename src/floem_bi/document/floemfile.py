@@ -112,6 +112,33 @@ def _json(z: zipfile.ZipFile, name: str, default: Any) -> Any:
         raise FloemFileError(f"{name} okunamadı", str(e)) from e
 
 
+def inspect(path: str | Path) -> dict[str, Any]:
+    """Veriyi açmadan dosyanın özeti: model adı, tablo ve sayfa sayısı (Veri Merkezi yükleme denetimi)."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            manifest = _json(z, "manifest.json", None)
+            if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+                raise FloemFileError("Bu dosya bir Floem BI dosyası değil (manifest.json eksik)")
+            try:
+                info = z.getinfo("model.yaml")
+            except KeyError as e:
+                raise FloemFileError("model.yaml eksik") from e
+            if info.file_size > MAX_JSON_BYTES:
+                raise FloemFileError("model.yaml beklenenden büyük")
+            try:
+                tanim = ModelTanimi.model_validate(yaml.safe_load(z.read(info).decode("utf-8")))
+            except (UnicodeDecodeError, yaml.YAMLError, ValidationError) as e:
+                raise FloemFileError("Model tanımı okunamadı", str(e)[:500]) from e
+            report = _json(z, "report.json", {"pages": []})
+            pages = report.get("pages") if isinstance(report, dict) else None
+            if not isinstance(pages, list):
+                raise FloemFileError("Rapor sayfaları okunamadı")
+            return {"model": tanim.model.ad, "tables": len(tanim.tablolar), "pages": len(pages),
+                    "has_data": "data.duckdb" in z.namelist(), "app": str(manifest.get("app", ""))[:80]}
+    except (zipfile.BadZipFile, EOFError, NotImplementedError, OSError) as e:
+        raise FloemFileError("Bu dosya bir Floem BI dosyası değil ya da bozuk", str(e)[:500]) from e
+
+
 def read(path: str | Path, db_dest: str | Path) -> FloemContent:
     path = Path(path)
     try:

@@ -22,7 +22,7 @@ def demo(tmp_path):
 
 def test_live_visuals_and_composite_card_hit_targets(demo):
     pages = {p["id"]: p for p in demo.content.report["pages"]}
-    assert len(pages) == 17
+    assert len(pages) == 35                     # 17 temel sayfa + 6 modülün üçer sayfası
     links, queries = {}, 0
     for page_id, page in pages.items():
         visuals = page["visuals"]
@@ -48,7 +48,7 @@ def test_live_visuals_and_composite_card_hit_targets(demo):
                 if page_id == "Mizan" and v["id"] == "kpi0Deger":
                     assert result["rows"] == [[0]]
                 queries += 1
-    assert queries == 206
+    assert queries == 464
     reached = {"AnaMenu"}
     while True:
         connected = reached.union(*(links[n] for n in reached))

@@ -886,6 +886,40 @@ export interface PublishResult {
     synced: number; total: number; message: string };
 }
 
+/** Hazır analiz paketi (ör. SAP Business One): kurulumda model, veri kümeleri ve rapor sayfaları oluşur. */
+export interface PackageModule {
+  id: string;
+  ad: string;
+  aciklama: string;
+  zorunlu: boolean;
+  tablolar: string[];
+  sayfalar: string[];
+}
+
+export interface AnalyticsPackage {
+  id: string;
+  ad: string;
+  surum: string;
+  aciklama: string;
+  kaynakTuru: string;
+  belgeAdi: string;
+  moduller: PackageModule[];
+}
+
+export interface PackageCheck {
+  ok: boolean;
+  modules: { id: string; ad: string; zorunlu: boolean; ok: boolean; tables: number;
+    errors: { table: string; error: string }[] }[];
+}
+
+export interface PackageInstall {
+  document: DocumentState;
+  job: Job;
+  check: PackageCheck;
+  installed: string[];
+  skipped: string[];
+}
+
 /** Desktop yerel servisinin tamamı: kaynak + belge işlemleri. */
 export class DesktopClient extends DesktopSourceClient implements DocumentClient {
   private doc: HttpClient;
@@ -985,6 +1019,19 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   }
   startImport(connectionId: string, database: string | null, items: ImportItem[]) {
     return this.doc.request<Job>("POST", "/document/import", { connection_id: connectionId, database, items, detect_on_import: false });
+  }
+  listPackages() {
+    return this.doc.request<AnalyticsPackage[]>("GET", "/packages");
+  }
+  checkPackage(id: string, connectionId: string, database: string) {
+    return this.doc.request<PackageCheck>("POST", `/packages/${encodeURIComponent(id)}/check`, {
+      connection_id: connectionId, database,
+    });
+  }
+  installPackage(id: string, connectionId: string, database: string, modules: string[]) {
+    return this.doc.request<PackageInstall>("POST", `/packages/${encodeURIComponent(id)}/install`, {
+      connection_id: connectionId, database, modules,
+    });
   }
   refreshSource(sourceId: string, connectionId: string, database: string | null) {
     return this.doc.request<Job>("POST", "/document/refresh/source", {
@@ -1242,7 +1289,44 @@ export interface PublishedReport {
 export type LiveEvent =
   | { type: "report"; report_id: number; version: number; dataset_id: number; dataset_version: number }
   | { type: "dataset"; dataset_id: number; version: number }
-  | { type: "app"; app_id: number; version?: number; removed: boolean };
+  | { type: "app"; app_id: number; version?: number; removed: boolean }
+  | { type: "data-center"; file_id: string };
+
+// ------------------------------------------------------------------ Veri Merkezi (sistem yöneticisi)
+/** Floem SAP Aktarım'ın yüklediği dosyanın özeti: istemcinin bildirdikleri + sunucunun dosyadan okudukları */
+export interface DataCenterFileInfo {
+  company?: string; database?: string; server?: string; source_kind?: string; package?: string;
+  modules?: string[]; rows?: number; machine?: string; app?: string; seconds?: number;
+  model?: string; tables?: number; pages?: number; has_data?: boolean;
+}
+
+export interface DataCenterFile {
+  id: string;
+  file_name: string;
+  size: number;
+  received: number;
+  status: "uploading" | "verifying" | "ready";
+  key_id: string | null;
+  key_name: string;
+  info: DataCenterFileInfo;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface DataCenterKey {
+  id: string;
+  name: string;
+  status: "active" | "expired" | "revoked";
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  files: number;
+}
+
+export interface DataCenterOverview { server_url: string; keys: DataCenterKey[]; files: DataCenterFile[] }
+export interface DataCenterNewKey { id: string; name: string; token: string; expires_at: string; server_url: string }
 
 // ------------------------------------------------------------------ App (uygulama)
 export interface AppSummary {
@@ -1965,6 +2049,23 @@ export class WebClient {
   }
   revokeInvitation(id: number) {
     return this.http.request<{ ok: boolean }>("DELETE", `/api/admin/invitations/${id}`);
+  }
+  // ---- Veri Merkezi (sistem yöneticisi)
+  dataCenter() {
+    return this.http.request<DataCenterOverview>("GET", "/api/admin/data-center");
+  }
+  createCollectionKey(name: string, expiresInDays: number) {
+    return this.http.request<DataCenterNewKey>("POST", "/api/admin/data-center/keys", { name, expires_in_days: expiresInDays });
+  }
+  revokeCollectionKey(id: string) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/admin/data-center/keys/${id}`);
+  }
+  /** Kısa ömürlü indirme bağlantısı; tarayıcı dosyayı belleğe almadan indirir */
+  collectedFileDownload(id: string) {
+    return this.http.request<{ url: string; filename: string }>("POST", `/api/admin/data-center/files/${id}/download`, {});
+  }
+  deleteCollectedFile(id: string) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/admin/data-center/files/${id}`);
   }
   // ---- davet (oturumsuz)
   invitation(token: string) {

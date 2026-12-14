@@ -245,7 +245,8 @@ class SqlGenerator:
         if isinstance(e, ir.Divide):
             num, den = r(e.num), r(e.den)
             cond = exp.or_(exp.Is(this=den.copy(), expression=exp.Null()), exp.EQ(this=den.copy(), expression=_lit(0)))
-            quotient = exp.Div(this=exp.Cast(this=num, to=exp.DataType.build("double")), expression=den)
+            # sqlglot AST'den üretirken parantez eklemez: DIVIDE(a, b / c) payda parantezsiz a / b / c olurdu.
+            quotient = exp.Div(this=exp.Cast(this=num, to=exp.DataType.build("double")), expression=exp.Paren(this=den))
             return exp.Case(ifs=[exp.If(this=cond, true=r(e.alt) if e.alt is not None else exp.Null())], default=quotient)
         if isinstance(e, ir.Case):
             ifs = [exp.If(this=r(c), true=r(v)) for c, v in e.whens]

@@ -10,6 +10,7 @@ import { DateTableDialog } from "./components/DateTableDialog";
 import { ErrorBox } from "./components/ErrorBox";
 import { ToolButton } from "./components/ToolIcon";
 import { DataSourceDialog } from "./components/DataSourceDialog";
+import { PackageDialog } from "./components/PackageDialog";
 import { FormulaBar, type MeasureEdit } from "./components/FormulaBar";
 import { GetDataDialog, type GetDataMode } from "./components/GetDataDialog";
 import { JobDialog } from "./components/JobDialog";
@@ -25,6 +26,7 @@ import { RolesDialog, ViewAsDialog } from "./model/RolesDialog";
 import { FloemQueryEditor } from "./transform/FloemQueryEditor";
 
 type View = "rapor" | "veri" | "model" | "sql" | "belge";
+const PACKAGES_OFFERED = "floem.desktop.packages.offered";
 
 const VIEWS: { id: View; label: string; icon: StudioNavItem["icon"] }[] = [
   { id: "rapor", label: "Rapor görünümü", icon: "report" },
@@ -65,6 +67,7 @@ function Shell() {
   const [dateDialog, setDateDialog] = useState(false);
   const [transform, setTransform] = useState<{ table?: string } | null>(null);
   const [rolesOpen, setRolesOpen] = useState(false);
+  const [packagesOpen, setPackagesOpen] = useState(false);
   const [viewAsOpen, setViewAsOpen] = useState(false);
   const [viewAs, setViewAs] = useState<ViewAs | null>(null);
   // Rol silinir/yeniden adlandırılırsa ya da başka belge açılırsa "Farklı görüntüle" kapanır
@@ -88,6 +91,17 @@ function Shell() {
   }, []);
 
   const tableCount = doc?.model.tablolar.length ?? 0;
+  // İlk çalıştırmada boş belgeyle açılırsa hazır paketler (ör. SAP Business One) bir kez önerilir.
+  const offeredPackages = useRef(false);
+  useEffect(() => {
+    if (!doc || offeredPackages.current) return;
+    offeredPackages.current = true;
+    if (!doc.path && tableCount === 0 && !localStorage.getItem(PACKAGES_OFFERED)) setPackagesOpen(true);
+  }, [doc, tableCount]);
+  function closePackages() {
+    localStorage.setItem(PACKAGES_OFFERED, "1");
+    setPackagesOpen(false);
+  }
   const busy = job?.status === "running";
   const sourceIds = new Set(doc?.model.tablolar.map(t => t.sorgu?.kaynak));
   const sources = doc?.model.veri_kaynaklari.filter(s => sourceIds.has(s.id)) ?? [];
@@ -181,6 +195,10 @@ function Shell() {
           </button>
           <button className="ribbon-btn" onClick={() => setView("sql")}>
             <FloemIcon name="sql" size={22}/>SQL sorgusu
+          </button>
+          <button className="ribbon-btn" onClick={() => setPackagesOpen(true)} disabled={busy}
+            title="Hazır analiz paketleri: SAP Business One veri kümeleri ve raporları">
+            <FloemIcon name="apps" size={22}/>Paketler
           </button>
           <ToolButton className="ribbon-btn" icon="connect" label="Bağlantıyı değiştir"
             onClick={() => setEditSourceDoc(doc!.id)} disabled={busy || !sources.length} />
@@ -291,6 +309,10 @@ function Shell() {
                   <strong>Dosya aç</strong>
                   <span>Floem veya Power BI · .pbip / .pbix</span>
                 </button>
+                <button className="tile" onClick={() => setPackagesOpen(true)}>
+                  <strong>Hazır paket kur</strong>
+                  <span>SAP Business One · veri kümeleri ve raporlar</span>
+                </button>
               </div>
             </div>
           )}
@@ -358,6 +380,9 @@ function Shell() {
       {job && <JobDialog onShowModel={() => setView("model")} />}
       {publishMode && <PublishDialog mode={publishMode} onClose={() => setPublishMode(null)} />}
       {rolesOpen && <RolesDialog onClose={() => setRolesOpen(false)} />}
+      {packagesOpen && <PackageDialog connections={connections} onClose={closePackages}
+        onConnected={c => setConnections(current => [...current.filter(item => item.id !== c.id), c])}
+        onInstalled={() => { closePackages(); setView("rapor"); }} />}
       {viewAsOpen && (
         <ViewAsDialog
           current={activeViewAs}

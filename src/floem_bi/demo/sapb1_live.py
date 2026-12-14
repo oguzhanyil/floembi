@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pyarrow as pa
-from . import sapb1_statements
+from . import sapb1_modules, sapb1_statements
 
 from ..connectors import ExtractColumn
 from ..connectors.sqlguard import ensure_read_only
@@ -88,13 +88,19 @@ def _discount_ratio() -> str:
     return "COALESCE(CONVERT(float,H.DiscSum) / NULLIF(SUM(L.LineTotal) OVER(PARTITION BY H.DocEntry),0),0)"
 
 
-def _calendar(date_column="Tarih") -> str:
+def _calendar(date_column="Tarih", modules=None) -> str:
     # SAP posting periods span non-posting days too. Include dated activities and forecast closes.
     dates = (("OFPR", "F_RefDate"), ("OFPR", "T_RefDate"), ("OJDT", "RefDate"), ("OINV", "DocDate"),
              ("ORIN", "DocDate"), ("ORDR", "DocDate"), ("OPCH", "DocDate"), ("ORPC", "DocDate"),
              ("OPOR", "DocDate"), ("OPDN", "DocDate"), ("OOPR", "PredDate"), ("OOPR", "OpenDate"),
              ("OOPR", "CloseDate"), ("OCLG", "CntctDate"))
     limits = " UNION ALL ".join(f"SELECT MIN({c}) AS Ilk, MAX({c}) AS Son FROM dbo.{t}" for t, c in dates)
+    # Kurulan modüllerin tarihleri (ödeme, çek vadesi, üretim, servis, stok belgeleri); None: hepsi.
+    # Hatalı uç tarihler takvimi şişirmesin.
+    extra = [d for module, items in sapb1_modules.CALENDAR_DATES.items()
+             if modules is None or module in modules for d in items]
+    limits += "".join(f" UNION ALL SELECT MIN({c}) AS Ilk, MAX({c}) AS Son FROM dbo.{t}"
+                      f" WHERE {c} >= DATEFROMPARTS(2000,1,1) AND {c} < DATEFROMPARTS(2100,1,1)" for t, c in extra)
     return f"""WITH Sinir AS (SELECT DATEFROMPARTS(YEAR(MIN(Ilk)),1,1) AS Ilk, DATEFROMPARTS(YEAR(MAX(Son)),12,31) AS Son
           FROM ({limits}) S),
       R AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) V(n)),
@@ -111,7 +117,7 @@ def _reconciliation(sales: bool) -> str:
     kinds = ((1,"OINV","INV1"),(-1,"ORIN","RIN1")) if sales else ((1,"OPCH","PCH1"),)
     docs = " UNION ALL ".join(doc.format(sign=s, head=h, line=l, ratio=_discount_ratio()) for s,h,l in kinds)
     balance = "L.Credit-L.Debit" if sales else "L.Debit-L.Credit"
-    ledger_types = "13,14" if sales else "18,19"
+    ledger_types = "'13','14'" if sales else "'18','19'"     # OJDT.TransType SAP'de metin sütunudur
     return f"""WITH Belgeler AS ({docs})
         SELECT 1 AS FirmaKod, X.Tarih,X.HesapKod,SUM(X.Belge) AS Belge,SUM(X.Muhasebe) AS Muhasebe
         FROM (SELECT Tarih,HesapKod,Belge,0 AS Muhasebe FROM Belgeler UNION ALL SELECT CONVERT(date,J.RefDate),L.Account,0,SUM({balance})
@@ -201,7 +207,17 @@ def queries() -> dict[str, str]:
             WHERE C.CardType='C' AND L.ShortName<>L.Account AND L.BalDueDeb<>L.BalDueCred""",
         "Mutabakat": _reconciliation(True), "AlisMutabakat": _reconciliation(False),
         **sapb1_customer.QUERIES,
+        "Depo": sapb1_modules.DEPO_SQL,
+        **sapb1_modules.QUERIES,
     }
+
+
+CALENDAR_TABLES = {"Tarih": "Tarih", "KarsilastirmaTarihi": "Gun"}
+
+
+def calendar_queries(modules) -> dict[str, str]:
+    """Yalnızca verilen modüllerin tarihlerini kapsayan takvim sorguları (paket kurulumu için)."""
+    return {table: _calendar(column, set(modules)).strip() for table, column in CALENDAR_TABLES.items()}
 
 
 EXTRA_MEASURES = {
@@ -232,7 +248,7 @@ def populate_model(doc: Document) -> None:
 
     calendar = "Tarih"
     dimensions = {"Firma": "FirmaKod", calendar: "Tarih", "MuhatapBoyut": "MuhatapKey", "Urun": "UrunKey",
-                  "HesapBoyut": "HesapKod", "SatisTemsilcisi": "SatisElemaniKey"}
+                  "HesapBoyut": "HesapKod", "SatisTemsilcisi": "SatisElemaniKey", "Depo": "DepoKod"}
     doc.tanim.veri_kaynaklari.append(VeriKaynagi(id=SOURCE_ID, sunucu="", kimlik="sql"))
     with sample_company() as query_sample:
         for name, sql in queries().items():
@@ -261,7 +277,11 @@ def populate_model(doc: Document) -> None:
             if name in sapb1_customer.QUERIES:
                 label_column = "Sinif" if name == "MusteriABC" else "Segment"
                 next(c for c in columns if c.ad == label_column).siralama_sutunu = "Sira"
-            for label, expr, fmt in MEASURES.get(name, []) + EXTRA_MEASURES.get(name, []) + sapb1_customer.MEASURES.get(name, []):
+            for (sorted_table, label_column), order in sapb1_modules.SORT_COLUMNS.items():
+                if sorted_table == name:
+                    next(c for c in columns if c.ad == label_column).siralama_sutunu = order
+            for label, expr, fmt in (MEASURES.get(name, []) + EXTRA_MEASURES.get(name, [])
+                                     + sapb1_customer.MEASURES.get(name, []) + sapb1_modules.MEASURES.get(name, [])):
                 table.olculer.append(Olcu(ad=label, ifade=expr, bicim=fmt, klasor="SAP Business One"))
             doc.tanim.tablolar.append(table)
             if name not in dimensions:
@@ -269,5 +289,7 @@ def populate_model(doc: Document) -> None:
                     if any(c.ad == key for c in columns):
                         doc.tanim.iliskiler.append(Iliski(kimden=f"{name}[{key}]", kime=f"{dim}[{key}]"))
         doc.tanim.iliskiler.append(Iliski(kimden="FirsatAsama[FirsatNo]", kime="Firsat[FirsatNo]"))
+        for many, one in sapb1_modules.RELATIONSHIPS:
+            doc.tanim.iliskiler.append(Iliski(kimden=many, kime=one))
     Document.validate(doc.tanim)
     validate_keys(doc)

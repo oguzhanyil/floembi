@@ -3,6 +3,7 @@ hesaplarıyla (oracle) karşılaştırılır."""
 
 from collections import defaultdict
 
+import duckdb
 import pytest
 import sqlglot
 
@@ -157,6 +158,15 @@ def test_tsql_output_is_valid_tsql(model):
     assert "[Toplam Satış]" in sql
     assert "TOP 100" in sql
     assert "USING" not in sql and "DOUBLE" not in sql
+
+
+@pytest.mark.parametrize("dialect", ["duckdb", "tsql"])
+def test_divide_keeps_compound_denominator_together(model, dialect):
+    """DIVIDE(82, 280 / 90) = 26,36; payda parantezsiz yazılırsa 82 / 280 / 90 = 0,0033 olur."""
+    expr = MeasureCompiler(model).expression("DIVIDE(82, 280 / 90)", ir.Context())
+    sql = SqlGenerator(model, dialect).render(expr, col_fn=None).sql(dialect=dialect)
+    value = sqlglot.parse_one(f"SELECT {sql}", read=dialect).sql(dialect="duckdb")
+    assert duckdb.connect().execute(value).fetchone()[0] == pytest.approx(82 / (280 / 90))
 
 
 # ---------------------------------------------------------------- hatalar

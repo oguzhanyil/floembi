@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import time
 from contextlib import contextmanager
 
 import pyodbc
 
 from .base import ColumnInfo, ConnectionSpec, ConnectorError, DbObject, ExtractColumn, ForeignKey, ResultSet, SourceRef, odbc_unreachable
+from .hana_sql import hana_probe
 from .sqlguard import ensure_read_only
 
 
@@ -24,6 +26,14 @@ def _driver() -> str:
     if not drivers:
         raise ConnectorError("SAP HANA ODBC sürücüsü bulunamadı (HDBODBC kurulmalı)", code="driver_missing")
     return drivers[-1]
+
+
+def _message(error: pyodbc.Error) -> str:
+    """HANA derleme iletisini sürücü önekleri olmadan verir (ör. "260 invalid column name: …")."""
+    text = str(error.args[-1] if error.args else error)
+    text = re.sub(r"^(\s*\[[^\]]*\])+\s*", "", text)
+    text = re.sub(r"^General error;\s*", "", text)
+    return re.sub(r"\s*\(SQL\w+\)\s*$", "", text).strip()[:500]
 
 
 def _type_name(value: type) -> str:
@@ -133,6 +143,25 @@ class HanaConnector:
 
     def run_query(self, database: str | None, sql: str, limit: int = 1000, timeout: int = 60) -> ResultSet:
         return self._execute(ensure_read_only(sql, None), limit, timeout, schema=database or self.spec.database)
+
+    def describe_errors(self, database: str | None, queries: dict[str, str]) -> dict[str, str]:
+        """Sorguları veri okumadan derletir; hatalı olanların adını ve HANA iletisini döndürür.
+
+        HANA'da SQL Server'daki sys.dm_exec_describe_first_result_set karşılığı yoktur. Her sorgu
+        `SELECT * FROM (sorgu) WHERE 1 = 0` biçiminde sarılıp çalıştırılır: HANA sorguyu derler
+        (eksik tablo, sütun, yetki hatası burada çıkar) ama satır döndürmez. Şema SET SCHEMA ile
+        seçilir; tek bağlantı kullanılır.
+        """
+        errors: dict[str, str] = {}
+        with self._connect(60, database or self.spec.database) as con:
+            cursor = con.cursor()
+            for name, sql in queries.items():
+                probe = hana_probe(ensure_read_only(sql, None))
+                try:
+                    cursor.execute(probe).fetchall()
+                except pyodbc.Error as e:
+                    errors[name] = _message(e)
+        return errors
 
     @contextmanager
     def extract(self, source: SourceRef, timeout: int = 0):
