@@ -70,7 +70,7 @@ from ..gateway.settings import GatewayCreateIn, GatewayNameIn, GatewaySourceEdit
 from ..model import ModelError, SemanticModel
 from ..model.schema import ModelTanimi
 from ..report import QueryError, Report, VisualQuery, run_visual_query
-from . import db, report_sharing
+from . import db, demo_links, report_sharing
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
 from .prepared import PreparedCatalog, prepared_retention
 from ..prepared import PreparedAttempt, PreparedTarget, write_snapshot
@@ -3389,8 +3389,10 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
                                               report_id=target["report_id"]), ApiError)
 
     # -------------------------------------------------------------- web arayüzü
-    report_sharing.install(app, engine, settings, current_user, load_report, report_model, rls_roles,
-                           model_role_names, _published_definition, dataset_query, dataset_paginated)
+    sharing = report_sharing.install(app, engine, settings, current_user, load_report, report_model, rls_roles,
+                                     model_role_names, _published_definition, dataset_query, dataset_paginated)
+    demo_links.install(app, engine, settings, current_user, load_report, report_model, model_role_names, sharing,
+                       LoginThrottle(limit=20), dataset_query)
     web = settings.web_dist
     if web and (web / "index.html").exists():
         if (web / "assets").exists():

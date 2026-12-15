@@ -445,7 +445,19 @@ def handler_for(app: AktarimApp, root: Path | None):
         def _json(self, status: int, data: dict) -> None:
             self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
-        def _api(self, method: str, path: str) -> None:
+        def _read_body(self) -> bytes | None:
+            """Gövde, istek reddedilmeden önce okunur: okunmamış gövdeyle kapanan bağlantı Windows'ta istemciye
+            yanıt yerine "bağlantı koptu" (WinError 10053) olarak ulaşabilir. Çok büyük gövde okunmaz."""
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY:
+                self.close_connection = True
+                return None
+            return self.rfile.read(length)
+
+        def _api(self, method: str, path: str, raw: bytes | None = b"") -> None:
             if not secrets.compare_digest(self.headers.get(TOKEN_HEADER, ""), app.token):
                 return self._json(401, {"error": {"message": "Oturum geçersiz; aktarım aracını yeniden açın.",
                                                   "detail": "", "code": "unauthorized"}})
@@ -456,11 +468,10 @@ def handler_for(app: AktarimApp, root: Path | None):
                     return self._json(403, {"error": {"message": "İzin verilmeyen kaynak", "detail": "", "code": "origin"}})
                 if not self.headers.get("Content-Type", "").startswith("application/json"):
                     return self._json(415, {"error": {"message": "JSON bekleniyor", "detail": "", "code": "json"}})
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_BODY:
+                if raw is None:
                     return self._json(413, {"error": {"message": "İstek çok büyük", "detail": "", "code": "too_large"}})
                 try:
-                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = json.loads(raw or b"{}")
                 except ValueError:
                     body = None
                 if not isinstance(body, dict):
@@ -488,9 +499,10 @@ def handler_for(app: AktarimApp, root: Path | None):
             self._static(path)
 
         def do_POST(self) -> None:
+            raw = self._read_body()
             if not self._host_ok():
                 return self._send(421, b"", "text/plain")
-            self._api("POST", urlsplit(self.path).path)
+            self._api("POST", urlsplit(self.path).path, raw)
 
     return Handler
 

@@ -7,6 +7,25 @@
 3. Kullanıcı hesabını açtıktan sonra anlam modelinin **Güvenlik** ekranında uygun veri rolünü atayın. Roldeki satır filtreleri ve kullanıcının Floem e-posta kimliği her sorguda uygulanır. Veri rolü atanmayan kişi satır okuyamaz. Tek rapor paylaşımı çalışma alanı üyeliği, Keşfet, taslak düzenleme veya ham veri izni sağlamaz.
 4. **Erişimi olanlar → Erişimi kaldır** işlemi doğrudan paylaşımı ve bu paylaşıma bağlı bilet ve oturumları iptal eder. Açık bir sayfanın sonraki isteği reddedilir. Daha önce kullanıcının ekranına teslim edilen içeriği uzaktan geri almak mümkün değildir. Kullanıcının bağımsız çalışma alanı üyeliği veya App yetkisi kendi yönetim ekranından yönetilir.
 
+## E-postayla açılan demo bağlantısı
+
+Hesabı olmayan kişilere bir raporu tanıtmak için çalışma alanı yöneticisi demo bağlantısı açar. Ziyaretçi yalnız e-posta adresini yazar; adres kaydedilir ve rapor gömülü görüntüleyicide salt-okur açılır. Dışa aktarma, sağ tık menüsü, indirme, Keşfet ve çalışma alanı erişimi kapalıdır. E-posta doğrulanmaz; bağlantıyı alan herkes herhangi bir adresle girebilir. Bu yüzden yalnız herkese gösterilebilecek veriyle (örneğin sentetik demo) kullanın.
+
+Bağlantılar raporun **Paylaşım ve gömme** penceresindeki **Demo bağlantıları** bölümünden yönetilir. Bölümü yalnızca çalışma alanı yöneticisi görür.
+
+1. Modelde ziyaretçinin göreceği satırları belirleyen bir veri rolü olmalıdır. Filtresiz rol bütün satırları gösterir; pencere bu durumda uyarır.
+2. **Yeni bağlantı adı** (küçük harf, rakam ve tire; örneğin `sap-b1`) ve **Ziyaretçinin veri rolü** seçilip **Demo bağlantısı oluştur** ile bağlantı açılır. Adres `https://<yayın adresi>/demo/<ad>` olur ve kopyalanabilir. Sistem, oturum açamayan `demo.<ad>@demo.floem.invalid` kullanıcısını, paylaşımı, rol üyeliğini ve gömme entegrasyonunu kendisi kurar.
+3. Her bağlantının yanında kaç kişinin (farklı adres) ve kaç kez girdiği, son giriş zamanı görünür. **Ziyaretçiler** adresleri listeler: her adresin giriş sayısı, ilk ve son girişi. Liste aranabilir ve **CSV indir** ile Excel'e aktarılabilir. CSV noktalı virgülle ayrılır; `=` gibi formül karakteriyle başlayan adresler Excel'de çalışmasın diye başına `'` eklenir.
+4. **Bağlantıyı kapat** bağlantıyı ve açık demo oturumlarını kapatır. Kapatılan bağlantının ziyaretçi listesi silinmez, görüntülenmeye devam eder.
+
+Her giriş ayrı sayılır. Aynı tarayıcı sekmesi 8 saat boyunca e-postayı yeniden sormaz; süre dolunca ya da yeni sekmede yeniden girilirse yeni bir giriş yazılır. Ziyaretçi adreslerinin her görüntülenmesi `service_audit` tablosuna `demo_manage` olarak, görüntüleyen kişiyle birlikte yazılır.
+
+Aynı işlemler API ile de yapılabilir: `POST /api/reports/{rapor}/demo-links` (`{"slug": "sap-b1", "role": "<rol>"}`; modelde tek rol varsa `role` gerekmez), `GET /api/reports/{rapor}/demo-links` (bağlantılar, `visits`, `people`, `last_visit`), `GET /api/reports/{rapor}/demo-links/{slug}/leads` (adresler) ve `DELETE /api/reports/{rapor}/demo-links/{slug}`.
+
+Demo görünümündeki **Düzenle** rapor tasarımcısını deneme modunda açar. Ziyaretçi sayfa, görsel ve alan değişikliklerini deneyebilir; model alan listesi ve deneme sorguları yalnız demo bağlantısının gömme oturumunda ve demo veri rolüyle çalışır. Değişiklikler yalnız tarayıcı belleğinde tutulur; **Düzenlemeyi kapat** ya da sayfayı yenilemek yayımlanmış raporu geri getirir. Kaydetme, taslak ve yayımlama uçları bu oturuma açık değildir. Demo olmayan gömme entegrasyonlarında tasarım uçları 403 döner.
+
+Ziyaret anahtarı 8 saat geçerlidir; süre dolunca e-posta yeniden istenir. Aynı IP adresinden 15 dakikada en fazla 20 giriş kabul edilir. Giriş, bilet ve görüntüleme olayları `service_audit` tablosuna `demo_visit`, `embed_issue` ve `embed_view` olarak yazılır.
+
 Doğrudan paylaşım ve gömme son yayımlanmış rapor sürümünü açar. Web taslağının kaydedilmesi bu görünümleri değiştirmez. Gömülü sayfa açıkken yeni sürüm yayımlanırsa eski sürümle yapılan görsel sorgusu 409 döner. **Yenile** yeni tanımı açar. App kendi son App yayınına ait tasarımı kullanır.
 
 ## Raporu Desktop için indirme (.floem)
@@ -21,6 +40,8 @@ Doğrudan paylaşım ve gömme son yayımlanmış rapor sürümünü açar. Web 
 ## Entegrasyon oluşturma
 
 Raporun çalışma alanı yöneticisi **Paylaşım ve gömme → Gömme entegrasyonları** bölümünde ad ve kökenleri girer. Örneğin `https://portal.example.com`. Her satır bir tam kökendir. Farklı portlar ayrı köken sayılır. Yerel geliştirmede `http://127.0.0.1:PORT` ve `http://localhost:PORT` kullanılabilir.
+
+Gömme oturumu 10 dakikadır. Görüntüleyici süre dolmadan bir dakika önce ana sayfaya yeni bir `floem.embed.ready.v1` iletisi gönderir; aşağıdaki örnekteki gibi her iletiye yeni bilet veren sayfa raporu kesintisiz açık tutar.
 
 Oluşan `/embed/{kurum}/{rapor}/{entegrasyon}` yolunu ve yalnız bir kez gösterilen sunucu anahtarını alın. Anahtarı ana uygulama sunucusunun gizli bilgi kasasına kaydedin. Tarayıcı paketine, HTML'e ve URL'ye koymayın. Her entegrasyon tek bir rapora ve kuruma bağlıdır. Anahtar kaybında yeni entegrasyon oluşturun ve eskisini iptal edin. Köken listesini değiştirmek açık oturumları ve kullanılmamış biletleri sonlandırır.
 

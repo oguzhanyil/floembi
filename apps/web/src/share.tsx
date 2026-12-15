@@ -5,6 +5,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { navigate, useSession } from "./session";
 import { IntegrationSettings } from "./IntegrationSettings";
+import { DemoLinks } from "./DemoLinks";
 
 /** E-postadaki floembi.app bağlantısı: rapor, çalışma alanı ya da davet (aynı sunucudaysa uygulama içinde açılır) */
 function reportPath(html: string | null, text: string): string | null {
@@ -194,6 +195,7 @@ export function ShareDialog({ report, onClose }: { report: PublishedReport; onCl
               </tbody>
             </table>
           )}
+          {report.role === "admin" && <DemoLinks rid={report.id} datasetId={report.dataset.id} />}
           {report.role === "admin" && <IntegrationSettings rid={report.id} />}
         </div>
         <footer className="modal-foot">

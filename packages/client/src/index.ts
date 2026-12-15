@@ -1266,6 +1266,15 @@ export interface EmbedIntegration {
   id: string; name: string; path: string; origins: string[]; revoked_at: string | null;
 }
 
+/** E-postayla açılan herkese açık demo bağlantısı; visits her girişi, people farklı adresleri sayar */
+export interface DemoLink {
+  slug: string; url: string; visits: number; people: number; last_visit: string | null;
+  created_at: string; revoked_at: string | null;
+}
+
+/** Demo ziyaretçisinin bıraktığı adres; her giriş ayrı satırdır ve adres doğrulanmaz */
+export interface DemoLead { email: string; created_at: string }
+
 export interface PublishedReport {
   can_explore?: boolean;
   data_role_required?: boolean;
@@ -1986,6 +1995,20 @@ export class WebClient {
   }
   revokeIntegration(id: number, integration: string) {
     return this.http.request("DELETE", `/api/reports/${id}/integrations/${integration}`);
+  }
+  demoLinks(id: number) {
+    return this.http.request<DemoLink[]>("GET", `/api/reports/${id}/demo-links`);
+  }
+  /** role: modelde tek rol varsa boş bırakılabilir */
+  createDemoLink(id: number, slug: string, role: string | null) {
+    return this.http.request<{ slug: string; url: string; origins: string[] }>("POST", `/api/reports/${id}/demo-links`,
+      role ? { slug, role } : { slug });
+  }
+  revokeDemoLink(id: number, slug: string) {
+    return this.http.request<{ ok: boolean }>("DELETE", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}`);
+  }
+  demoLeads(id: number, slug: string) {
+    return this.http.request<DemoLead[]>("GET", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/leads`);
   }
   reportAccess(id: number) {
     return this.http.request<ReportAccess>("GET", `/api/reports/${id}/access`);

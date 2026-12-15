@@ -3,6 +3,7 @@ import {
   FloemApiError, type DataCenterFile, type DataCenterKey, type DataCenterNewKey, type DataCenterOverview,
 } from "@floem/client";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { CopyButton } from "./CopyButton";
 import { useLive, useSession } from "./session";
 
 /**
@@ -25,17 +26,6 @@ interface Err { message: string; detail?: string }
 function toErr(e: unknown): Err {
   if (e instanceof FloemApiError) return { message: e.message, detail: e.detail };
   return { message: "İşlem tamamlanamadı. Bağlantıyı kontrol edip tekrar deneyin." };
-}
-
-function Copy({ value, label }: { value: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button type="button" className="link" aria-label={`${label} kopyala`} onClick={() => {
-      void navigator.clipboard?.writeText(value).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
-    }}>
-      <FloemIcon name={done ? "check" : "copy"} size={16} />{done ? "Kopyalandı" : "Kopyala"}
-    </button>
-  );
 }
 
 export default function DataCenterPage() {
@@ -245,9 +235,9 @@ export default function DataCenterPage() {
             <strong><FloemIcon name="success" size={16} /> "{created.name}" anahtarı oluşturuldu. Anahtarı şimdi kopyalayın; bir daha gösterilmez.</strong>
             <dl>
               <dt>Floem BI adresi</dt>
-              <dd><code>{created.server_url}</code><Copy value={created.server_url} label="Adresi" /></dd>
+              <dd><code>{created.server_url}</code><CopyButton value={created.server_url} label="Adresi" /></dd>
               <dt>Aktarım anahtarı</dt>
-              <dd><code>{created.token}</code><Copy value={created.token} label="Anahtarı" /></dd>
+              <dd><code>{created.token}</code><CopyButton value={created.token} label="Anahtarı" /></dd>
               <dt>Geçerlilik</dt>
               <dd>{dayFmt.format(new Date(created.expires_at))} tarihine kadar</dd>
             </dl>

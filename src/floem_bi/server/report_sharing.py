@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 from datetime import timedelta
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -237,14 +238,18 @@ def install(app, engine, settings, current_user, load_report, report_model, rls_
             row = integration(c, org, rid, iid, request, lock=True)
             if not hmac.compare_digest(row.digest, digest(key)):
                 raise FORBIDDEN("Entegrasyon kimliği uyuşmuyor.")
-            allowed(row, body.origin)
-            principal(c, row, body.user_id, request)
-            token, now = fresh("fbt1."), db.now()
-            c.execute(tickets.delete().where(tickets.c.expires_at <= now,
-                      (tickets.c.session_expires.is_(None) | (tickets.c.session_expires <= now))))
-            c.execute(tickets.insert().values(digest=digest(token), integration_id=iid, report_id=rid, user_id=body.user_id,
-                      origin=body.origin, expires_at=now + timedelta(seconds=TICKET_SECONDS)))
-            return {"ticket": token, "user_id": body.user_id, "expires_in": TICKET_SECONDS}
+            return mint(c, row, body.user_id, body.origin, request)
+
+    def mint(c, row, uid, origin, request):
+        """Doğrulanmış entegrasyon satırı için tek kullanımlık bilet yazar."""
+        allowed(row, origin)
+        principal(c, row, uid, request)
+        token, now = fresh("fbt1."), db.now()
+        c.execute(tickets.delete().where(tickets.c.expires_at <= now,
+                  (tickets.c.session_expires.is_(None) | (tickets.c.session_expires <= now))))
+        c.execute(tickets.insert().values(digest=digest(token), integration_id=row.id, report_id=row.report_id, user_id=uid,
+                  origin=origin, expires_at=now + timedelta(seconds=TICKET_SECONDS)))
+        return {"ticket": token, "user_id": uid, "expires_in": TICKET_SECONDS}
 
     def same_site(req):
         request_origin = f"{req.url.scheme}://{req.url.netloc}"
@@ -293,7 +298,9 @@ def install(app, engine, settings, current_user, load_report, report_model, rls_
                 for visual in collection.get("visuals", []):
                     visual.setdefault("format", {}).update(exportData=False, gridExport=False, contextMenu=False,
                                                            gridContextMenu=False)
-            return {"id": rid, "name": rp.name, "version": rp.version, "definition": definition}
+            # Demo bağlantısının oturumu tasarımcıyı kaydetmeden deneyebilir.
+            design = c.scalar(select(db.demo_links.c.slug).where(db.demo_links.c.integration_id == iid)) is not None
+            return {"id": rid, "name": rp.name, "version": rp.version, "definition": definition, "design": design}
 
     @app.post(base + "/query")
     def query(org: str, rid: int, iid: str, body: SessionQuery, request: Request):
@@ -316,3 +323,6 @@ def install(app, engine, settings, current_user, load_report, report_model, rls_
                 raise ApiError(409, "report_changed", "Yeni rapor sürümü yayımlandı. Görünümü yenileyin.")
             return rp.dataset_id, rp.definition, "external", rid
         return await dataset_paginated(context, user, body)
+
+    return SimpleNamespace(digest=digest, fresh=fresh, integration=integration, mint=mint, same_site=same_site,
+                           resolve=resolve, base=base)

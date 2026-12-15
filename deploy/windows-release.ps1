@@ -90,6 +90,14 @@ function Stop-JobTask([string]$name) {
 function Start-JobTask([string]$name) {
     if ((Task $name).State -ne 'Running') {Start-ScheduledTask -TaskName $name -TaskPath '\'}
 }
+function Stop-Publisher {
+    Stop-JobTask $taskName
+    # Görev PowerShell sarmalayıcısıyla çalışıyorsa durdurma yalnız sarmalayıcıyı kapatabilir; bu kurulumun
+    # 'sunucu' süreci açık kalırsa 8811 boşalmaz. Tünel ('tunel') ve başka kurulumların süreçlerine dokunulmaz.
+    Get-CimInstance Win32_Process -Filter "Name='FloemBI-Sunucu.exe'" | Where-Object {
+        $_.ExecutablePath -ieq $liveExe -and $_.CommandLine.Trim().EndsWith(' sunucu')
+    } | ForEach-Object {Stop-Process -Id $_.ProcessId -Force}
+}
 function Code([string]$url,[switch]$Post) {
     $method=if ($Post) {'POST'} else {'GET'}
     $code=& curl.exe --noproxy '*' --silent --connect-timeout 2 --max-time 3 -X $method -o NUL -w '%{http_code}' $url
@@ -147,8 +155,13 @@ try {
     Verify-Staged
     $task=Task $taskName
     $current=$task.Actions[0]
-    if (@($task.Actions).Count -ne 1 -or $current.Arguments.Trim() -ine 'sunucu' -or
-        $current.Execute -ine $liveExe -or $current.WorkingDirectory -ine $installed) {throw 'Unexpected scheduled publisher action'}
+    # Görev yayın programını doğrudan ya da pencereyi gizleyen PowerShell sarmalayıcısıyla çalıştırabilir.
+    $hidden=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $wrapped='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "& '''+$liveExe+''' sunucu; exit $LASTEXITCODE"'
+    $direct=($current.Execute -ieq $liveExe -and $current.Arguments.Trim() -ieq 'sunucu')
+    $viaShell=($current.Execute -ieq $hidden -and $current.Arguments.Trim() -ieq $wrapped)
+    if (@($task.Actions).Count -ne 1 -or -not ($direct -or $viaShell) -or
+        $current.WorkingDirectory -ine $installed) {throw 'Unexpected scheduled publisher action'}
     if ($Mode -eq 'Activate') {
         $target=$release
         if ((Get-FileHash -LiteralPath $liveExe).Hash -ieq $hashes.'FloemBI-Sunucu.exe') {Wait-Publisher $release $true; return}
@@ -187,7 +200,7 @@ try {
     $backup=Join-Path $backupRoot ('meta-'+[guid]::NewGuid().ToString('N')+'.sqlite')
     $webInstalled=$false
     try {
-        Stop-JobTask $taskName
+        Stop-Publisher
         for ($i=0;$i -lt 40;$i++) {
             if ((Code ($base+'/api/health')) -eq '000') {break}
             Start-Sleep -Milliseconds 250
@@ -206,7 +219,7 @@ try {
     } catch {
         $failure=$_
         if (Test-Path -LiteralPath $oldExe) {
-            Stop-JobTask $taskName
+            Stop-Publisher
             [IO.File]::Replace($oldExe,$liveExe,$newExe)
         }
         if ($webInstalled) {Move-InstalledDirectory $liveWeb $newWeb}

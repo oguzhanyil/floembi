@@ -59,9 +59,11 @@ class ServiceAudit:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         management = re.fullmatch(r"/api/workspaces/[^/]+/developer(?:/.*)?", path) is not None
-        report = re.fullmatch(r"/api/reports/([^/]+)(?:/(share|access|pending|query|paginated/run|integrations)(?:/[^/]+)?)?", path)
+        # demo-links/{slug}/leads ziyaretçi e-postalarını döndürür; kimin baktığı da kaydedilir.
+        report = re.fullmatch(r"/api/reports/([^/]+)(?:/(share|access|pending|query|paginated/run|integrations|demo-links)"
+                              r"(?:/[^/]+(?:/leads)?)?)?", path)
         assistant = re.fullmatch(r"/api/workspaces/[^/]+/assistant/(?:(commands|plan)|evidence/[^/]+)", path)
-        embedding = path.startswith(("/api/embed/", "/embed/"))
+        embedding = path.startswith(("/api/embed/", "/embed/", "/api/demo/", "/demo/"))
         invitation = path.startswith("/api/invitations/")
         if scope["type"] != "http" or not (report or assistant or embedding or invitation or management or path == "/api/v1" or path.startswith("/api/v1/")):
             return await self.app(scope, receive, send)
@@ -69,16 +71,17 @@ class ServiceAudit:
         context = state["service_event"] = {"action": "manage" if management else "read"}
         if report:
             action = {"share": "share_invite", "access": "share_access", "pending": "share_revoke",
-                      "integrations": "embed_manage"}.get(report[2], "report_view")
+                      "integrations": "embed_manage", "demo-links": "demo_manage"}.get(report[2], "report_view")
             if scope["method"] == "DELETE":
-                action = "embed_revoke" if report[2] == "integrations" else "share_revoke"
+                action = {"integrations": "embed_revoke", "demo-links": "demo_revoke"}.get(report[2], "share_revoke")
             context.update(action=action)
             if re.fullmatch(r"[0-9]{1,10}", report[1]) and 0 < int(report[1]) < 2**31:
                 context["report_id"] = int(report[1])
         elif assistant:
             context["action"] = "assistant_" + (assistant[1] or "evidence")
         elif embedding:
-            context["action"] = {"tickets": "embed_issue", "exchange": "embed_exchange"}.get(path.rsplit("/", 1)[-1], "embed_view")
+            context["action"] = {"tickets": "embed_issue", "exchange": "embed_exchange",
+                                 "visits": "demo_visit"}.get(path.rsplit("/", 1)[-1], "embed_view")
         elif invitation:
             context["action"] = "invite_accept" if scope["method"] == "POST" else "invite_open"
         # Kaydedilen alanlar kapalı liste. URL, başlık, sorgu, rol değeri ve gövde kaydedilmez.

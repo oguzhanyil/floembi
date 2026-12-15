@@ -480,6 +480,24 @@ embed_tickets = Table(
     ForeignKeyConstraint(["report_id", "user_id"], ["shares.report_id", "shares.user_id"], ondelete="CASCADE"),
 )
 
+# Herkese açık demo bağlantısı: ziyaretçi e-postasını bırakır, rapor bir gömme oturumunda salt-okur açılır.
+demo_links = Table(
+    "demo_links", metadata,
+    Column("slug", String(40), primary_key=True),
+    Column("integration_id", String(32), ForeignKey("embed_integrations.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
+demo_leads = Table(
+    "demo_leads", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("slug", String(40), ForeignKey("demo_links.slug", ondelete="CASCADE"), nullable=False, index=True),
+    Column("email", String(254), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
 # App (Power BI "uygulama"): çalışma alanı başına bir tane. Yayımlanınca içerdiği raporların tanımı
 # dondurulur (app_items.definition); veri anlam modelinden canlı gelir. İzleyici çalışma alanını görmez.
 apps = Table(

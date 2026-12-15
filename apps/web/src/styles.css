@@ -137,6 +137,36 @@ textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong)
 .embed-integrations code { overflow-wrap: anywhere; }
 .embed-integrations button { justify-self: start; }
 .modal-body h3 { font-size: 13px; margin: 8px 0 0; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+/* demo bağlantıları ve ziyaretçileri (paylaşım penceresi) */
+.demo-links { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.demo-links td:nth-child(2) { white-space: nowrap; }
+.demo-state { font-size: 11px; padding: 1px 8px; border-radius: 10px; background: #dff6dd; color: #107c10; }
+.demo-state.off { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.demo-url { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; overflow-wrap: anywhere; }
+.demo-url code { overflow-wrap: anywhere; }
+.demo-actions { white-space: nowrap; text-align: right; }
+.demo-actions button + button { margin-left: 12px; }
+.demo-leads { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.demo-leads-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.demo-leads-head strong { margin-right: auto; }
+.demo-leads-head input { width: 170px; padding: 5px 8px; }
+.demo-leads-scroll { max-height: 280px; overflow: auto; border-radius: var(--radius); }
+.demo-leads-scroll thead th { position: sticky; top: 0; z-index: 1; }
+.demo-links .num { text-align: right; font-variant-numeric: tabular-nums; }
+.demo-email { overflow-wrap: anywhere; }
+.demo-create { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: end; }
+.demo-create label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.demo-create select { font: inherit; color: inherit; border: 1px solid var(--border-strong); border-radius: 4px; padding: 7px 8px; background: var(--surface); width: 100%; }
+.demo-create .hint, .demo-create button { grid-column: 1 / -1; }
+.demo-create button { justify-self: start; }
+.hint.warn { color: #8a5300; }
+.copy-button { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 560px) {
+  .demo-create { grid-template-columns: minmax(0, 1fr); }
+  .demo-links td:nth-child(2) { white-space: normal; }
+  .demo-actions button { display: block; margin-left: auto; }
+  .demo-actions button + button { margin: 6px 0 0 auto; }
+}
 .modal-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
 .items.compact td { padding: 8px 10px; vertical-align: top; }
 button.link.danger { color: var(--danger); }
