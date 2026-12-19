@@ -1,7 +1,18 @@
 import type { DocumentState, FormKind, Job, ModelOp, PagedLibrary, PrintTemplate } from "@floem/client";
-import { defaultPrintTemplate } from "@floem/client";
+import { defaultPrintTemplate, FloemApiError } from "@floem/client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { toUiError, useClient, type UiError } from "./api";
+
+/** Açık dosya diskte başka bir uygulamada (ör. Floem MCP) değişti ve belgede kaydedilmemiş değişiklik var. */
+export interface ExternalChange {
+  /** Diskteki sürümün damgası */
+  stamp: string;
+  /** Kayıt bu yüzden reddedildi */
+  fromSave: boolean;
+}
+
+/** Dosyanın diskte değişip değişmediği bu aralıkla sorulur (yalnız dosya bilgisine bakılır). */
+const DISK_POLL_MS = 2000;
 
 interface DocumentApi {
   doc: DocumentState | null;
@@ -25,6 +36,15 @@ interface DocumentApi {
   trackJob(job: Job | null): void;
   /** Kaydetmeden önce bekleyen değişiklikleri yazan fonksiyon kaydeder (ör. rapor düzenleyicisi) */
   registerFlush(fn: () => Promise<void>): () => void;
+  /** Dosya dışarıda değişti ve kullanıcının seçmesi gerekiyor */
+  external: ExternalChange | null;
+  /** Diskteki sürümü açar; kaydedilmemiş değişiklikler atılır */
+  takeExternal(): Promise<void>;
+  /** Açık belge korunur; sonraki kayıt bu dış sürümün üzerine yazar */
+  keepMine(): Promise<void>;
+  /** Kısa bilgi satırı (ör. dış değişiklik kendiliğinden yüklendi) */
+  notice: string | null;
+  setNotice(n: string | null): void;
 }
 
 const Ctx = createContext<DocumentApi | null>(null);
@@ -43,6 +63,16 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<UiError | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [opening, setOpening] = useState(false);
+  const [external, setExternal] = useState<ExternalChange | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const externalRef = useRef<ExternalChange | null>(null);
+  externalRef.current = external;
+  const jobRef = useRef<Job | null>(null);
+  jobRef.current = job;
+  // Kullanıcının "Benimkini koru" dediği dış sürüm: sonraki kayıt bunun üzerine yazar, yoklama yeniden sormaz.
+  const overwriteStamp = useRef<string | null>(null);
+  const checkingDisk = useRef(false);
+  const savingRef = useRef(false);
   const openingRef = useRef(false);
   const docRef = useRef<DocumentState | null>(null);
   const loadGeneration = useRef(0);
@@ -79,8 +109,12 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   }, [client, flushPaged]);
 
   const setDoc = useCallback((d: DocumentState) => {
-    if (docRef.current?.id !== d.id) pendingTemplates.current.clear();
-    if (docRef.current?.id !== d.id) pendingPaged.current = null;
+    if (docRef.current?.id !== d.id) {
+      pendingTemplates.current.clear();
+      pendingPaged.current = null;
+      overwriteStamp.current = null;
+      setExternal(null);
+    }
     if (pendingPaged.current) d = { ...d, paginated: pendingPaged.current, dirty: true };
     if (pendingTemplates.current.size) {
       const templates = new Map((d.documentTemplates ?? []).map(t => [t.kind, t]));
@@ -152,20 +186,34 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         if (!chosen) return false;
         path = chosen;
       }
+      savingRef.current = true;
       try {
-        setDoc(await client.saveDocument(path));
+        // Farklı kaydette onay dosya seçme penceresinde alınır; aynı dosyaya kayıtta kullanıcının koruduğu dış sürüm
+        // damgası gönderilir.
+        setDoc(await client.saveDocument(path, path ? undefined : overwriteStamp.current ?? undefined));
+        overwriteStamp.current = null;
+        setExternal(null);
         return true;
       } catch (e) {
+        if (e instanceof FloemApiError && e.code === "file_changed") {
+          const disk = await client.documentDisk().catch(() => null);
+          if (disk?.stamp) {
+            setExternal({ stamp: disk.stamp, fromSave: true });
+            return false;
+          }
+        }
         setError(toUiError(e));
         return false;
+      } finally {
+        savingRef.current = false;
       }
     },
     [client, setDoc, flushAll],
   );
 
   const openPath = useCallback(async (path: string, confirmDirty = true) => {
-    if (openingRef.current) return;
-    if (confirmDirty && docRef.current?.dirty && !window.confirm(DISCARD)) return;
+    if (openingRef.current) return false;
+    if (confirmDirty && docRef.current?.dirty && !window.confirm(DISCARD)) return false;
     loadGeneration.current += 1;
     openingRef.current = true; setOpening(true);
     setError(null);
@@ -173,12 +221,71 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       await flushAll();
       setDoc(await client.openDocument(path));
       setJob(null);
+      return true;
     } catch (e) {
       setError(toUiError(e));
+      return false;
     } finally {
       openingRef.current = false; setOpening(false);
     }
   }, [client, setDoc, flushAll]);
+
+  const takeExternal = useCallback(async () => {
+    const path = docRef.current?.path;
+    if (!path) return;
+    if (await openPath(path, false)) setNotice("Dosyanın diskteki son hâli açıldı.");
+  }, [openPath]);
+
+  const keepMine = useCallback(async () => {
+    const current = externalRef.current;
+    if (!current) return;
+    overwriteStamp.current = current.stamp;
+    setExternal(null);
+    if (current.fromSave) await save();
+  }, [save]);
+
+  // Dosya başka bir uygulamada (ör. Floem MCP) kaydedilirse: kaydedilmemiş değişiklik yoksa son hâli kendiliğinden
+  // açılır, varsa kullanıcıya sorulur. Yalnız pencere görünürken ve iş (içe aktarım, yenileme) yokken bakılır.
+  const checkDisk = useCallback(async () => {
+    const busy = () => savingRef.current || openingRef.current || jobRef.current?.status === "running";
+    if (!docRef.current?.path || checkingDisk.current || busy() || document.visibilityState !== "visible") return;
+    checkingDisk.current = true;
+    try {
+      let disk = await client.documentDisk();
+      const known = (s: string | null) => !s || s === overwriteStamp.current || s === externalRef.current?.stamp;
+      if (!disk.changed || known(disk.stamp) || disk.id !== docRef.current?.id || busy()) return;
+      await flushAll();                     // rapor düzenleyicisinde bekleyen değişiklik varsa belge "kaydedilmemiş" olur
+      disk = await client.documentDisk();
+      if (!disk.changed || known(disk.stamp) || disk.id !== docRef.current?.id || !disk.path || busy()) return;
+      if (disk.dirty) {
+        setExternal({ stamp: disk.stamp!, fromSave: false });
+        return;
+      }
+      if (await openPath(disk.path, false)) setNotice("Dosya Floem dışında (ör. Floem MCP ile) değiştirildi; son hâli açıldı.");
+    } catch {
+      // Servis o an yanıt vermediyse sonraki yoklamada yeniden denenir.
+    } finally {
+      checkingDisk.current = false;
+    }
+  }, [client, flushAll, openPath]);
+
+  const hasPath = Boolean(doc?.path);
+  useEffect(() => {
+    if (!hasPath) return;
+    const timer = window.setInterval(() => void checkDisk(), DISK_POLL_MS);
+    const onFocus = () => void checkDisk();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [hasPath, checkDisk]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const open = useCallback(async () => {
     if (docRef.current?.dirty && !window.confirm(DISCARD)) return;
@@ -237,7 +344,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider
-      value={{ doc, apply, save, open, opening, newDocument, reload, setDoc, patchDoc, editPaged, flushPaged, editPrintTemplate, error, setError, job, trackJob: setJob, registerFlush }}
+      value={{ doc, apply, save, open, opening, newDocument, reload, setDoc, patchDoc, editPaged, flushPaged, editPrintTemplate, error, setError, job, trackJob: setJob, registerFlush,
+        external, takeExternal, keepMine, notice, setNotice }}
     >
       {children}
     </Ctx.Provider>

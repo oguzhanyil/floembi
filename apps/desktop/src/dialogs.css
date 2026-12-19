@@ -1,8 +1,12 @@
 /* ---- H2: belge, işler ve ortak öğeler ---- */
 .titlebar .dirty { color: #ffb900; }
 .titlebar .doc-path { margin-left: auto; font-size: 11px; opacity: 0.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
-.floating-error { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(720px, 92%); z-index: 20; box-shadow: 0 6px 24px #0002; border-radius: var(--radius); }
+/* Hata kutusu ve dış değişiklik satırları rapor tasarımcısının panellerinin (z-index 50) üstünde yüzer. */
+.floating-stack { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: min(720px, 92%); z-index: 60; display: grid; gap: 8px; }
+.floating-error { box-shadow: 0 6px 24px #0002; border-radius: var(--radius); }
 .floating-error .error-box { margin: 0; }
+.external-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fff4ce; border: 1px solid #f0d77a; border-radius: var(--radius); box-shadow: 0 6px 24px #0002; color: #4d3800; font-size: 13px; }
+.external-bar span { flex: 1; }
 textarea { font: inherit; border: 1px solid var(--border-strong); border-radius: 4px; padding: 6px 8px; resize: vertical; background: var(--surface); }
 .small { font-size: 11px; }
 .hint.warn { color: #8a5300; background: #fff4ce; padding: 6px 8px; border-radius: 4px; }
@@ -117,6 +121,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); 
 .viewas-upn { margin-left: 26px; max-width: 320px; }
 .viewas-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #fff4ce; border-bottom: 1px solid #f0d77a; color: #4d3800; font-size: 13px; }
 .viewas-bar span { flex: 1; }
+.external-bar.info { background: #e8f1fb; border-color: #b5d0ee; color: #12395f; }
 
 /* Hazır analiz paketleri */
 .modal.package-dialog { width: min(760px, 96vw); }

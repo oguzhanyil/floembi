@@ -38,6 +38,7 @@ function Comparison({ local, remote, title }: { local: ReportDefinition; remote:
 
 import type { ReportSelection } from "@floem/client";
 import { AssistantEntry } from "./AssistantEntry";
+import { useAiAvailable } from "./aiAvailable";
 
 export default function ReportEditor({ id }: { id: string }) {
   const [selection,setSelection]=useState<ReportSelection>();
@@ -109,11 +110,12 @@ export default function ReportEditor({ id }: { id: string }) {
     return () => { window.removeEventListener("beforeunload", leave); document.removeEventListener("click", follow, true); };
   }, [onError]);
   const run = useCallback((q: VisualQuery) => guard(client.draftQuery(id, q)), [client, guard, id]);
-  const assistant = useMemo<DesignerAssistant>(() => ({
+  const aiAvailable = useAiAvailable(client);
+  const assistant = useMemo<DesignerAssistant | undefined>(() => aiAvailable ? {
     status: () => guard(client.aiStatus()),
     warm: () => guard(client.aiWarm()),
     plan: (input, signal) => guard(client.draftAiPlan(id, input, signal)),
-  }), [client, guard, id]);
+  } : undefined, [aiAvailable, client, guard, id]);
   async function action(fn: () => Promise<void>, saveFirst = true) {
     setBusy(true);
     try { if (saveFirst) await flush.current(); await fn(); }

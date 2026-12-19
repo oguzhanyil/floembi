@@ -3,6 +3,7 @@ import { FloemApiError, type ModelDraft, type ModelImpact, type ModelRole, type 
 import { modelSchema, type SchemaTable } from "@floem/designer/src/code";
 import { ExpressionEditor } from "@floem/designer/src/code/ExpressionEditor";
 import { MeasureAssistant, type MeasureAssistantSource, type SuggestedMeasure } from "@floem/designer/src/MeasureAssistant";
+import { useAiAvailable } from "./aiAvailable";
 import { Confirm, Feedback, userMessage } from "./Studio";
 import { navigate, Link, useSession } from "./session";
 import { ResultGrid } from "./ExploreResult";
@@ -178,6 +179,7 @@ function DraftExpression({editor,label,name,initial="",table,onEdit}:{editor:Dra
 interface MeasureDraft { name:string; expression:string; format:string; n:number }
 function Measures({table:t, save, preview,editor}: {table:ModelTable; save:Save; preview:Sample; editor:DraftEditorContext}) {
   const {client} = useSession();
+  const aiAvailable = useAiAvailable(client);
   const [selected,setSelected] = useState("");
   const [ai,setAi] = useState(false);
   const [draft,setDraft] = useState<MeasureDraft|null>(null);
@@ -209,8 +211,8 @@ function Measures({table:t, save, preview,editor}: {table:ModelTable; save:Save;
   }
   return <><label>Ölçü<select aria-label="Ölçü" value={selected} onChange={e => {setSelected(e.target.value); setDraft(null); current.current = undefined;}}><option value="">Yeni ölçü</option>
     {options(t.olculer.map(m => m.ad))}</select></label>
-    <button type="button" className="ai-measure-toggle" aria-pressed={ai} onClick={() => setAi(v => !v)}>✦ Floem.ai ile ölçü yaz</button>
-    {ai && <MeasureAssistant source={source} onSuggest={suggest} onClose={() => setAi(false)}
+    {aiAvailable && <button type="button" className="ai-measure-toggle" aria-pressed={ai} onClick={() => setAi(v => !v)}>✦ Floem.ai ile ölçü yaz</button>}
+    {ai && aiAvailable && <MeasureAssistant source={source} onSuggest={suggest} onClose={() => setAi(false)}
       context={() => ({table:t.ad, name:m?.ad ?? null, expression:m ? current.current ?? m.ifade : null})}/>}
     <form id={"measure-form-"+t.ad} key={selected+"·"+(draft?.n ?? 0)} className="draft-create" onSubmit={submit}><label>Ölçü adı<input required name="name" defaultValue={draft?.name ?? m?.ad}/></label>
       <DraftExpression editor={editor} label="FDX ifadesi" name="fdx" initial={draft?.expression ?? m?.ifade} onEdit={v => {current.current = v;}}/>

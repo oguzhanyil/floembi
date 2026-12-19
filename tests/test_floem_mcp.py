@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from pydantic import BaseModel
 
 from floem_bi.mcp.protocol import PROTOCOL_VERSIONS, Server, Tool, ToolError
@@ -109,3 +110,137 @@ def test_stdio_server_reads_floem_file(floem_file, tmp_path):
     assert [(x["arac"], x["basarili"]) for x in lines] == [
         ("model_semasi", True), ("sorgu", True), ("olcu_dogrula", True), ("olcu_dogrula", True), ("sorgu", False), ("rapor_ozeti", True),
         ("sorgu", True), ("sorgu", False)]
+
+
+def call(server, name, arguments):
+    return server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
+
+
+def test_write_tools_save_file_and_desktop_takes_external_change(floem_file, tmp_path):
+    import test_document as td
+    from floem_bi.document.document import disk_stamp
+    from floem_bi.mcp.desktop import FloemFile, build_server
+    desk, path = floem_file, floem_file.path
+    assert desk.get("/document/disk", headers=td.H).json()["changed"] is False
+    file = FloemFile(Path(path), tmp_path / "yedek")
+    server = build_server(file, tmp_path / "denetim.jsonl", writable=True)
+    try:
+        names = [t["name"] for t in server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]]
+        assert names[-3:] == ["olcu_ekle", "olcu_guncelle", "sayfa_ekle"]
+        before = disk_stamp(path)
+        bad = call(server, "olcu_ekle", {"tablo": "INV1", "ad": "Bozuk", "ifade": "SUM(INV1[Yok])"})
+        assert bad["isError"] and "derlenmedi" in bad["content"][0]["text"]
+        assert disk_stamp(path) == before and not (tmp_path / "yedek").exists()        # hata dosyaya dokunmaz
+        ok = call(server, "olcu_ekle", {"tablo": "inv1", "ad": "Satır toplamı", "ifade": "SUM(INV1[LineTotal])", "bicim": "#,0.00"})
+        assert not ok["isError"], ok
+        assert ok["structuredContent"]["tablo"] == "INV1" and ok["structuredContent"]["uyarilar"] == []
+        assert disk_stamp(path) != before and len(list((tmp_path / "yedek").glob("*.onceki.floem"))) == 1
+        assert call(server, "olcu_ekle", {"tablo": "INV1", "ad": "satır Toplamı", "ifade": "1"})["isError"]
+        twin = call(server, "olcu_ekle", {"tablo": "INV1", "ad": "Toplam satır", "ifade": "SUM( INV1[LineTotal] )"})
+        assert "[Satır toplamı]" in twin["structuredContent"]["uyarilar"][0]
+        upd = call(server, "olcu_guncelle", {"ad": "Satır toplamı", "yeni_ad": "Satır tutarı", "ifade": "SUM(INV1[LineTotal]) * 1"})
+        assert upd["structuredContent"]["onceki"]["ifade"] == "SUM(INV1[LineTotal])"
+        assert call(server, "olcu_guncelle", {"ad": "Satır tutarı"})["isError"]
+        assert call(server, "olcu_guncelle", {"ad": "Satır tutarı", "yeni_ad": "Toplam satır"})["isError"]
+        page = call(server, "sayfa_ekle", {"baslik": "Müşteriler", "dilimleyiciler": ["OCRD[CardName]"], "gorseller": [
+            {"tur": "bar", "kategori": ["'OCRD'[CardName]"], "degerler": ["Satır tutarı"]},
+            {"tur": "column", "kategori": ["OCRD[Yok]"], "degerler": ["Olmayan"]}]})
+        assert not page["isError"], page
+        assert page["structuredContent"]["gorseller"][0].startswith("Dilimleyici") and "Olmayan" in " ".join(page["structuredContent"]["uyarilar"])
+        assert call(server, "sayfa_ekle", {"baslik": "Boş", "gorseller": [{"tur": "card", "degerler": ["Olmayan"]}]})["isError"]
+        report = call(server, "rapor_ozeti", {})["structuredContent"]["sayfalar"]
+        assert report[-1]["ad"] == "Müşteriler" and report[-1]["gorseller"][1]["degerler"] == ["Satır tutarı"]
+
+        # Desktop dosyanın dışarıda değiştiğini görür; kaydedilmemiş değişiklikle kayıt sessizce üzerine yazmaz.
+        disk = desk.get("/document/disk", headers=td.H).json()
+        assert disk["changed"] is True and disk["dirty"] is False and disk["stamp"] == disk_stamp(path)
+        desk.post("/document/ops", headers=td.H, json={"ops": [
+            {"op": "add_measure", "table": "INV1", "name": "Masaüstü", "expression": "SUM(INV1[Quantity])"}]})
+        conflict = desk.post("/document/save", headers=td.H, json={})
+        assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "file_changed"
+        assert desk.post("/document/save", headers=td.H, json={"overwrite": "eski:1"}).status_code == 409
+        # "Dış değişikliği al": aynı dosya yeniden açılır ve MCP'nin yazdıkları gelir.
+        reopened = desk.post("/document/open", headers=td.H, json={"path": path}).json()
+        measures = {m["ad"] for t in reopened["model"]["tablolar"] for m in t.get("olculer", [])}
+        assert {"Satır tutarı", "Toplam satır"} <= measures and "Masaüstü" not in measures
+        assert reopened["report"]["pages"][-1]["name"] == "Müşteriler" and reopened["dirty"] is False
+        assert desk.get("/document/disk", headers=td.H).json()["changed"] is False
+
+        # "Benimkini koru": kullanıcı gördüğü dış sürümün damgasıyla üzerine yazar.
+        call(server, "olcu_guncelle", {"ad": "Toplam satır", "bicim": "#,0"})
+        desk.post("/document/ops", headers=td.H, json={"ops": [
+            {"op": "add_measure", "table": "INV1", "name": "Masaüstü", "expression": "SUM(INV1[Quantity])"}]})
+        stamp = desk.get("/document/disk", headers=td.H).json()["stamp"]
+        saved = desk.post("/document/save", headers=td.H, json={"overwrite": stamp})
+        assert saved.status_code == 200 and saved.json()["dirty"] is False
+        assert desk.get("/document/disk", headers=td.H).json()["changed"] is False
+        # MCP dosyanın yeni hâlini yeniden açar; Desktop'ta eklenen ölçüyü görür.
+        schema = call(server, "model_semasi", {"tablo": "INV1"})["structuredContent"]
+        assert "Masaüstü" in {m["ad"] for m in schema["tablolar"][0]["olculer"]}
+    finally:
+        file.close()
+
+
+def test_write_is_refused_when_file_changes_meanwhile_and_retries_locked_file(floem_file, tmp_path, monkeypatch):
+    from floem_bi.document import floemfile
+    from floem_bi.document.document import disk_stamp
+    from floem_bi.document.floemfile import FloemFileError
+    from floem_bi.mcp.desktop import FloemFile, build_server
+    path = Path(floem_file.path)
+    file = FloemFile(path)
+    server = build_server(file, None, writable=True)
+    try:
+        call(server, "model_semasi", {})
+        touched = []
+
+        # MCP dosyayı okuduktan sonra başka bir uygulama (Desktop) kaydeder: yazma reddedilir, dosya o hâlinde kalır.
+        def other_app_saves(*a, **kw):
+            st = path.stat()
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000))
+            touched.append(disk_stamp(path))
+            return []
+        monkeypatch.setattr("floem_bi.mcp.desktop.overlap_warnings", other_app_saves)
+        out = call(server, "olcu_ekle", {"tablo": "INV1", "ad": "Yarış", "ifade": "SUM(INV1[LineTotal])"})
+        assert out["isError"] and "başka bir uygulamada" in out["content"][0]["text"]
+        assert disk_stamp(path) == touched[0]
+        monkeypatch.undo()
+        schema = call(server, "model_semasi", {"tablo": "INV1"})["structuredContent"]
+        assert "Yarış" not in {m["ad"] for m in schema["tablolar"][0]["olculer"]}
+
+        # Başka uygulama dosyayı MCP paketlerken (ilk denetimden sonra) kaydeder: dosya değiştirilmeden hemen önceki
+        # denetim bunu görür, MCP'nin paketi diskteki dosyanın yerine geçmez.
+        real = floemfile.write
+
+        def late_other_app(*a, **kw):
+            st = path.stat()
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 20_000_000))
+            touched.append(disk_stamp(path))
+            return real(*a, **kw)
+        monkeypatch.setattr(floemfile, "write", late_other_app)
+        out = call(server, "olcu_ekle", {"tablo": "INV1", "ad": "Geç yarış", "ifade": "SUM(INV1[LineTotal])"})
+        assert out["isError"] and "başka bir uygulamada" in out["content"][0]["text"]
+        assert disk_stamp(path) == touched[-1] and not list(path.parent.glob(".floem-*.tmp"))
+        monkeypatch.undo()
+
+        # Desktop dosyayı o an okuyorsa Windows değiştirmeye izin vermez: yazma kısa aralıkla yeniden denenir.
+        attempts = []
+
+        def locked_once(*a, **kw):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise FloemFileError("Dosya kaydedilemedi") from PermissionError(13, "kilitli")
+            return real(*a, **kw)
+        monkeypatch.setattr(floemfile, "write", locked_once)
+        monkeypatch.setattr("floem_bi.mcp.desktop.time.sleep", lambda s: None)
+        ok = call(server, "olcu_ekle", {"tablo": "INV1", "ad": "Kilitten sonra", "ifade": "SUM(INV1[LineTotal])"})
+        assert not ok["isError"], ok
+        assert len(attempts) == 2
+    finally:
+        file.close()
+
+
+@pytest.mark.skipif(not os.environ.get("FLOEM_TEST_ELECTRON"), reason="Yerel Electron kabul testi seçilmedi")
+def test_desktop_takes_external_change_electron(floem_file, tmp_path):
+    """Gerçek Desktop penceresi, MCP alt sürecinin dosyaya yazdığını alır (apps/desktop önce derlenmiş olmalı)."""
+    subprocess.run(["node", str(ROOT / "tests/ui/desktop-external.mjs"), floem_file.path, str(tmp_path / "izole")],
+                   cwd=ROOT, check=True, timeout=240)

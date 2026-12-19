@@ -48,7 +48,7 @@ export function App() {
 
 function Shell() {
   const client = useClient();
-  const { doc, save, open, opening, newDocument, error, setError, job, trackJob } = useDocument();
+  const { doc, save, open, opening, newDocument, error, setError, job, trackJob, external, takeExternal, keepMine, notice, setNotice } = useDocument();
   const [view, setView] = useState<View>("rapor");
   const openedDocId = useRef("");
   useEffect(() => {
@@ -273,9 +273,31 @@ function Shell() {
         <StudioNavigation label="Görünümler" storageKey="floem.desktop.nav.compact"
           items={VIEWS.map(v => ({ ...v, current: view === v.id }))} onSelect={id => setView(id as View)} />
         <main className="canvas">
-          {error && (
-            <div className="floating-error">
-              <ErrorBox error={error} onClose={() => setError(null)} />
+          {(error || external || notice) && (
+            <div className="floating-stack">
+              {error && (
+                <div className="floating-error">
+                  <ErrorBox error={error} onClose={() => setError(null)} />
+                </div>
+              )}
+              {external && (
+                <div className="external-bar" role="alert">
+                  <span>
+                    {external.fromSave ? "Kaydedilmedi: " : ""}Bu dosya Floem dışında (ör. Floem MCP ile) değiştirildi.
+                    Dış değişikliği alırsanız kaydedilmemiş değişiklikleriniz kaybolur.
+                  </span>
+                  <button onClick={() => void takeExternal()} disabled={opening}>Dış değişikliği al</button>
+                  <button onClick={() => void keepMine()} disabled={opening}>
+                    {external.fromSave ? "Benimkiyle üzerine yaz" : "Benimkini koru"}
+                  </button>
+                </div>
+              )}
+              {notice && !external && (
+                <div className="external-bar info" role="status">
+                  <span>{notice}</span>
+                  <button className="link" onClick={() => setNotice(null)} aria-label="Kapat">✕</button>
+                </div>
+              )}
             </div>
           )}
           {view === "rapor" && tableCount > 0 && activeViewAs && (

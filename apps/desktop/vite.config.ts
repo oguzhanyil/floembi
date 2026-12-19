@@ -24,6 +24,10 @@ export default defineConfig({
   base: "./",
   plugins: [react(), csp],
   server: { port: 5199, strictPort: false },
+  // Çalışma alanı paketleri (@floem/report vb.) Windows'ta sürücü harfi farklı yazılmış bağlantıyla çözülünce
+  // aynı react dosyası iki modül sayılıyor ve üretim derlemesi "reading 'useState'" hatasıyla açılmıyordu.
+  // Web yapılandırmasındaki gibi tek kopyaya indirilir.
+  resolve: { dedupe: ["react", "react-dom"] },
   // ag-grid tablo görseli tembel yüklenir. Geliştirme sunucusu onu sonradan ayrı paketlerse kendi React
   // kopyasını gömüyor ve tablolar "reading 'useContext'" hatası veriyor; React ile aynı turda paketlensin.
   optimizeDeps: { include: ["ag-grid-community", "ag-grid-react"] },

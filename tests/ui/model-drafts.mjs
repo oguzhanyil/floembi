@@ -24,8 +24,13 @@ try {
   await label("Hedef sütun").selectOption("Bölge[Kod]");
   await button("İlişkiyi kaydet").click();
   await page.getByText("Taslak kaydedildi.", {exact:true}).waitFor();
+  // Bu sunucuda Floem.ai kurulu değil: ölçü yazdırma düğmesi gösterilmez (Floem.ai şimdilik Desktop'ta).
+  const aiStatus = page.waitForResponse(r => r.url().endsWith("/api/ai/status"), {timeout:5000}).catch(() => null);
   await button("FDX ölçüleri").click();
   await label("Ölçü adı").fill("Ciro");
+  if (!(await aiStatus)) throw new Error("Floem.ai durumu sorulmadı");
+  await page.waitForTimeout(100);
+  if (await page.getByRole("button",{name:"✦ Floem.ai ile ölçü yaz"}).count()) throw new Error("Kurulu olmayan Floem.ai düğmesi görünüyor");
   await enterCode(page,"fdx","SUM('Satış'[");
   await suggestions(page,"Tutar");
   await enterCode(page,"fdx","SUM('Satış'[Tutar])");

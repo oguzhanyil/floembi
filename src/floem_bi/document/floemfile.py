@@ -22,7 +22,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 from pydantic import ValidationError
@@ -63,7 +63,10 @@ def dump_model(tanim: ModelTanimi) -> str:
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
 
 
-def write(path: str | Path, content: FloemContent, db_file: str | Path, app_version: str) -> None:
+def write(path: str | Path, content: FloemContent, db_file: str | Path, app_version: str,
+          before_replace: Callable[[], None] | None = None) -> None:
+    """before_replace: geçici dosya hazırlandıktan sonra, asıl dosyanın yerine geçmeden hemen önce çağrılır; hata
+    verirse dosya değişmez (ör. dosya bu arada başka bir uygulamada kaydedildiyse)."""
     path = Path(path)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     manifest = {
@@ -90,6 +93,8 @@ def write(path: str | Path, content: FloemContent, db_file: str | Path, app_vers
                 z.writestr("paginatedReports.json", content.paginated.model_dump_json(exclude_defaults=True))
             # DuckDB dosyası zaten sıkıştırılmış; tekrar sıkıştırmak yalnızca yavaşlatır
             z.write(db_file, "data.duckdb", compress_type=zipfile.ZIP_STORED)
+        if before_replace is not None:
+            before_replace()
         os.replace(tmp, path)
     except OSError as e:
         raise FloemFileError(f"Dosya kaydedilemedi: {path}", str(e)) from e

@@ -159,6 +159,8 @@ class PathIn(BaseModel):
 
 class SaveIn(BaseModel):
     path: str | None = None
+    # Kullanıcının üzerine yazmayı onayladığı dış sürümün damgası (GET /document/disk).
+    overwrite: str | None = Field(None, max_length=64)
 
 
 class NewIn(BaseModel):
@@ -331,7 +333,7 @@ def create_app(
 
     @app.exception_handler(DocumentError)
     async def _document_error(_: Request, e: DocumentError):
-        return _err(400, e.code, e.message, e.detail)
+        return _err(409 if e.code == "file_changed" else 400, e.code, e.message, e.detail)
 
     @app.exception_handler(FloemFileError)
     async def _file_error(_: Request, e: FloemFileError):
@@ -462,8 +464,13 @@ def create_app(
     @app.post("/document/save", dependencies=[Depends(auth)])
     def save_document(body: SaveIn | None = None):
         ensure_idle()
-        doc().save(body.path if body else None)
+        doc().save(body.path if body else None, overwrite=body.overwrite if body else None)
         return doc().state()
+
+    @app.get("/document/disk", dependencies=[Depends(auth)])
+    def document_disk():
+        """Açık dosya diskte başka bir uygulamada (ör. Floem MCP) değişti mi; arayüz düzenli aralıkla sorar."""
+        return doc().disk_state()
 
     @app.post("/document/ops", dependencies=[Depends(auth)])
     def apply_ops(body: OpsIn):

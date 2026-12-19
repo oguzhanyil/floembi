@@ -86,6 +86,17 @@ def _step_error(t: Tablo, steps: list, e: StepError) -> DocumentError:
     return err
 
 
+def disk_stamp(path: str | Path | None) -> str | None:
+    """Dosyanın diskteki sürümünü ayırt eden damga (değişme zamanı ve boyut); dosya yoksa None."""
+    if not path:
+        return None
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return f"{st.st_mtime_ns}:{st.st_size}"
+
+
 def _rename_trace(steps: list) -> dict[str, str]:
     """Yeniden adlandırma adımları boyunca: kaynak sütun adı (küçük harf) → son ad."""
     cur: dict[str, tuple[str, str]] = {}            # şimdiki ad (küçük) → (şimdiki ad, köken)
@@ -103,6 +114,9 @@ class Document:
         self.db_path = directory / "data.duckdb"
         self.content = content
         self.path = path
+        # Açılışta veya son kayıtta diskteki dosyanın damgası; başka bir uygulamanın (ör. Floem MCP) yazdığını
+        # anlamak için kullanılır.
+        self.disk_stamp: str | None = None
         self.dirty = False
         self.revision = 0
         self.closed = False
@@ -132,13 +146,17 @@ class Document:
     def open(cls, root: Path, path: str | Path) -> "Document":
         d = cls._new_dir(root)
         try:
+            # Damga okumadan önce alınır: okuma sırasında dosya değişirse sonraki denetim bunu görür.
+            stamp = disk_stamp(path)
             content = floemfile.read(path, d / "data.duckdb")
             try:
                 SemanticModel(content.tanim)
             except ModelError as e:
                 raise FloemFileError("Dosyadaki model geçersiz", str(e)) from e
             content.diagram.setdefault("tables", {})
-            return cls(d, content, str(Path(path).resolve()))
+            doc = cls(d, content, str(Path(path).resolve()))
+            doc.disk_stamp = stamp
+            return doc
         except (OSError, zipfile.BadZipFile, duckdb.Error) as e:
             shutil.rmtree(d, ignore_errors=True)
             raise FloemFileError("Floem dosyası okunamadı", str(e)) from e
@@ -174,7 +192,17 @@ class Document:
         self.revision += 1
 
     # ---------------------------------------------------------------- kaydet
-    def save(self, path: str | Path | None = None) -> None:
+    def disk_state(self) -> dict:
+        """Açık dosya diskte bu belge dışında değişti mi. Kilitle okunur: kayıt sürerken dosya yazılmış ama damga
+        henüz güncellenmemiş ara durum görülmez."""
+        with self.lock:
+            current = disk_stamp(self.path)
+            changed = bool(self.path and current and self.disk_stamp and current != self.disk_stamp)
+            return {"id": self.id, "path": self.path, "dirty": self.dirty, "changed": changed, "stamp": current}
+
+    def save(self, path: str | Path | None = None, overwrite: str | None = None) -> None:
+        """overwrite: kullanıcının üzerine yazmayı onayladığı dış sürümün damgası. Aynı dosyaya kayıtta dosya
+        açılıştan sonra başka bir uygulamada değiştiyse ve damga bu değilse kayıt reddedilir."""
         with self.lock:
             target = path or self.path
             if not target:
@@ -185,6 +213,17 @@ class Document:
             target = target.resolve()
             if not target.parent.exists():
                 raise DocumentError(f"Klasör bulunamadı: {target.parent}", code="path_invalid")
+            same_file = bool(self.path) and Path(self.path) == target
+
+            def unchanged_on_disk() -> None:
+                current = disk_stamp(target) if same_file else None
+                if current and self.disk_stamp and current != self.disk_stamp and current != overwrite:
+                    raise DocumentError(
+                        "Dosya siz açtıktan sonra başka bir uygulamada (ör. Floem MCP) değiştirildi. "
+                        "Dış değişikliği alın ya da kendi sürümünüzle üzerine yazın.", code="file_changed")
+
+            # Hızlı ret için önce, paketleme sürerken gelen yazmayı ezmemek için dosya değiştirilmeden hemen önce.
+            unchanged_on_disk()
             self.con.execute("CHECKPOINT")
             self.con.close()
             self._engine = None
@@ -192,12 +231,13 @@ class Document:
                 model_info = self.tanim.model.model_copy(update={"ad": target.stem})
                 saved = copy.copy(self.content)
                 saved.tanim = self.tanim.model_copy(update={"model": model_info})
-                floemfile.write(target, saved, self.db_path, APP_VERSION)
+                floemfile.write(target, saved, self.db_path, APP_VERSION, before_replace=unchanged_on_disk)
             finally:
                 self._open_db()
             self.content.tanim = saved.tanim
             self.content.manifest = saved.manifest
             self.path = str(target)
+            self.disk_stamp = disk_stamp(target)
             self.dirty = False
             self.revision += 1
 

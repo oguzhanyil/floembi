@@ -838,12 +838,25 @@ export interface Job {
   };
 }
 
+export interface DocumentDiskState {
+  id: string;
+  path: string | null;
+  dirty: boolean;
+  /** Dosya açılıştan ya da son kayıttan sonra başka bir uygulamada değişti */
+  changed: boolean;
+  /** Diskteki sürümün damgası; dosya yoksa null */
+  stamp: string | null;
+}
+
 /** Açık belge (rapor) işlemleri. Web'de düzenleme geldiğinde sunucu da bu arayüzü sağlayacak. */
 export interface DocumentClient {
   getDocument(): Promise<DocumentState>;
   newDocument(): Promise<DocumentState>;
   openDocument(path: string): Promise<DocumentState>;
-  saveDocument(path?: string): Promise<DocumentState>;
+  /** overwrite: kullanıcının üzerine yazmayı onayladığı dış sürümün damgası (documentDisk().stamp) */
+  saveDocument(path?: string, overwrite?: string): Promise<DocumentState>;
+  /** Açık dosya diskte başka bir uygulamada (ör. Floem MCP) değişti mi */
+  documentDisk(): Promise<DocumentDiskState>;
   applyOps(ops: ModelOp[]): Promise<DocumentState>;
   /** auto=true: otomatik yerleşim, belgeyi "değişti" saymaz */
   setDiagram(tables: Record<string, DiagramPosition>, auto?: boolean): Promise<{ ok: boolean; dirty: boolean }>;
@@ -961,8 +974,11 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   openDocument(path: string) {
     return this.doc.request<DocumentState>("POST", "/document/open", { path });
   }
-  saveDocument(path?: string) {
-    return this.doc.request<DocumentState>("POST", "/document/save", { path: path ?? null });
+  saveDocument(path?: string, overwrite?: string) {
+    return this.doc.request<DocumentState>("POST", "/document/save", { path: path ?? null, overwrite: overwrite ?? null });
+  }
+  documentDisk() {
+    return this.doc.request<DocumentDiskState>("GET", "/document/disk");
   }
   applyOps(ops: ModelOp[]) {
     return this.doc.request<DocumentState>("POST", "/document/ops", { ops });

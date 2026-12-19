@@ -62,7 +62,7 @@ flowchart LR
 | Doğrulayıcı | Önerilen sayfa `report.schema.Page` ve `validate_tree` ile denetlenir; geçmezse istek 502 ile döner. Sayfa planında modele düzeltme turu yoktur. Ölçü ifadesi Floem derleyicisiyle denetlenir; geçmezse derleyici hatası modele bir kez geri verilir (aşağıda “Ölçü yazdırma”). | `ai/service.py`, `ai/measure.py` |
 | Panel | İstek kutusu, kip seçimi (Otomatik, Yeni sayfa, Düzenle, Görsel öner), öneri önizlemesi, **Uygula** ve **Vazgeç**. Görsel önerisinde her seçeneğin kendi **Uygula** düğmesi vardır. Uygulanan öneri tasarımcı geçmişine tek adım olarak girer; **Geri al** veya Ctrl+Z ile kaldırılır. Öneriden sonra sayfa değiştiyse eski öneri uygulanmaz. | `packages/designer/src/AssistantPane.tsx`. Web ve Desktop aynı bileşeni kullanır. |
 | Ölçü yazdırma | Model düzenleyicide **✦ Floem.ai ile ölçü yaz**. Öneri düzenleyiciye yazılır, kaydedilmez; kullanıcı derleyici sonucunu görüp kendisi kaydeder. **Önceki ifadeye dön** öneriyi geri alır. | `packages/designer/src/MeasureAssistant.tsx`. Web model düzenleyici ve Desktop formül çubuğu aynı bileşeni kullanır. |
-| MCP sunucusu | Floem araçlarını Model Context Protocol ile dış istemcilere sunar. Bugün Desktop için stdio sunucusu çalışıyor ve yalnız okuma araçları var (aşağıda “MCP”). | `src/floem_bi/mcp/` (`protocol.py` ortak çekirdek, `desktop.py` araçlar) |
+| MCP sunucusu | Floem araçlarını Model Context Protocol ile dış istemcilere sunar. Bugün Desktop için stdio sunucusu çalışıyor: okuma araçları her zaman, ölçü ve sayfa yazma araçları `--yazma` ile açılır (aşağıda “MCP”). | `src/floem_bi/mcp/` (`protocol.py` ortak çekirdek, `desktop.py` araçlar) |
 
 ### Plan örneği
 
@@ -127,6 +127,8 @@ Rapor tasarımcısı (`@floem/designer`) web editöründe ve Desktop'ta zaten or
 * Web ölçü yazdırma: `POST /api/model-drafts/{did}/ai/measure` model taslağının o anki revizyonuyla çalışır ve çalışma alanında düzenleme yetkisi (`CAN_PUBLISH`) ister. İstekteki `revision` taslağın revizyonu değilse 409 döner. Öneri taslağa yazılmaz.
 * Desktop: `desktop_service` içinde `POST /ai/plan`, `POST /ai/measure`, `GET /ai/status`, `POST /ai/warm` açık `.floem` belgesinin modeliyle çalışır. Uygulanan sayfa tasarımcının olağan kaydıyla belgeye yazılır; önerilen ölçü formül çubuğunda kaydedilince belgeye girer. Yapılandırma `%LOCALAPPDATA%\FloemBI\floem-ai.json` dosyasındadır.
 
+**Şimdilik yalnız Desktop (19.12.2026 kararı).** Floem.ai şimdilik Desktop'ta, kullanıcının kendi ekran kartında çalışır. Canlı sunucuya model kurulmaz. Web editörü `GET /api/ai/status` yanıtı `unconfigured` ise **✦ Floem.ai** ve **✦ Floem.ai ile ölçü yaz** düğmelerini göstermez. Sunucuya ileride `floem-ai.json` konursa düğmeler sayfa yenilenince görünür; uçlar ve testler yerinde kalır.
+
 `floem-ai.json` örneği:
 
 ```json
@@ -143,14 +145,14 @@ Modele yalnız istek, açık sayfanın özeti ve seçilen alan ve ölçülerin a
 
 Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır, ancak Windows'ta PSF lisanslı `pywin32` paketini zorunlu bağımlılık olarak çeker. PSF izin listesinde yok. Bu yüzden protokolün sunucu tarafı (JSON-RPC 2.0, `initialize`, `ping`, `tools/list`, `tools/call`) `src/floem_bi/mcp/protocol.py` içinde standart kütüphane ve pydantic ile yazıldı; yeni bağımlılık yoktur. Not: `pydantic` üzerinden gelen `typing_extensions` de PSF-2.0 lisanslıdır ve bugün ürünle birlikte dağıtılıyor.
 
-**Desktop (stdio, A3'ün ilk parçası, çalışıyor).** MCP istemcisi sunucuyu kendisi başlatır ve tek bir `.floem` dosyası verir:
+**Desktop (stdio, çalışıyor).** MCP istemcisi sunucuyu kendisi başlatır ve tek bir `.floem` dosyası verir. `--yazma` verilmezse yalnız okuma araçları açılır:
 
 ```json
-{"mcpServers": {"floem": {"command": "python", "args": ["-m", "floem_bi.mcp", "--dosya", "C:/Raporlar/Satis.floem"]}}}
+{"mcpServers": {"floem": {"command": "python", "args": ["-m", "floem_bi.mcp", "--dosya", "C:/Raporlar/Satis.floem", "--yazma"]}}}
 ```
 
-* Sunucu dosyayı geçici bir klasöre kopyalayıp okur. Asıl dosyaya ve açık Desktop penceresine yazmaz, ağ portu açmaz, Desktop servisinin oturum anahtarına ihtiyaç duymaz. Dosya Desktop'ta kaydedilince bir sonraki çağrıda yeniden açılır.
-* Hangi dosyanın dış istemciye açılacağını kullanıcı istemci yapılandırmasında kendisi yazar; ayrı bir açma ayarı gerekmez.
+* Sunucu dosyayı geçici bir klasöre kopyalayıp okur. Ağ portu açmaz ve Desktop servisinin oturum anahtarına ihtiyaç duymaz. Dosya Desktop'ta kaydedilince bir sonraki çağrıda yeniden açılır.
+* Hangi dosyanın dış istemciye açılacağını ve yazılıp yazılamayacağını kullanıcı istemci yapılandırmasında kendisi yazar; ayrı bir açma ayarı gerekmez.
 * Her araç çağrısı `%LOCALAPPDATA%\FloemBI\mcp-denetim.jsonl` dosyasına zaman, dosya, araç, sonuç ve argümanlarla kaydedilir.
 * Dosyadaki RLS rolleri uygulanmaz; `.floem` dosyasını açabilen kullanıcı bütün veriyi zaten görür.
 
@@ -160,8 +162,18 @@ Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır, ancak Windows'ta PSF l
 | `sorgu` | Ölçüleri kırılım alanlarına göre hesaplar; filtre ve sıralama alır, en fazla 1000 satır |
 | `olcu_dogrula` | FDX ifadesini derleyiciyle denetler; istenirse filtresiz değerini hesaplar |
 | `rapor_ozeti` | Rapor sayfaları ve görsellerin tür, alan ve ölçüleri |
+| `olcu_ekle` (`--yazma`) | Yeni ölçü. İfade derlenmezse veya ad kullanılıyorsa hiçbir şey yazılmaz. Aynı ifadeli ölçü ya da farklı olgu tablolarını karıştıran ifade için A2'deki uyarılar döner. |
+| `olcu_guncelle` (`--yazma`) | İfade, ad, biçim veya açıklama. Yeniden adlandırmada ölçüyü kullanan ölçüler ve görseller de güncellenir. Önceki değerler yanıtta döner. |
+| `sayfa_ekle` (`--yazma`) | A1 sayfa planıyla (başlık, görseller, dilimleyiciler) yeni sayfa. Yerleşimi ve kimlikleri A1'in dönüştürücüsü belirler. Modelde olmayan adlar plandan çıkarılır ve uyarı olarak döner. Mevcut sayfalara dokunulmaz. |
 
-Yazma araçları (sayfa planı uygulama, ölçü ekleme) henüz yok. Açık Desktop penceresi belgeyi bellekte tuttuğu için dışarıdan yazılan değişiklik pencerenin bir sonraki kaydında ezilir; önce Desktop'a dış değişikliği alma veya öneri kutusu eklenmeli.
+Yazma ve dış değişiklik:
+* Yazma aracı değişikliği belgenin son hâline uygular, doğrular ve dosyaya atomik olarak kaydeder (geçici dosya ve `os.replace`). Önceki hâli `%LOCALAPPDATA%\FloemBI\mcp-yedek\<ad>-<kısa özet>.onceki.floem` dosyasında saklanır (dosya başına tek yedek).
+* Dosya MCP okuduktan sonra başka bir uygulamada kaydedildiyse yazma reddedilir ve istemciden yeniden okuması istenir. Desktop dosyayı o an okuyorsa Windows değiştirmeye izin vermez; yazma 0,4 sn arayla beş kez denenir.
+* Desktop açık dosyanın diskteki damgasını (değişme zamanı ve boyut) tutar ve iki saniyede bir ve pencere odaklanınca `GET /document/disk` ile sorar. Dosya dışarıda değiştiyse:
+  * Kaydedilmemiş değişiklik yoksa dosyanın son hâlini kendiliğinden açar ve “son hâli açıldı” bilgisini gösterir.
+  * Varsa **Dış değişikliği al** (yerel değişiklik atılır) ve **Benimkini koru** (sonraki kayıt dış sürümün üzerine yazar) seçeneklerini sunar.
+* Kayıt dış değişikliği sessizce ezmez: `POST /document/save` dosya açılıştan sonra değiştiyse 409 `file_changed` döner. Kullanıcının **Benimkini koru** veya **Benimkiyle üzerine yaz** ile onayladığı damga (`overwrite`) verilirse kaydeder.
+* Açık pencerenin bellekteki belgesine dışarıdan erişilmez. Desktop'un içindeki geri alma geçmişi dış değişiklik açılınca sıfırlanır; MCP'nin değişikliğini geri almak için `olcu_guncelle` önceki değerleri döner ve yedek dosya kalır.
 
 **bi.floem (Streamable HTTP, karar bekliyor).** Plan, aynı çekirdeği sunucuda `/mcp` ucunda sunmak ve kullanıcının yetkisi ile RLS'yi aynen uygulamaktı. Ancak [Geliştirici API v1](gelistirici-api-v1.md) servis anahtarları tek bir hazırlanmış veri kümesine ve okuma işlemlerine bağlıdır, bir kullanıcı kimliği taşımaz. Taslak açma, sayfa uygulama ve yayımlama gibi araçlar için kullanıcı adına çalışan, süreli ve iptal edilebilir kişisel erişim anahtarı gerekir. Kurum düzeyinde MCP'yi açıp kapatma ayarı da bu uçla birlikte gelir.
 
@@ -179,7 +191,7 @@ Yazma araçları (sayfa planı uygulama, ölçü ekleme) henüz yok. Açık Desk
 |---|---|---|
 | A1 | Doğal dille rapor sayfası oluşturma, mevcut sayfayı düzenleme | `floem_bi.ai` çekirdeği, yönetilen `llama-server`, plan şeması ve dönüştürücü. Web editöründe ve Desktop'ta ortak panel, önizleme, geri alma. |
 | A2 | DAX ölçüsü yazdırma, grafik ve görsel önerisi | Model düzenleyicide “Ölçü yaz” (doğrulama ve tek düzeltme turu). Seçili görsel için tür ve alan önerisi. |
-| A3 | MCP ile Desktop ve bi.floem | `floem-mcp` stdio ve HTTP, yukarıdaki araç listesi, denetim kaydı. |
+| A3 | MCP ile Desktop ve bi.floem | `floem-mcp` stdio (Desktop, okuma ve yazma, dış değişikliği alma) ve HTTP (bi.floem, ertelendi), denetim kaydı. |
 | A4 | Semantik model üzerinden soru, KPI, dönemsel karşılaştırma | Model soruyu sorgu planına çevirir (ölçü, kırılım, dönem, karşılaştırma türü). Sayıyı motor hesaplar. Yanıt metni şablonla sayılardan üretilir, model sayı yazmaz. |
 | A5 | Uygulamalar ekranı: modelden uygulama üretme, düzenleme, yayımlama | Giriş sayfası, menü kartları ve bölüm sayfalarıyla rapor paketi. Mevcut `/api/workspaces/{wid}/app` yayın akışı. |
 | A6 | Veri üzerinde işlem yapan uygulamalar | Mevcut senaryo ve öneri akışıyla (`scenario_workflow`) onaylı değer girişi. Yazma yetkisi ayrıca ister. |
@@ -207,8 +219,8 @@ Testler:
 - `tests/ui/floem-ai.mjs`: Edge ile panel akışı. Sahte modelle sayfa önerisi, Uygula, düzenleme, Geri al ve bayat öneri koruması denenir.
 
 A1'de kalanlar:
-- Canlı sunucuya kurulum. Sunucunun veri klasörüne `floem-ai.json`, model dosyası ve `llama-server` gerekir.
-- GPU'suz Desktop için sunucu ucu seçeneği.
+- Canlı sunucuya kurulum. 19.12.2026 kararıyla şimdilik yapılmıyor; Floem.ai yalnız Desktop'ta çalışıyor. Kurulursa sunucunun veri klasörüne `floem-ai.json`, model dosyası ve `llama-server` gerekir.
+- GPU'suz Desktop için sunucu ucu seçeneği (canlı kurulumla birlikte).
 - Görülmemiş ikinci bir vaka setiyle yeniden ölçüm.
 
 ### A2 durumu (19.12.2026)
@@ -243,11 +255,23 @@ A2'de kalanlar:
 
 ### A3 durumu (19.12.2026)
 
-A3'ün ilk parçası çalışıyor: Desktop için stdio MCP sunucusu (`python -m floem_bi.mcp --dosya X.floem`). Protokol çekirdeği, dört okuma aracı ve denetim kaydı vardır (yukarıda “MCP”). `tests/test_floem_mcp.py` protokolü ve gerçek bir `.floem` dosyasıyla alt süreç üzerinden araç çağrılarını dener.
+A3'ün Desktop parçası çalışıyor (`python -m floem_bi.mcp --dosya X.floem [--yazma]`):
+- Protokol çekirdeği ve denetim kaydı.
+- Dört okuma aracı; `--yazma` ile ölçü ekleme, ölçü değiştirme ve sayfa ekleme.
+- Desktop'ta dış değişikliği alma ve kayıt çakışması koruması (yukarıda “MCP”).
 
-A3'te karar bekleyenler:
-- bi.floem HTTP ucu için kullanıcı adına çalışan kişisel erişim anahtarı ve kurum düzeyinde açma kapama ayarı.
-- Desktop yazma araçları. Önce Desktop'ın dışarıdan gelen değişikliği alması veya öneri olarak göstermesi gerekir.
+Testler:
+- `tests/test_floem_mcp.py`:
+  - Protokol ve alt süreç üzerinden okuma araçları.
+  - Yazma araçları, yedek ve uyarılar.
+  - Desktop servisinde `GET /document/disk`, 409 kaydı ve onaylı üzerine yazma.
+  - Okuma ile yazma arasında dosya değişirse yazmanın reddi; kilitli dosyada yeniden deneme.
+- `tests/ui/desktop-external.mjs` (`FLOEM_TEST_ELECTRON=1`): gerçek Desktop penceresiyle MCP alt sürecinin yazdığını kendiliğinden açma, **Benimkini koru**, **Dış değişikliği al** ve reddedilen kayıttan sonra **Benimkiyle üzerine yaz**.
+
+Bu işte bulunan ve düzeltilen eski hata: Desktop'un üretim derlemesi (`npm run build -w @floem/desktop`, paketlenmiş uygulamanın kullandığı) “Cannot read properties of null (reading 'useState')” hatasıyla açılmıyordu. Çalışma alanı paketleri Windows'ta farklı yazılmış sürücü harfiyle çözülünce React pakete iki kez giriyordu. Web'deki gibi `resolve.dedupe: ["react", "react-dom"]` eklendi; `tests/ui/desktop-code.mjs` Electron testi de yeniden geçiyor.
+
+A3'te kalan:
+- bi.floem HTTP ucu. Floem.ai şimdilik yalnız Desktop'ta çalıştığı için ertelendi; açılırsa kullanıcı adına çalışan kişisel erişim anahtarı ve kurum düzeyinde açma kapama ayarı gerekir.
 
 ## Riskler
 
