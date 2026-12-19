@@ -4,6 +4,7 @@ import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
 import { modelSchema } from "@floem/designer/src/code";
 import { ExpressionEditor } from "@floem/designer/src/code/ExpressionEditor";
+import { MeasureAssistant, type MeasureAssistantSource, type SuggestedMeasure } from "@floem/designer/src/MeasureAssistant";
 import { ErrorBox } from "./ErrorBox";
 
 export type MeasureEdit = { mode: "new"; table: string } | { mode: "edit"; name: string };
@@ -58,7 +59,20 @@ export function FormulaBar({ edit, onClose }: { edit: MeasureEdit; onClose: () =
   }, []);
 
   const [text,setText] = useState(initial);
+  const [aiOpen, setAiOpen] = useState(false);
   const parts = split(text);
+  const ai = useMemo<MeasureAssistantSource>(() => ({
+    status: () => client.aiStatus(), warm: () => client.aiWarm(), measure: (input, signal) => client.aiMeasure(input, signal),
+  }), [client]);
+
+  /** Floem.ai önerisini formül çubuğuna yazar (kaydetmez); dönen işlev önceki metni geri yükler. */
+  function suggest(m: SuggestedMeasure) {
+    const before = { text, format, table };
+    setText(`${m.name} = ${m.expression}`);
+    if (m.format !== null && m.format !== undefined) setFormat(m.format);
+    if (!existing && m.table) setTable(m.table);
+    return () => { setText(before.text); setFormat(before.format); setTable(before.table); };
+  }
 
   async function commit() {
     if (saving) return;
@@ -100,6 +114,8 @@ export function FormulaBar({ edit, onClose }: { edit: MeasureEdit; onClose: () =
     <div className="formula-bar">
       <div className="fb-row">
         <span className="fb-fx" title="Ölçü">fx</span>
+        <button className="fb-ai" type="button" aria-pressed={aiOpen} aria-label="Floem.ai ile ölçü yaz" title="Floem.ai ile ölçü yaz"
+          onClick={() => setAiOpen((v) => !v)}>✦</button>
         <div className="fb-editor"><ExpressionEditor label="FDX ölçü ifadesi" dialect="fdx" scope={JSON.stringify([doc?.id,doc?.revision,table])}
           compact autoFocus height={32} value={text} onChange={setText}
           expression={parts?.expr ?? ""} offset={parts?.offset} schema={modelSchema(tables)}
@@ -141,6 +157,8 @@ export function FormulaBar({ edit, onClose }: { edit: MeasureEdit; onClose: () =
           </button>
         )}
       </div>
+      {aiOpen && <div className="fb-ai-row"><MeasureAssistant source={ai} onSuggest={suggest} onClose={() => setAiOpen(false)}
+        context={() => ({ table, name: existing?.m.ad ?? null, expression: existing ? parts?.expr ?? null : null })} /></div>}
       {error && <ErrorBox error={error} onClose={() => setError(null)} />}
     </div>
   );

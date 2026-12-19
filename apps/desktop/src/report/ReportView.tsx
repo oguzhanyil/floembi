@@ -28,10 +28,15 @@ export function ReportView({ onEditMeasure, viewAs = null, toolbarTarget }: { on
   );
   const onError = useCallback((e: unknown) => setError(toUiError(e)), [setError]);
   const componentLibrary = useMemo(() => ({ load: () => client.loadComponents(), save: (...args: Parameters<typeof client.saveComponents>) => client.saveComponents(...args) }), [client]);
+  // Floem.ai bu bilgisayardaki yerel modelle açık belgenin alanlarını kullanır.
+  const assistant = useMemo(() => ({
+    status: () => client.aiStatus(), warm: () => client.aiWarm(),
+    plan: (input: Parameters<typeof client.aiPlan>[0], signal?: AbortSignal) => client.aiPlan(input, signal),
+  }), [client]);
 
   const host: DesignerHost = useMemo(
-    () => ({ tables, report: doc!.report, dataRev, run, save, onError, registerFlush, onEditMeasure, componentLibrary, toolbarTarget }),
-    [tables, doc, dataRev, run, save, onError, registerFlush, onEditMeasure, componentLibrary, toolbarTarget],
+    () => ({ tables, report: doc!.report, dataRev, run, save, onError, registerFlush, onEditMeasure, componentLibrary, toolbarTarget, assistant }),
+    [tables, doc, dataRev, run, save, onError, registerFlush, onEditMeasure, componentLibrary, toolbarTarget, assistant],
   );
   return <ReportDesigner key={doc!.id} host={host} />;
 }

@@ -275,6 +275,8 @@ def dax_kontrol(model, cikti, kontrol):
     if "desen" in kontrol:
         bayrak = 0 if '"' in kontrol["desen"] else re.IGNORECASE
         return re.search(kontrol["desen"], ifade, bayrak) is not None
+    if "yuzde" in kontrol:
+        return True  # Araştırmanın DAX şemasında biçim alanı yok; yüzde biçimi yalnız a2_degerlendir.py'de ölçülür.
     if "referans_biri" in kontrol:
         # [Ölçü] referansı aynı ifadeli eşdeğer ölçüyle de karşılanır.
         def var(r):

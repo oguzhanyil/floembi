@@ -1,0 +1,680 @@
+{
+ "model": "gemma-4-e4b",
+ "cihaz": "NVIDIA GeForce RTX 3050 Laptop GPU",
+ "tarih": "2026-12-19 14:05",
+ "bolumler": {
+  "olcu": {
+   "tam_dogru": 15,
+   "vaka": 16,
+   "ortanca_sn": 19.1,
+   "en_uzun_sn": 20.4,
+   "vakalar": [
+    {
+     "id": "X01",
+     "istek": "Geçen yılın aynı dönemindeki net satışı veren bir ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Geçen yılın aynı dönemindeki net satış",
+      "ifade": "CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih]))",
+      "bicim": "#,0.00",
+      "aciklama": "Geçen yılın aynı dönemindeki net satışı hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 20.0,
+     "olcum": {
+      "seconds": 19.8,
+      "output_tokens": 108,
+      "prompt_tokens": 3468,
+      "chars": 244,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Geçen yılın aynı dönemindeki net satış",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih]))",
+      "format": "#,0.00",
+      "description": "Geçen yılın aynı dönemindeki net satışı hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X02",
+     "istek": "Net satışın geçen yıla göre büyüme yüzdesini hesaplayan ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Net satış geçen yıla göre büyüme yüzdesi",
+      "ifade": "DIVIDE([Net satış] - CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])), CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])))",
+      "bicim": "0.0%",
+      "aciklama": "Net satışın geçen yıla göre büyüme yüzdesini hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 12.0,
+     "olcum": {
+      "seconds": 11.7,
+      "output_tokens": 129,
+      "prompt_tokens": 23,
+      "chars": 326,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Net satış geçen yıla göre büyüme yüzdesi",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış] - CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])), CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])))",
+      "format": "0.0%",
+      "description": "Net satışın geçen yıla göre büyüme yüzdesini hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X03",
+     "istek": "Yılbaşından bugüne kümülatif net satış ölçüsü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Yılbaşından bugüne kümülatif net satış",
+      "ifade": "TOTALYTD([Net satış], Tarih[Tarih])",
+      "bicim": "#,0.00",
+      "aciklama": "Yılbaşından bugüne kümülatif net satış tutarını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 9.6,
+     "olcum": {
+      "seconds": 9.4,
+      "output_tokens": 109,
+      "prompt_tokens": 21,
+      "chars": 231,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Yılbaşından bugüne kümülatif net satış",
+      "table": "Satis",
+      "expression": "TOTALYTD([Net satış], Tarih[Tarih])",
+      "format": "#,0.00",
+      "description": "Yılbaşından bugüne kümülatif net satış tutarını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X04",
+     "istek": "Her kalem grubunun toplam net satış içindeki payını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Kalem grubu net satış payı",
+      "ifade": "DIVIDE([Net satış], CALCULATE([Net satış], ALL(Urun[KalemGrubu])))",
+      "bicim": "0.0%",
+      "aciklama": "Her kalem grubunun toplam net satış içindeki payını verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 18.4,
+     "olcum": {
+      "seconds": 18.2,
+      "output_tokens": 102,
+      "prompt_tokens": 3310,
+      "chars": 246,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Kalem grubu net satış payı",
+      "table": "Urun",
+      "expression": "DIVIDE([Net satış], CALCULATE([Net satış], ALL(Urun[KalemGrubu])))",
+      "format": "0.0%",
+      "description": "Her kalem grubunun toplam net satış içindeki payını verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X05",
+     "istek": "Satır brüt kârının net satışa oranını yüzde olarak veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Satır brüt kâr oranı",
+      "ifade": "DIVIDE(SUM(Satis[BrutKar]), [Net satış])",
+      "bicim": "0.0%",
+      "aciklama": "Satır brüt kârının net satışa oranını yüzde olarak verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 18.4,
+     "olcum": {
+      "seconds": 18.1,
+      "output_tokens": 100,
+      "prompt_tokens": 3374,
+      "chars": 216,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Satır brüt kâr oranı",
+      "table": "Satis",
+      "expression": "DIVIDE(SUM(Satis[BrutKar]), [Net satış])",
+      "format": "0.0%",
+      "description": "Satır brüt kârının net satışa oranını yüzde olarak verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X06",
+     "istek": "Yalnız iade belgelerinin net satış tutarını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "İade net satış tutarı",
+      "ifade": "CALCULATE([Net satış], KEEPFILTERS(Satis[BelgeTuru] = \"İade\"))",
+      "bicim": "#,0.00",
+      "aciklama": "Bu ölçü, yalnızca iade belgelerinin net satış tutarını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 19.7,
+     "olcum": {
+      "seconds": 19.4,
+      "output_tokens": 113,
+      "prompt_tokens": 3452,
+      "chars": 250,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "İade net satış tutarı",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], KEEPFILTERS(Satis[BelgeTuru] = \"İade\"))",
+      "format": "#,0.00",
+      "description": "Bu ölçü, yalnızca iade belgelerinin net satış tutarını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X07",
+     "istek": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Ortalama birim satış fiyatı",
+      "ifade": "DIVIDE([Net satış], SUM(Satis[NetFaturaMiktar]))",
+      "bicim": "#,0.00",
+      "aciklama": "Net satışın toplam fatura miktarına bölünmesiyle ortalama birim satış fiyatını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 19.4,
+     "olcum": {
+      "seconds": 19.0,
+      "output_tokens": 108,
+      "prompt_tokens": 3445,
+      "chars": 264,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Ortalama birim satış fiyatı",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], SUM(Satis[NetFaturaMiktar]))",
+      "format": "#,0.00",
+      "description": "Net satışın toplam fatura miktarına bölünmesiyle ortalama birim satış fiyatını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X08",
+     "istek": "Seçili dönemden önceki ayın net satışını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Önceki ay Net satış",
+      "ifade": "CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH))",
+      "bicim": "#,0.00",
+      "aciklama": "Seçili dönemden önceki ayın net satışını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 19.2,
+     "olcum": {
+      "seconds": 18.9,
+      "output_tokens": 107,
+      "prompt_tokens": 3467,
+      "chars": 226,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Önceki ay Net satış",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH))",
+      "format": "#,0.00",
+      "description": "Seçili dönemden önceki ayın net satışını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X09",
+     "istek": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Minimuma göre eksik stok satırı sayısı",
+      "ifade": "COUNTROWS(FILTER(Stok, Stok[Eldeki] < Stok[MinStok]))",
+      "bicim": "#,0",
+      "aciklama": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.9,
+     "olcum": {
+      "seconds": 17.6,
+      "output_tokens": 109,
+      "prompt_tokens": 2938,
+      "chars": 270,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Minimuma göre eksik stok satırı sayısı",
+      "table": "Stok",
+      "expression": "COUNTROWS(FILTER(Stok, Stok[Eldeki] < Stok[MinStok]))",
+      "format": "#,0",
+      "description": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X10",
+     "istek": "Vadesi geçmiş alacakların açık müşteri alacağına oranını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Gecikmis alacak orani",
+      "ifade": "DIVIDE([Vadesi geçmiş alacak], [Açık müşteri alacağı])",
+      "bicim": "0.0%",
+      "aciklama": ""
+     },
+     "uyarilar": [
+      "Modelde “Gecikmis alacak orani” adlı bir ölçü olduğu için ad “Gecikmis alacak orani 2” yapıldı."
+     ],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.6,
+     "olcum": {
+      "seconds": 17.2,
+      "output_tokens": 87,
+      "prompt_tokens": 3436,
+      "chars": 174,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Gecikmis alacak orani 2",
+      "table": "Yaslandirma",
+      "expression": "DIVIDE([Vadesi geçmiş alacak], [Açık müşteri alacağı])",
+      "format": "0.0%",
+      "description": null
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X11",
+     "istek": "Müşteri başına ortalama net satışı veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Müşteri başına ortalama net satış",
+      "ifade": "DIVIDE([Net satış], [Faturalı müşteri])",
+      "bicim": "#,0.00",
+      "aciklama": "Bu ölçü, her bir faturalı müşterinin ortalama net satışını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 19.1,
+     "olcum": {
+      "seconds": 18.8,
+      "output_tokens": 102,
+      "prompt_tokens": 3585,
+      "chars": 241,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Müşteri başına ortalama net satış",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], [Faturalı müşteri])",
+      "format": "#,0.00",
+      "description": "Bu ölçü, her bir faturalı müşterinin ortalama net satışını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X12",
+     "istek": "Web sitesi ziyaretçi sayısını veren ölçü yaz.",
+     "kind": "question",
+     "hata": null,
+     "plan": {
+      "karar": "soru",
+      "soru": "İstenen tablo ve sütunlar mevcut değil. Web sitesi ziyaretçi sayısını hesaplamak için ilgili tablo ve sütunları belirtmelisiniz.",
+      "ad": "",
+      "ifade": "",
+      "bicim": "",
+      "aciklama": ""
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true
+     ],
+     "basari": true,
+     "sure_sn": 15.7,
+     "olcum": {
+      "seconds": 15.5,
+      "output_tokens": 90,
+      "prompt_tokens": 2690,
+      "chars": 223,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": null,
+     "gecerli": null,
+     "hatalar": null,
+     "deneme": null
+    },
+    {
+     "id": "X13",
+     "istek": "Bu ölçüyü yalnız faturaları hesaplayacak şekilde değiştir.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Net satış",
+      "ifade": "CALCULATE(SUM(Satis[NetSatis]), KEEPFILTERS(Satis[BelgeTuru] = \"Fatura\"))",
+      "bicim": "#,0.00",
+      "aciklama": "Bu ölçü, yalnızca 'Fatura' türündeki satış belgelerinin NetSatis tutarını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 20.4,
+     "olcum": {
+      "seconds": 20.2,
+      "output_tokens": 127,
+      "prompt_tokens": 3292,
+      "chars": 280,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Net satış",
+      "table": "Satis",
+      "expression": "CALCULATE(SUM(Satis[NetSatis]), KEEPFILTERS(Satis[BelgeTuru] = \"Fatura\"))",
+      "format": "#,0.00",
+      "description": "Bu ölçü, yalnızca 'Fatura' türündeki satış belgelerinin NetSatis tutarını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X14",
+     "istek": "Marjı maliyet yerine net satışa göre hesapla.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Brüt kâr marjı",
+      "ifade": "DIVIDE(SUM(Satis[BrutKar]), SUM(Satis[NetSatis]))",
+      "bicim": "0.0%",
+      "aciklama": "Net satışa göre brüt kâr marjı hesaplanmıştır."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 19.1,
+     "olcum": {
+      "seconds": 18.9,
+      "output_tokens": 108,
+      "prompt_tokens": 3455,
+      "chars": 224,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Brüt kâr marjı",
+      "table": "Satis",
+      "expression": "DIVIDE(SUM(Satis[BrutKar]), SUM(Satis[NetSatis]))",
+      "format": "0.0%",
+      "description": "Net satışa göre brüt kâr marjı hesaplanmıştır."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X15",
+     "istek": "Geçen aya göre net satış değişim yüzdesini veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Net satış geçen ay değişim yüzdesi",
+      "ifade": "DIVIDE([Net satış] - CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)), CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)))",
+      "bicim": "0.0%",
+      "aciklama": "Geçen aya göre net satış değişim yüzdesini hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 12.0,
+     "olcum": {
+      "seconds": 11.8,
+      "output_tokens": 133,
+      "prompt_tokens": 26,
+      "chars": 318,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Net satış geçen ay değişim yüzdesi",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış] - CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)), CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)))",
+      "format": "0.0%",
+      "description": "Geçen aya göre net satış değişim yüzdesini hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X16",
+     "istek": "Açık satış siparişlerinin toplam sipariş tutarına oranını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Açık satış siparişi oranı",
+      "ifade": "DIVIDE([Açık satış siparişi], [Yerel satınalma siparişi])",
+      "bicim": "0.0%",
+      "aciklama": "Açık satış siparişlerinin toplam sipariş tutarına oranı"
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      false
+     ],
+     "basari": false,
+     "sure_sn": 19.7,
+     "olcum": {
+      "seconds": 19.4,
+      "output_tokens": 101,
+      "prompt_tokens": 3718,
+      "chars": 230,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Açık satış siparişi oranı",
+      "table": "Satis",
+      "expression": "DIVIDE([Açık satış siparişi], [Yerel satınalma siparişi])",
+      "format": "0.0%",
+      "description": "Açık satış siparişlerinin toplam sipariş tutarına oranı"
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    }
+   ],
+   "okunur_ad": 15,
+   "ad_sayisi": 15
+  }
+ }
+}

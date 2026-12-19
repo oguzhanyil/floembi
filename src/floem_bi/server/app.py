@@ -2942,6 +2942,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
 
     catalog_lifecycle.install_routes(app, engine, current_user, prepared, drop_orphan_invitation)
     draft_actions = report_drafts.install_routes(app, engine, publish_lock, current_user, role_in, report_model, dataset_query, notify_report)
+    from . import ai_routes
+    ai_routes.install_routes(app, engine, current_user, role_in, report_model, settings.data_dir)
     semantic_query = explore.install_routes(app, engine, current_user, role_in, query_context, dataset_query, prepared)
     downloads.install_routes(app, engine, settings, current_user, role_in, load_report, query_context)
     data_center.install_routes(app, engine, settings, admin_user, hub)

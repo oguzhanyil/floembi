@@ -1,0 +1,44 @@
+{
+  "aciklama": "A1 düzenleme vakaları. Temel sayfa vakalar.json içindeki duzenleme_sayfasi planının ürün dönüştürücüsüyle kurulmuş hâlidir: v1 Tarih[Yil] dilimleyicisi, v2 'Toplam net satış' kartı, v3 'Aylık net satış' çizgi grafiği, v4 'Müşteriler' tablosu. D01-D05 araştırmadaki vakaların işlem listesine uyarlanmışıdır; D06-D12 A1 için eklendi.",
+  "duzenleme": [
+    {"id": "D01", "istek": "Çizgi grafiği sütun grafiğe çevir.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column"], "kategori": ["Tarih[Donem]"], "degerler": [["Net satış"]]}},
+       {"yok_gorsel": {"tur": ["line"]}}, {"korunan": ["v2", "v4"]}, {"dilimleyici": ["Tarih[Yil]"]}]},
+    {"id": "D02", "istek": "Müşteri tablosuna brüt kâr marjı sütunu ekle.",
+     "kontroller": [
+       {"gorsel": {"tur": ["table"], "kategori": ["MuhatapBoyut[Muhatap]"], "degerler": [["Net satış"], ["Brüt kâr marjı"]]}},
+       {"korunan": ["v2", "v3"]}]},
+    {"id": "D03", "istek": "Kalem grubu dilimleyicisi ekle.",
+     "kontroller": [{"dilimleyici": ["Urun[KalemGrubu]"]}, {"dilimleyici": ["Tarih[Yil]"]}, {"korunan": ["v2", "v3", "v4"]}]},
+    {"id": "D04", "istek": "Toplam net satış kartını kaldır, yerine stok değeri kartı koy.",
+     "kontroller": [
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Stok değeri"]]}},
+       {"yok_gorsel": {"tur": ["card", "kpi", "multicard"], "degerler_tam": ["Net satış"]}},
+       {"korunan": ["v3", "v4"]}]},
+    {"id": "D05", "istek": "Görsel başlıklarını daha kısa ve sade yap, başka bir şeyi değiştirme.",
+     "kontroller": [{"korunan": ["v2", "v3", "v4"]}, {"dilimleyici": ["Tarih[Yil]"]}, {"gorsel_sayisi": 3}]},
+    {"id": "D06", "istek": "Müşteri tablosunu kaldır.",
+     "kontroller": [{"kaldirildi": "v4"}, {"korunan": ["v2", "v3"]}, {"gorsel_sayisi": 2}]},
+    {"id": "D07", "istek": "Çizgi grafiğin başlığını 'Aylık satış trendi' yap.",
+     "kontroller": [{"baslik": {"hedef": "v3", "deger": "Aylık satış trendi"}}, {"korunan": ["v2", "v3", "v4"]}]},
+    {"id": "D08", "istek": "Bu grafiğe brüt kâr marjını da ekle.", "secili": "v3",
+     "kontroller": [
+       {"gorsel": {"tur": ["line", "combo"], "kategori": ["Tarih[Donem]"], "degerler": [["Net satış"], ["Brüt kâr marjı"]]}},
+       {"korunan": ["v2", "v4"]}]},
+    {"id": "D09", "istek": "Ülkelere göre net satışı gösteren bir pasta grafiği ekle.",
+     "kontroller": [
+       {"gorsel": {"tur": ["pie", "donut"], "kategori": ["MuhatapBoyut[Ulke]"], "degerler": [["Net satış"]]}},
+       {"korunan": ["v2", "v3", "v4"]}]},
+    {"id": "D10", "istek": "Çizgi grafikte aylar yerine yılları göster.",
+     "kontroller": [
+       {"gorsel": {"tur": ["line", "area", "column"], "kategori": ["Tarih[Yil]"], "degerler": [["Net satış"]]}},
+       {"korunan": ["v2", "v4"]}]},
+    {"id": "D11", "istek": "Satış elemanlarının bütçe hedeflerini gösteren bir kart ekle.",
+     "kontroller": [{"soru_veya_uyari": true}]},
+    {"id": "D12", "istek": "Müşteri tablosunu matrise çevir, sütunlara yılları koy.",
+     "kontroller": [
+       {"gorsel": {"tur": ["matrix"], "kategori": ["MuhatapBoyut[Muhatap]"], "seri": ["Tarih[Yil]"], "degerler": [["Net satış"]]}},
+       {"korunan": ["v2", "v3"]}]}
+  ]
+}

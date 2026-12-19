@@ -1,5 +1,6 @@
 import { ImportCompatibility, ReportThemeControls } from "@floem/report";
-import type { ComponentLibraryStore, FilterRef, ModelColumn, ModelTable, ReportDefinition, ReportPage, ValueRef, Visual, VisualAction, VisualState, VisualType } from "@floem/client";
+import type { AiPlanResult, ComponentLibraryStore, DesignerAssistant, FilterRef, ModelColumn, ModelTable, ReportDefinition, ReportPage, ValueRef, Visual, VisualAction, VisualState, VisualType } from "@floem/client";
+import { AssistantPane } from "./AssistantPane";
 import {
   DrillBanner, VISUAL_DEFS, actionValueFilters, crossFiltersFor, defaultAgg, defaultRole, newId, resolveVisualAction, runMeasureAction,
   sameField, slicerFilters, snap, visualIsVisible,
@@ -54,6 +55,8 @@ export interface DesignerHost {
   componentLibrary?: ComponentLibraryStore;
   /** Desktop ribbon alanı; verilmezse araçlar tuval üzerinde gösterilir. */
   toolbarTarget?: HTMLElement | null;
+  /** Floem.ai: doğal dilden sayfa önerisi. Verilmezse panel düğmesi gösterilmez. */
+  assistant?: DesignerAssistant;
 }
 
 /** Power BI rapor görünümü: sayfa tuvali, Görselleştirmeler ve Veri bölmeleri, sayfa sekmeleri. */
@@ -85,6 +88,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [cross, setCross] = useState<CrossFilter | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   // Detaya git (drill-through): hedef sayfa, filtreler, geri dönülecek sayfa
   const [drill, setDrill] = useState<{ pageId: string; from: string; filters: FilterRef[]; label: string } | null>(null);
   const journey = useReportJourney<{ pageId: string; drill: typeof drill; cross: typeof cross; states: typeof previewStates; visibility: typeof previewVisibility }>((s) => {
@@ -446,6 +450,21 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
     setRenaming(null);
   }
 
+  /** Floem.ai önerisi tek bir tasarım adımıdır: Geri al tamamını kaldırır. */
+  function applyAssistant(result: AiPlanResult) {
+    const next = result.page;
+    if (!next) return;
+    if (result.insert === "append") {
+      update((r) => ({ ...r, pages: [...r.pages, { id: next.id, name: next.name, width: next.width ?? 1280, height: next.height, visuals: next.visuals }] }));
+    } else {
+      update((r) => ({ ...r, pages: r.pages.map((p) => p.id === next.id ? { ...p, name: next.name, height: next.height, visuals: next.visuals } : p) }));
+    }
+    journey.clear();
+    setPageId(next.id); setLayoutChoices((old) => ({ ...old, [next.id]: null }));
+    if (result.mode !== "suggest") setSelection([]);   // görsel önerisinde seçili görsel seçili kalır
+    setCross(null); setDrill(null);
+  }
+
   function removePage(id: string) {
     const p = report.pages.find((x) => x.id === id);
     if (!p || report.pages.length < 2) return;
@@ -532,6 +551,11 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
       onBlurCapture={(e) => { if (!(e.target as HTMLElement).closest("dialog") && (e.target as HTMLElement).matches("input,textarea,select")) endGesture(); }}>
       {host.toolbarTarget && createPortal(<div className="ribbon-report-tools" role="group" aria-label="Rapor tasarımı">{modeButton(true)}{historyButton("undo", true)}{historyButton("redo", true)}</div>, host.toolbarTarget)}
       <div className="panel-toggles" role="group" aria-label="Sağ paneller">
+        {host.assistant && <button className="panel-toggle ai-toggle" type="button" aria-controls={`${panelId}-ai`}
+          aria-label={`Floem.ai panelini ${aiOpen ? "gizle" : "göster"}`} aria-expanded={aiOpen} disabled={previewActions}
+          onClick={() => setAiOpen((current) => !current)}>
+          <span aria-hidden="true">✦</span><span>Floem.ai</span>
+        </button>}
         <button className="panel-toggle" type="button" aria-controls={`${panelId}-visualizations`}
           aria-label={`Görselleştirmeler panelini ${visualizationsOpen ? "gizle" : "göster"}`}
           aria-expanded={visualizationsOpen} onClick={() => setVisualizationsOpen((current) => !current)}>
@@ -546,6 +570,10 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
       <div className="report-main">
         <div className="canvas-shell">
         {host.toolbarTarget === undefined && <><div className="design-history" role="group" aria-label="Tasarım geçmişi">{historyButton("undo")}{historyButton("redo")}</div>{modeButton()}</>}
+        {host.assistant && aiOpen && !previewActions && <AssistantPane id={`${panelId}-ai`} assistant={host.assistant} page={basePage}
+          pageIds={report.pages.map((p) => p.id)}
+          ids={report.pages.flatMap((p) => p.visuals.flatMap((v) => [v.id, ...Object.values(v.component?.nodeMap ?? {})]))}
+          selectedId={selectedId} onApply={applyAssistant} onUndo={() => changeHistory("undo")} onClose={() => setAiOpen(false)} />}
         <PageCanvas
           components={report.components}
           theme={report.theme}

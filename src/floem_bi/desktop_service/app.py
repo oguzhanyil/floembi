@@ -50,6 +50,9 @@ from ..prepared import PreparedFileError, PreparedTarget, export_snapshot, prepa
 from ..model.publication import ModelTarget, publication_model
 from ..paginated.service import run as run_paginated
 from .. import packages
+from ..ai.measure import MeasureRequest, write_measure
+from ..ai.runtime import AiError, shared_model
+from ..ai.service import PlanRequest, plan_report
 
 
 class ConnectionIn(BaseModel):
@@ -345,6 +348,10 @@ def create_app(
     @app.exception_handler(JobConflict)
     async def _job_conflict(_: Request, e: JobConflict):
         return _err(409, "busy", str(e))
+
+    @app.exception_handler(AiError)
+    async def _ai_error(_: Request, e: AiError):
+        return _err(e.status, e.code, e.message)
 
     def connector(cid: str):
         return connector_factory(store.get(cid))
@@ -659,6 +666,46 @@ def create_app(
     @app.post("/document/dax/validate", dependencies=[Depends(auth)])
     def dax_validate(body: DaxIn):
         return doc().validate_dax(body.expression, body.table, row_table=body.row_table, preview=body.preview)
+
+    # -------------------------------------------------------- Floem.ai
+    # Model %LOCALAPPDATA%/FloemBI/floem-ai.json ile bu bilgisayarda çalışır; belge verisi modele gitmez,
+    # yalnız açık belgenin alan ve ölçü adları istemde yer alır.
+    ai_unconfigured = {"state": "unconfigured", "model": "", "device": "",
+                       "message": "Floem.ai bu bilgisayarda kurulu değil. Model ve llama-server yolunu floem-ai.json dosyasında belirtin."}
+
+    def local_model():
+        try:
+            return shared_model()
+        except (OSError, ValueError):
+            return None
+
+    @app.get("/ai/status", dependencies=[Depends(auth)])
+    def ai_status():
+        llm = local_model()
+        return llm.status() if llm else ai_unconfigured
+
+    @app.post("/ai/warm", dependencies=[Depends(auth)])
+    def ai_warm():
+        llm = local_model()
+        if not llm:
+            return ai_unconfigured
+        llm.warm()
+        return llm.status()
+
+    @app.post("/ai/plan", dependencies=[Depends(auth)])
+    def ai_plan(body: PlanRequest):
+        llm = local_model()
+        if not llm:
+            raise AiError(503, "ai_unconfigured", ai_unconfigured["message"])
+        return plan_report(doc().tanim, body, llm)
+
+    @app.post("/ai/measure", dependencies=[Depends(auth)])
+    def ai_measure(body: MeasureRequest):
+        """Formül çubuğunda “Ölçü yaz”: öneri belgeye yazılmaz, kullanıcı formül çubuğunda kaydeder."""
+        llm = local_model()
+        if not llm:
+            raise AiError(503, "ai_unconfigured", ai_unconfigured["message"])
+        return write_measure(doc().tanim, body, llm)
 
     @app.post("/document/{document_id}/relationships/detect", dependencies=[Depends(auth)])
     def detect_relationships(document_id: str, body: RelationshipSelection):

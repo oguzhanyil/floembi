@@ -29,6 +29,8 @@ Bir vakada birden çok kontrol vardır. **Tam doğru** tüm kontrollerin geçti�
 
 Kural tabanlı bugünkü sınıflandırıcı (`assistant_provider.rules`) niyet bölümünde 30 vakanın 23'ünü doğru bilir.
 
+19.12.2026'da A2 değerlendirmesi sırasında DAX vakalarına iki kontrol eklendi: X02'de büyüme yüzdesinin farkla hesaplanması (`DIVIDE(bu yıl, geçen yıl)` oran verir, büyüme değil) ve X02, X04, X05, X10'da yüzde biçimi. Araştırmanın DAX şemasında biçim alanı olmadığı için yüzde kontrolü burada sayılmaz. Aşağıdaki araştırma koşuları yeni kontrollerle yeniden puanlandı; DAX sonuçları değişmedi.
+
 ## İstem sürümleri
 
 | Sürüm | Tasarım ve düzenleme istemi |
@@ -95,6 +97,75 @@ Qwen3.6-35B-A3B, en az 32 GB belleği olan sunucular için ikinci profil olarak 
 
 Aynı Gemma 4 E4B dosyası llama.cpp CPU derlemesiyle (`-t 8`) tasarım bölümünde yine 13/14 doğru yaptı, ama saniyede 4,9 jetonla vaka başına ortanca 56 sn sürdü (en uzun 117 sn). Sistem istemi önbellekte kaldığı için girdi işleme 0,5 sn'dir; süre neredeyse tamamen modelin yaklaşık 214 jetonluk planı yazmasından gelir. Ekran kartı olmayan Desktop kurulumlarında yerel model etkileşimli kullanım için yavaştır. Bu kurulumlar ya Floem BI sunucusunun Floem.ai ucunu kullanmalı ya da planın kısaltılmasıyla (görsel başlıklarını dönüştürücünün yazması, gereksiz alanların çıkarılması) süre yeniden ölçülmelidir.
 
+## A1 ürün değerlendirmesi (19.12.2026)
+
+Yukarıdaki koşular modeli ham istemle ve 63 ölçülük alt kümeyle ölçtü. [a1_degerlendir.py](a1_degerlendir.py) ise ürünün kendisini ölçer:
+- tam SAP B1 modeli (41 tablo, 239 ölçü)
+- bağlam seçici, ürün istemleri ve dönüştürücü (`floem_bi.ai`)
+- yönetilen `llama-server`
+
+Tasarım vakaları `vakalar.json` içindeki T01–T14'tür. T08 ve T09'da (modelde olmayan veri) sonuç soru ya da “modelde bulunamadı” uyarısıysa vaka geçer.
+
+Düzenleme vakaları [vakalar-a1.json](vakalar-a1.json) içindeki D01–D12'dir:
+- Temel sayfa dört görsellidir: yıl dilimleyicisi, net satış kartı, aylık çizgi grafiği, müşteri tablosu.
+- D01–D05 araştırmadaki düzenleme vakalarının işlem listesine uyarlanmış hâlidir.
+- D06–D12 bu aşamada eklendi: kaldırma, başlık, eksen, kart değiştirme, matris ve modelde olmayan veri.
+
+Model Gemma 4 E4B Q4_K_M, RTX 3050 üzerinde Vulkan ile çalıştı.
+
+| Koşu | Değişiklik | Sayfa tasarımı | Düzenleme | Tasarım süresi (ortanca / en uzun) | Düzenleme süresi |
+|---|---|---|---|---|---|
+| gemma-a1-1 | İlk ürün istemi (araştırmadaki v2 kuralları, işlem listesiyle düzenleme) | 13/14 | 11/12 | 25 / 61 sn | 12 sn |
+| gemma-a1-2 | İstekte adı geçen ölçüler istemde belirtilir; matriste satır kategori, sütun seri kuralı | 13/14 | 12/12 | 26 / 60 sn | 12 sn |
+| **gemma-a1-2-r2** | Düşünme sunucuda kapalı (`--reasoning off`); eksensiz çizgi grafiğine zaman ekseni | **14/14** | **12/12** | **24 / 33 sn** | **12 sn** |
+
+Hatalar ve düzeltmeleri:
+- **T12, gösterge yanlış ölçüyle kuruluyordu.** “Sipariş karşılama oranı” göstergesi “Siparişteki miktar” ile kuruldu, oysa doğru ölçü seçimdeydi. İstekte adı birebir geçen ölçüler artık istemde ayrıca listeleniyor. Adın her geçişi daha uzun bir ölçü veya alan adının içindeyse ipucu verilmez; örneğin “belge türüne göre” isteğinde `Belge` ölçüsü önerilmez.
+- **D12, matris ve sütun ayrımı karışıyordu.** “Matrise çevir, sütunlara yılları koy” isteğinde model tür olarak tabloyu seçti ve yılı satıra koydu. Görsel kuralına matrisin tanımı eklendi.
+- **T02, eksen boş kalıyordu.** “Yıllara göre net satış çizgi grafiği” isteğinde model ekseni boş bıraktı ve dönüştürücü görseli karta çevirdi. Eksensiz çizgi ve alan grafiği artık zaman eğilimi sayılıyor. Başlıkta “yıl” geçiyorsa yıl, geçmiyorsa aylık dönem ekseni ekleniyor ve kullanıcıya uyarı gösteriliyor.
+- **T08, düşünme süresi uzatıyordu.** `enable_thinking: false` verildiği hâlde Gemma zor istekte 2400 karakter düşündü (764 jeton, 60 sn). `--reasoning off --reasoning-budget 0` ile 146 jetona ve 14 sn'ye indi. Ölçüm kaydı artık düşünme uzunluğunu (`reasoning_chars`) ve bitiş nedenini de tutuyor.
+
+Tasarım süresi araştırmadaki 18 sn'den uzundur, çünkü tam modelden seçilen bağlamla istem yaklaşık 3200 jetondur. Seçim isteğe göre değiştiği için sistem istemi önbellekten yararlanamaz. Düzenleme işlem listesi olduğu için ortanca 77 jetondur. Bu da araştırmadaki tüm sayfayı yeniden yazan düzenlemenin (15–21 sn) altındadır.
+
+Sınırlar:
+- Bu vakalar istem değişikliklerini yönlendirdi; bu yüzden aynı vakalardaki 14/14 iyimser bir tahmindir.
+- T08'de model hâlâ ilgisiz bir ölçüyle (“Üretim gerçekleşme oranı”) sayfa öneriyor. Vaka yalnız kavram uyarısı sayesinde geçiyor.
+- Üretime geçmeden önce görülmemiş vakalar ve alan adları farklı ikinci bir modelle yeniden ölçülmelidir.
+
+## A2 ürün değerlendirmesi (19.12.2026)
+
+[a2_degerlendir.py](a2_degerlendir.py) ölçü yazdırmayı (`floem_bi.ai.measure`) ve görsel önerisini (`service.suggest_visual`) A1 ile aynı düzende ölçer: tam SAP B1 modeli, ürün istemleri, Gemma 4 E4B, RTX 3050.
+
+Vakalar:
+- **Ölçü yazdırma, 16 vaka.** X01–X10 araştırmanın DAX vakalarıdır. X11–X16 [vakalar-a2.json](vakalar-a2.json) içindedir: müşteri başına ortalama, modelde olmayan veri (X12), iki ölçü düzenleme (X13, X14), aylık değişim yüzdesi ve sipariş oranı. Bir vaka derleyiciden geçmeli, beklenen yapıyı ve doğru ölçü veya sütunu kullanmalı, oran ve paylarda yüzde biçimi seçmelidir. Düzenleme vakalarında ölçü adını korumalıdır.
+- **Görsel önerisi, 8 vaka (S01–S08).** Dönüştürücüyle kurulan bir sayfada seçili görsel için ilk seçeneğin türü, ekseni veya serisi denetlenir. Seçeneklerin görseldeki ölçüleri koruması da kontrol edilir.
+- **Okunur ad.** Önerilen ölçü adının modeldeki adlar gibi yazılıp yazılmadığı ayrıca sayılır. Ad alt çizgi, nokta veya BitişikYazım içermemeli ve en az dört harf olmalıdır. Bu ölçüt tam doğru sayısına girmez.
+
+| Koşu | Değişiklik | Ölçü | Okunur ad | Ölçü süresi (ortanca / en uzun) | Görsel önerisi | Öneri süresi |
+|---|---|---|---|---|---|---|
+| gemma-a2-1 | İlk ürün istemi | 10/16 | 4/15 | 18,6 / 31,2 sn | 7/8 | 30,5 / 33,7 sn |
+| gemma-a2-2 | Tarih tablosu onarımı, zaman zekâsı ve pay kalıpları, tablo seçiminde seyrek sözcüğe ağırlık, düzenlenen ölçünün adı korunur; öneri görselin ölçülerini korur | 13/16 | 4/15 | 16,3 / 18,8 sn | **8/8** | 28,6 / 31,9 sn |
+| **gemma-a2-3** | Büyüme yüzdesi kalıbı; ad kuralı (“kısa” yerine “boşluklu ve kısaltmasız”); aynı iş sürecinden ölçü kuralı | **15/16** | **15/15** | **19,1 / 20,4 sn** | (a2-2 ile aynı istem) | |
+
+a2-1 ve a2-2'nin puanları, sonradan eklenen kontrollerle (büyüme formülü, yüzde biçimi, X16 paydası) kayıtlı çıktılardan yeniden hesaplandı. Koşu sırasında ekrana yazılan sayılar eski kontrollerle 12/16 ve 16/16'ydı. Görsel önerisi istemi a2-2'den sonra değişmediği için a2-3'te yalnız ölçü bölümü çalıştırıldı.
+
+Hatalar ve düzeltmeleri:
+- **X08 ve X15, zaman fonksiyonuna tablo veriliyordu.** Model `DATEADD(Tarih, -1, MONTH)` yazdı ve düzeltme turunda da aynı hatayı tekrarladı. İfade artık derlenmeden önce `Tarih[Tarih]` olarak onarılıyor; istemde de üç zaman zekâsı kalıbı var.
+- **X04, kalem grubu tablosu istemde yoktu.** Sekiz tablo sınırında `Urun` dışarıda kalınca model ilgisiz bir `SUMMARIZE` ifadesi kurdu. Tablolar artık sözcüğün kaç tabloda geçtiğine göre ağırlıklı puanlanıyor (“kalem grubu” yalnız `Urun`'da geçer). İstekte adı geçen ölçülerin tabloları her zaman gösteriliyor.
+- **X13, düzenlenen ölçünün adı değişiyordu.** “Net satış” düzenlenince “Fatura Tutarı” adıyla öneriliyordu; yeni ölçü olarak kaydedilseydi rapordaki başvurular eski ölçüde kalacaktı. Ad artık istek açıkça yeniden adlandırmadıkça korunuyor.
+- **S04, öneri görselin ölçüsünü düşürüyordu.** İki ölçülü sütun grafiği için önerilen kart “Net satış”ı bıraktı. Görselin ölçülerinden birini kaybeden seçenekler artık atılıyor; istekte “kaldır”, “çıkar”, “sadece” gibi bir sözcük varsa izin veriliyor.
+- **X02 ve X15, büyüme yüzdesi oran olarak yazılıyordu.** `DIVIDE([Net satış], geçen yıl)` büyüme değil, iki dönemin oranıdır (%112 gibi). Eski kontrol yalnız `DIVIDE` aradığı için bu hata a2-1 ve a2-2'de geçmiş sayıldı. İstemde artık `DIVIDE([Ölçü] - Önceki, Önceki)` kalıbı var. Araştırma isteminde Gemma bu vakayı doğru yazmıştı.
+- **Adlar okunmuyordu.** “Ysg”, “YTD_NetSatis”, “Ort.MüşteriNetSatış” gibi adlar çıkıyordu. Sebep istemdeki “ad kısa olsun” kuralıydı. Kural, modeldeki adlar gibi boşluklu ve kısaltmasız ad isteyecek biçimde değişti.
+- **X16, satış oranının paydası satınalmadan geliyordu.** Model “toplam sipariş tutarı” için `Satis[Siparis]` yerine adında “sipariş” geçen `[Yerel satınalma siparişi]` ölçüsünü seçti. İstem kuralı bunu düzeltmedi. Bunun yerine belirlenimci bir uyarı eklendi: ifade farklı olgu tablolarındaki ölçü veya toplamları birlikte kullanıyorsa öneriyle birlikte uyarı gösterilir. Uyarı SAP B1 modelindeki 239 ölçüden 5'inde de çıkar, bunlar bilinçli süreçler arası ölçülerdir (ör. `[Açık sipariş toplamı]`).
+- **X10 ve X11, modelde zaten olan ölçü yeniden yazılıyordu.** Modelde aynı ifadeli ölçü varsa artık uyarı veriliyor (“[Müşteri başına net satış] ölçüsü zaten var”). Bu iki uyarı a2-3'ten sonra eklendi; model çağrısını değiştirmedikleri için a2-3 çıktıları üzerinde denetlendi.
+
+a2-2 ve a2-3'te düzeltme turu hiçbir vakada gerekmedi. a2-1'de üç vakada gerekmişti; ikisi (X08, X15) tarih tablosu hatasıydı. Ölçü isteğinin istemi yaklaşık 3500 jetondur ve 19 sn sürer; seçilen tablolar aynıysa `llama-server` istemin önbellekteki kısmını yeniden işlemez. Görsel önerisi 29 sn sürüyor, çünkü model üç seçenek ve gerekçe yazıyor.
+
+Sınırlar:
+- İstem kalıpları (zaman zekâsı, pay, büyüme) ve uyarılar bu vakalardaki hatalar görülerek yazıldı; 15/16 iyimser bir tahmindir.
+- Kontroller ifadenin yapısına bakar, sonucun sayısal doğruluğunu ölçmez. X02'deki gibi derlenen ama yanlış hesaplayan ifadeler ancak çıktılar okunarak bulundu. Sonraki adımda ölçü vakaları örnek veri üzerinde beklenen değerle karşılaştırılmalı.
+- Görsel önerisinde “doğru” seçenek tek değildir; kontroller yalnız ilk seçeneğin makul olup olmadığına bakar.
+
 ## Yeniden çalıştırma
 
 ```sh
@@ -110,6 +181,15 @@ Aynı Gemma 4 E4B dosyası llama.cpp CPU derlemesiyle (`-t 8`) tasarım bölüm�
 
 # Kontroller değiştiğinde kayıtlı çıktıları yeniden puanla
 .venv/Scripts/python.exe research/floem-ai/degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/qwen3.5-4b-q4km.json
+
+# Ürün akışını ölç (model %LOCALAPPDATA%/FloemBI/floem-ai.json veya FLOEM_AI_CONFIG ile açılır)
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a1_degerlendir.py --ad gemma-a1-2-r2
+
+# Ölçü yazdırma ve görsel önerisi (bölümlerden biri için --bolum olcu veya --bolum oneri)
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a2_degerlendir.py --ad gemma-a2-3 --bolum olcu
+
+# A2 ölçü kontrolleri değiştiğinde kayıtlı çıktıları yeniden puanla
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a2_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a2-3.json
 ```
 
 Sonuç dosyaları `sonuclar/` altındadır; her vakanın model çıktısı, kontrol sonuçları ve süresi kayıtlıdır.

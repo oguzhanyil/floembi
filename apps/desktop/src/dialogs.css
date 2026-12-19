@@ -85,6 +85,9 @@ code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); 
 .fb-ok, .fb-cancel { width: 30px; height: 30px; padding: 0; font-size: 14px; }
 .fb-ok:not(:disabled) { color: #0b6a0b; }
 .fb-cancel { color: var(--danger); }
+.fb-ai { border: 1px solid transparent; background: transparent; color: #155ec0; cursor: pointer; font-size: 14px; line-height: 1; padding: 5px 6px; border-radius: 4px; }
+.fb-ai:hover, .fb-ai[aria-pressed="true"] { background: #eaf3ff; border-color: #cbd7e7; }
+.fb-ai-row { padding-left: 28px; }
 .fb-meta { display: flex; align-items: center; gap: 14px; padding-left: 28px; font-size: 12px; }
 .fb-meta label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .fb-meta select { font-size: 12px; padding: 2px 4px; color: var(--text); }

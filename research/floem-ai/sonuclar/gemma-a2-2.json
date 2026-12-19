@@ -1,0 +1,1304 @@
+{
+ "model": "gemma-4-e4b",
+ "cihaz": "NVIDIA GeForce RTX 3050 Laptop GPU",
+ "tarih": "2026-12-19 13:56",
+ "bolumler": {
+  "olcu": {
+   "tam_dogru": 13,
+   "vaka": 16,
+   "ortanca_sn": 16.3,
+   "en_uzun_sn": 18.8,
+   "vakalar": [
+    {
+     "id": "X01",
+     "istek": "Geçen yılın aynı dönemindeki net satışı veren bir ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "GeçenYilNetSatış",
+      "ifade": "CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih]))",
+      "bicim": "#,0.00",
+      "aciklama": "Geçen yılın aynı dönemindeki net satışı hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.0,
+     "olcum": {
+      "seconds": 16.8,
+      "output_tokens": 107,
+      "prompt_tokens": 3239,
+      "chars": 222,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "GeçenYilNetSatış",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih]))",
+      "format": "#,0.00",
+      "description": "Geçen yılın aynı dönemindeki net satışı hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X02",
+     "istek": "Net satışın geçen yıla göre büyüme yüzdesini hesaplayan ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Ysg",
+      "ifade": "DIVIDE([Net satış], CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])))",
+      "bicim": "0.0%",
+      "aciklama": "Net satışın geçen yıla göre büyüme yüzdesini hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+     ],
+     "basari": false,
+     "sure_sn": 8.7,
+     "olcum": {
+      "seconds": 8.5,
+      "output_tokens": 105,
+      "prompt_tokens": 23,
+      "chars": 233,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Ysg",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih])))",
+      "format": "0.0%",
+      "description": "Net satışın geçen yıla göre büyüme yüzdesini hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X03",
+     "istek": "Yılbaşından bugüne kümülatif net satış ölçüsü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "YTD_NetSatis",
+      "ifade": "TOTALYTD([Net satış], Tarih[Tarih])",
+      "bicim": "#,0.00",
+      "aciklama": "Yılbaşından bugüne kümülatif net satış tutarını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 8.4,
+     "olcum": {
+      "seconds": 8.2,
+      "output_tokens": 103,
+      "prompt_tokens": 21,
+      "chars": 205,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "YTD_NetSatis",
+      "table": "Satis",
+      "expression": "TOTALYTD([Net satış], Tarih[Tarih])",
+      "format": "#,0.00",
+      "description": "Yılbaşından bugüne kümülatif net satış tutarını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X04",
+     "istek": "Her kalem grubunun toplam net satış içindeki payını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "KalemGrubuPay",
+      "ifade": "DIVIDE([Net satış], CALCULATE([Net satış], ALL(Urun[KalemGrubu])))",
+      "bicim": "0.0%",
+      "aciklama": "Her kalem grubunun toplam net satış içindeki payını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 16.0,
+     "olcum": {
+      "seconds": 15.7,
+      "output_tokens": 103,
+      "prompt_tokens": 3158,
+      "chars": 239,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "KalemGrubuPay",
+      "table": "Urun",
+      "expression": "DIVIDE([Net satış], CALCULATE([Net satış], ALL(Urun[KalemGrubu])))",
+      "format": "0.0%",
+      "description": "Her kalem grubunun toplam net satış içindeki payını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X05",
+     "istek": "Satır brüt kârının net satışa oranını yüzde olarak veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "SatırBrutKarOran",
+      "ifade": "DIVIDE([Yerel satır brüt kârı], [Net satış])",
+      "bicim": "0.0%",
+      "aciklama": "Satır brüt kârının net satışa oranını yüzde olarak verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 16.3,
+     "olcum": {
+      "seconds": 16.0,
+      "output_tokens": 102,
+      "prompt_tokens": 3222,
+      "chars": 216,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "SatırBrutKarOran",
+      "table": "Satis",
+      "expression": "DIVIDE([Yerel satır brüt kârı], [Net satış])",
+      "format": "0.0%",
+      "description": "Satır brüt kârının net satışa oranını yüzde olarak verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X06",
+     "istek": "Yalnız iade belgelerinin net satış tutarını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "IadeNetSatis",
+      "ifade": "CALCULATE([Net satış], KEEPFILTERS(Satis[BelgeTuru] = \"İade\"))",
+      "bicim": "#,0.00",
+      "aciklama": "Yalnız iade belgelerinin net satış tutarını verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.3,
+     "olcum": {
+      "seconds": 17.0,
+      "output_tokens": 108,
+      "prompt_tokens": 3300,
+      "chars": 227,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "IadeNetSatis",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], KEEPFILTERS(Satis[BelgeTuru] = \"İade\"))",
+      "format": "#,0.00",
+      "description": "Yalnız iade belgelerinin net satış tutarını verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X07",
+     "istek": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Ort.BirimSatisFiyatı",
+      "ifade": "DIVIDE([Net satış], SUM(Satis[NetFaturaMiktar]))",
+      "bicim": "#,0.00",
+      "aciklama": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.7,
+     "olcum": {
+      "seconds": 17.3,
+      "output_tokens": 111,
+      "prompt_tokens": 3293,
+      "chars": 241,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Ort.BirimSatisFiyatı",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], SUM(Satis[NetFaturaMiktar]))",
+      "format": "#,0.00",
+      "description": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X08",
+     "istek": "Seçili dönemden önceki ayın net satışını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "ÖncekiAyNetSatış",
+      "ifade": "CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH))",
+      "bicim": "#,0.00",
+      "aciklama": "Seçili dönemden önceki ayın net satışını verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 9.6,
+     "olcum": {
+      "seconds": 9.4,
+      "output_tokens": 108,
+      "prompt_tokens": 22,
+      "chars": 220,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "ÖncekiAyNetSatış",
+      "table": "Satis",
+      "expression": "CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH))",
+      "format": "#,0.00",
+      "description": "Seçili dönemden önceki ayın net satışını verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X09",
+     "istek": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "AltStokSayisi",
+      "ifade": "COUNTROWS(FILTER(Stok, Stok[Eldeki] < Stok[MinStok]))",
+      "bicim": "#,0",
+      "aciklama": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 15.7,
+     "olcum": {
+      "seconds": 15.3,
+      "output_tokens": 105,
+      "prompt_tokens": 2786,
+      "chars": 245,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "AltStokSayisi",
+      "table": "Stok",
+      "expression": "COUNTROWS(FILTER(Stok, Stok[Eldeki] < Stok[MinStok]))",
+      "format": "#,0",
+      "description": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X10",
+     "istek": "Vadesi geçmiş alacakların açık müşteri alacağına oranını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Gecikme Oranı",
+      "ifade": "DIVIDE([Vadesi geçmiş alacak], [Açık müşteri alacağı])",
+      "bicim": "0.0%",
+      "aciklama": ""
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 15.7,
+     "olcum": {
+      "seconds": 15.4,
+      "output_tokens": 86,
+      "prompt_tokens": 3295,
+      "chars": 166,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Gecikme Oranı",
+      "table": "Yaslandirma",
+      "expression": "DIVIDE([Vadesi geçmiş alacak], [Açık müşteri alacağı])",
+      "format": "0.0%",
+      "description": null
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X11",
+     "istek": "Müşteri başına ortalama net satışı veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Ort.MüşteriNetSatış",
+      "ifade": "DIVIDE([Net satış], [Faturalı müşteri])",
+      "bicim": "#,0.00",
+      "aciklama": "Müşteri başına ortalama net satışı hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 16.7,
+     "olcum": {
+      "seconds": 16.5,
+      "output_tokens": 96,
+      "prompt_tokens": 3356,
+      "chars": 203,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Ort.MüşteriNetSatış",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], [Faturalı müşteri])",
+      "format": "#,0.00",
+      "description": "Müşteri başına ortalama net satışı hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X12",
+     "istek": "Web sitesi ziyaretçi sayısını veren ölçü yaz.",
+     "kind": "question",
+     "hata": null,
+     "plan": {
+      "karar": "soru",
+      "soru": "Web sitesi ziyaretçi sayısını veren bir ölçü için gerekli tablo ve sütun bilgileri sağlanmamıştır.",
+      "ad": "",
+      "ifade": "",
+      "bicim": "",
+      "aciklama": ""
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true
+     ],
+     "basari": true,
+     "sure_sn": 13.1,
+     "olcum": {
+      "seconds": 12.9,
+      "output_tokens": 75,
+      "prompt_tokens": 2538,
+      "chars": 184,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": null,
+     "gecerli": null,
+     "hatalar": null,
+     "deneme": null
+    },
+    {
+     "id": "X13",
+     "istek": "Bu ölçüyü yalnız faturaları hesaplayacak şekilde değiştir.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Net satış",
+      "ifade": "CALCULATE(SUM(Satis[NetSatis]), KEEPFILTERS(Satis[BelgeTuru] = \"Fatura\"))",
+      "bicim": "#,0.00",
+      "aciklama": "Bu ölçü, yalnızca 'Fatura' türündeki satış belgelerinin Net Satış tutarını hesaplar."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 18.8,
+     "olcum": {
+      "seconds": 18.6,
+      "output_tokens": 128,
+      "prompt_tokens": 3137,
+      "chars": 279,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Net satış",
+      "table": "Satis",
+      "expression": "CALCULATE(SUM(Satis[NetSatis]), KEEPFILTERS(Satis[BelgeTuru] = \"Fatura\"))",
+      "format": "#,0.00",
+      "description": "Bu ölçü, yalnızca 'Fatura' türündeki satış belgelerinin Net Satış tutarını hesaplar."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X14",
+     "istek": "Marjı maliyet yerine net satışa göre hesapla.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Brüt kâr marjı",
+      "ifade": "DIVIDE(SUM(Satis[BrutKar]), SUM(Satis[NetSatis]))",
+      "bicim": "0.0%",
+      "aciklama": "Brüt kâr marjı, brüt kârın net satışa oranı olarak hesaplanmıştır."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 17.5,
+     "olcum": {
+      "seconds": 17.3,
+      "output_tokens": 112,
+      "prompt_tokens": 3303,
+      "chars": 228,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Brüt kâr marjı",
+      "table": "Satis",
+      "expression": "DIVIDE(SUM(Satis[BrutKar]), SUM(Satis[NetSatis]))",
+      "format": "0.0%",
+      "description": "Brüt kâr marjı, brüt kârın net satışa oranı olarak hesaplanmıştır."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X15",
+     "istek": "Geçen aya göre net satış değişim yüzdesini veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "AyNetSatisDegisim",
+      "ifade": "DIVIDE([Net satış], CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)))",
+      "bicim": "#,0.00",
+      "aciklama": "Geçen aya göre net satış değişim yüzdesini verir."
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      false,
+      true,
+      false,
+      true,
+      true
+     ],
+     "basari": false,
+     "sure_sn": 8.7,
+     "olcum": {
+      "seconds": 8.4,
+      "output_tokens": 107,
+      "prompt_tokens": 24,
+      "chars": 238,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "AyNetSatisDegisim",
+      "table": "Satis",
+      "expression": "DIVIDE([Net satış], CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, MONTH)))",
+      "format": "#,0.00",
+      "description": "Geçen aya göre net satış değişim yüzdesini verir."
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    },
+    {
+     "id": "X16",
+     "istek": "Açık satış siparişlerinin toplam sipariş tutarına oranını veren ölçü yaz.",
+     "kind": "measure",
+     "hata": null,
+     "plan": {
+      "karar": "olcu",
+      "soru": "",
+      "ad": "Açık Sipariş Oranı",
+      "ifade": "DIVIDE([Açık satış siparişi], [Yerel satınalma siparişi])",
+      "bicim": "0.0%",
+      "aciklama": "Açık satış siparişlerinin toplam sipariş tutarına oranı"
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      false
+     ],
+     "basari": false,
+     "sure_sn": 17.0,
+     "olcum": {
+      "seconds": 16.7,
+      "output_tokens": 101,
+      "prompt_tokens": 3489,
+      "chars": 223,
+      "reasoning_chars": 0,
+      "finish": "stop",
+      "rounds": 1
+     },
+     "olcu": {
+      "name": "Açık Sipariş Oranı",
+      "table": "Satis",
+      "expression": "DIVIDE([Açık satış siparişi], [Yerel satınalma siparişi])",
+      "format": "0.0%",
+      "description": "Açık satış siparişlerinin toplam sipariş tutarına oranı"
+     },
+     "gecerli": true,
+     "hatalar": [],
+     "deneme": 1
+    }
+   ],
+   "okunur_ad": 4,
+   "ad_sayisi": 15
+  },
+  "oneri": {
+   "tam_dogru": 8,
+   "vaka": 8,
+   "ortanca_sn": 28.6,
+   "en_uzun_sn": 31.9,
+   "vakalar": [
+    {
+     "id": "S01",
+     "istek": null,
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Zaman içindeki eğilimi daha akıcı göstermek için çizgi grafiği en uygunudur.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Dönemlerin toplam büyüklüğünü ve değişimini alan grafiği ile görselleştirebilirsiniz.",
+        "tur": "area",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Eğer belirli bir kategoriye göre aylık değişimi görmek isterseniz, bu alanı ekleyebilirsiniz.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Donem]",
+         "Urun[Urun]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 31.4,
+     "olcum": {
+      "seconds": 31.2,
+      "output_tokens": 293,
+      "prompt_tokens": 3531,
+      "chars": 817,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "line",
+       "gerekce": "Zaman içindeki eğilimi daha akıcı göstermek için çizgi grafiği en uygunudur.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Çizgi grafiği"
+       ]
+      },
+      {
+       "tur": "area",
+       "gerekce": "Dönemlerin toplam büyüklüğünü ve değişimini alan grafiği ile görselleştirebilirsiniz.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Alan grafiği"
+       ]
+      },
+      {
+       "tur": "line",
+       "gerekce": "Eğer belirli bir kategoriye göre aylık değişimi görmek isterseniz, bu alanı ekleyebilirsiniz.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Çizgi grafiği",
+        "Eksen: Donem, Urun"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S02",
+     "istek": null,
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Çok sayıda müşteri olduğunda, sıralı çubuk grafik daha iyi bir karşılaştırma sunar.",
+        "tur": "bar",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Müşteri segmentlerine göre satışları görmek, genel dağılımı anlamayı kolaylaştırır.",
+        "tur": "column",
+        "kategori": [
+         "MusteriSegmenti[Segment]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "En büyük müşterilerin payını görmek için, en iyi 10 müşteriyi gösteren bir çubuk grafik idealdir.",
+        "tur": "bar",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 28.6,
+     "olcum": {
+      "seconds": 28.4,
+      "output_tokens": 258,
+      "prompt_tokens": 3584,
+      "chars": 738,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "bar",
+       "gerekce": "Çok sayıda müşteri olduğunda, sıralı çubuk grafik daha iyi bir karşılaştırma sunar.",
+       "degisiklikler": [
+        "Tür: Pasta grafiği → Çubuk grafiği"
+       ]
+      },
+      {
+       "tur": "column",
+       "gerekce": "Müşteri segmentlerine göre satışları görmek, genel dağılımı anlamayı kolaylaştırır.",
+       "degisiklikler": [
+        "Tür: Pasta grafiği → Sütun grafiği",
+        "Eksen: Segment"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S03",
+     "istek": "Bunu yıllara göre karşılaştır.",
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Yıllık net satış değişimini izlemek için çizgi grafik en uygunudur.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Yil]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Yıllık toplam net satışları karşılaştırmak için çubuk grafik kullanılabilir.",
+        "tur": "bar",
+        "kategori": [
+         "Tarih[Yil]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [
+      "İstekteki şu kavramlar modelde bulunamadı: bunu. Öneri bu veriler olmadan hazırlandı; yanlış veri gösterebilir."
+     ],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 22.9,
+     "olcum": {
+      "seconds": 22.7,
+      "output_tokens": 186,
+      "prompt_tokens": 3438,
+      "chars": 506,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "line",
+       "gerekce": "Yıllık net satış değişimini izlemek için çizgi grafik en uygunudur.",
+       "degisiklikler": [
+        "Tür: Kart → Çizgi grafiği",
+        "Eksen: Yil"
+       ]
+      },
+      {
+       "tur": "bar",
+       "gerekce": "Yıllık toplam net satışları karşılaştırmak için çubuk grafik kullanılabilir.",
+       "degisiklikler": [
+        "Tür: Kart → Çubuk grafiği",
+        "Eksen: Yil"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S04",
+     "istek": null,
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Farklı metrikleri aynı anda karşılaştırmak için kombine grafik en uygunudur.",
+        "tur": "combo",
+        "kategori": [
+         "Urun[KalemGrubu]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış",
+         "Brüt kâr marjı"
+        ]
+       },
+       {
+        "gerekce": "Kategori bazında iki farklı ölçüyü yan yana görmek için sütun grafiği kullanılabilir.",
+        "tur": "column",
+        "kategori": [
+         "Urun[KalemGrubu]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış",
+         "Brüt kâr marjı"
+        ]
+       },
+       {
+        "gerekce": "Eğer marjı yüzdesel olarak daha vurgulamak isterseniz, marjı ayrı bir KPI olarak gösterebilirsiniz.",
+        "tur": "card",
+        "kategori": [],
+        "seri": [],
+        "degerler": [
+         "Brüt kâr marjı"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 31.9,
+     "olcum": {
+      "seconds": 31.7,
+      "output_tokens": 301,
+      "prompt_tokens": 3598,
+      "chars": 839,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "combo",
+       "gerekce": "Farklı metrikleri aynı anda karşılaştırmak için kombine grafik en uygunudur.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Sütun ve çizgi grafiği",
+        "Değerler: Net satış, Brüt kâr marjı"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S05",
+     "istek": "Müşteri türlerinin payını göster.",
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Müşteri türlerinin toplam satış içindeki payını göstermek için donut grafik en uygunudur.",
+        "tur": "donut",
+        "kategori": [
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Türler arasındaki payları ve büyüklükleri karşılaştırmak için çubuk grafik kullanılabilir.",
+        "tur": "bar",
+        "kategori": [
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Eğer tür sayısı az ise, her türün payını gösteren bir pasta grafiği de tercih edilebilir.",
+        "tur": "pie",
+        "kategori": [
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 30.4,
+     "olcum": {
+      "seconds": 30.2,
+      "output_tokens": 284,
+      "prompt_tokens": 3538,
+      "chars": 823,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "donut",
+       "gerekce": "Müşteri türlerinin toplam satış içindeki payını göstermek için donut grafik en uygunudur.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Halka grafiği",
+        "Eksen: Tur",
+        "Seri: boş"
+       ]
+      },
+      {
+       "tur": "bar",
+       "gerekce": "Türler arasındaki payları ve büyüklükleri karşılaştırmak için çubuk grafik kullanılabilir.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Çubuk grafiği",
+        "Eksen: Tur",
+        "Seri: boş"
+       ]
+      },
+      {
+       "tur": "pie",
+       "gerekce": "Eğer tür sayısı az ise, her türün payını gösteren bir pasta grafiği de tercih edilebilir.",
+       "degisiklikler": [
+        "Tür: Sütun grafiği → Pasta grafiği",
+        "Eksen: Tur",
+        "Seri: boş"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S06",
+     "istek": null,
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Farklı ülkeler arasındaki net satış büyüklüğünü karşılaştırmak için çubuk grafik en uygunudur.",
+        "tur": "bar",
+        "kategori": [
+         "MuhatapBoyut[Ulke]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Eğer ülkeler arası dağılımın yüzdesel payını görmek isteniyorsa donut grafik kullanılabilir.",
+        "tur": "donut",
+        "kategori": [
+         "MuhatapBoyut[Ulke]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Ülke bazında net satışın zaman içindeki değişimini görmek için çizgi grafiği kullanılabilir.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "seri": [
+         "MuhatapBoyut[Ulke]"
+        ],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 23.6,
+     "olcum": {
+      "seconds": 23.4,
+      "output_tokens": 306,
+      "prompt_tokens": 73,
+      "chars": 867,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "bar",
+       "gerekce": "Farklı ülkeler arasındaki net satış büyüklüğünü karşılaştırmak için çubuk grafik en uygunudur.",
+       "degisiklikler": [
+        "Tür: Çizgi grafiği → Çubuk grafiği"
+       ]
+      },
+      {
+       "tur": "donut",
+       "gerekce": "Eğer ülkeler arası dağılımın yüzdesel payını görmek isteniyorsa donut grafik kullanılabilir.",
+       "degisiklikler": [
+        "Tür: Çizgi grafiği → Halka grafiği"
+       ]
+      },
+      {
+       "tur": "line",
+       "gerekce": "Ülke bazında net satışın zaman içindeki değişimini görmek için çizgi grafiği kullanılabilir.",
+       "degisiklikler": [
+        "Eksen: Donem",
+        "Seri: Ulke"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S07",
+     "istek": "Bunu çapraz tabloya çevir, yıllar sütunlarda olsun.",
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Tur satırlarda, Yıl sütunlarda olacak şekilde matris (çapraz tablo) en uygun gösterimdir.",
+        "tur": "matrix",
+        "kategori": [
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [
+         "Tarih[Yil]"
+        ],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Eğer sadece belirli bir turu incelemek isterseniz, bu veriyi bir çubuk grafiğe dönüştürebilirsiniz.",
+        "tur": "bar",
+        "kategori": [
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [
+      "İstekteki şu kavramlar modelde bulunamadı: bunu, capraz. Öneri bu veriler olmadan hazırlandı; yanlış veri gösterebilir."
+     ],
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 24.3,
+     "olcum": {
+      "seconds": 24.1,
+      "output_tokens": 194,
+      "prompt_tokens": 3688,
+      "chars": 515,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "matrix",
+       "gerekce": "Tur satırlarda, Yıl sütunlarda olacak şekilde matris (çapraz tablo) en uygun gösterimdir.",
+       "degisiklikler": [
+        "Tür: Tablo → Matris",
+        "Eksen: Tur",
+        "Seri: Yil"
+       ]
+      },
+      {
+       "tur": "bar",
+       "gerekce": "Eğer sadece belirli bir turu incelemek isterseniz, bu veriyi bir çubuk grafiğe dönüştürebilirsiniz.",
+       "degisiklikler": [
+        "Tür: Tablo → Çubuk grafiği",
+        "Eksen: Tur"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "S08",
+     "istek": null,
+     "kind": "suggest",
+     "hata": null,
+     "plan": {
+      "oneriler": [
+       {
+        "gerekce": "Aylık net satış trendini daha net görmek için alan grafiği kullanmak, birikimli durumu gösterir.",
+        "tur": "area",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Eğer belirli bir kategoriye göre aylık değişimi görmek isterseniz, kategori eklemek faydalı olur.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Donem]",
+         "MuhatapBoyut[Tur]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       },
+       {
+        "gerekce": "Yıllık bazda genel eğilimi görmek için sadece yıl boyutunu kullanmak daha geniş bir bakış açısı sunar.",
+        "tur": "line",
+        "kategori": [
+         "Tarih[Yil]"
+        ],
+        "seri": [],
+        "degerler": [
+         "Net satış"
+        ]
+       }
+      ]
+     },
+     "uyarilar": [],
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "sure_sn": 23.1,
+     "olcum": {
+      "seconds": 23.0,
+      "output_tokens": 304,
+      "prompt_tokens": 69,
+      "chars": 863,
+      "reasoning_chars": 0,
+      "finish": "stop"
+     },
+     "secenekler": [
+      {
+       "tur": "area",
+       "gerekce": "Aylık net satış trendini daha net görmek için alan grafiği kullanmak, birikimli durumu gösterir.",
+       "degisiklikler": [
+        "Tür: Çizgi grafiği → Alan grafiği"
+       ]
+      },
+      {
+       "tur": "line",
+       "gerekce": "Eğer belirli bir kategoriye göre aylık değişimi görmek isterseniz, kategori eklemek faydalı olur.",
+       "degisiklikler": [
+        "Eksen: Donem, Tur"
+       ]
+      },
+      {
+       "tur": "line",
+       "gerekce": "Yıllık bazda genel eğilimi görmek için sadece yıl boyutunu kullanmak daha geniş bir bakış açısı sunar.",
+       "degisiklikler": [
+        "Eksen: Yil"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -1,7 +1,7 @@
-import { FloemApiError, type ReportDefinition, type ReportDraft, type VisualQuery } from "@floem/client";
+import { FloemApiError, type DesignerAssistant, type ReportDefinition, type ReportDraft, type VisualQuery } from "@floem/client";
 import { ReportDesigner } from "@floem/designer";
 import { ReportViewer } from "@floem/report";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { navigate, useLive, useSession } from "./session";
 
 import { Confirm, userMessage } from "./Studio";
@@ -109,6 +109,11 @@ export default function ReportEditor({ id }: { id: string }) {
     return () => { window.removeEventListener("beforeunload", leave); document.removeEventListener("click", follow, true); };
   }, [onError]);
   const run = useCallback((q: VisualQuery) => guard(client.draftQuery(id, q)), [client, guard, id]);
+  const assistant = useMemo<DesignerAssistant>(() => ({
+    status: () => guard(client.aiStatus()),
+    warm: () => guard(client.aiWarm()),
+    plan: (input, signal) => guard(client.draftAiPlan(id, input, signal)),
+  }), [client, guard, id]);
   async function action(fn: () => Promise<void>, saveFirst = true) {
     setBusy(true);
     try { if (saveFirst) await flush.current(); await fn(); }
@@ -147,6 +152,6 @@ export default function ReportEditor({ id }: { id: string }) {
         }, false)}>Taslağı güncel yayınla değiştir</button>}</>}
     </div>}
     <div className="draft-canvas" inert={busy || !!remote}>{preview ? <ReportViewer report={draft.definition} dataRev={dataRev} run={run} onSelectionChange={setSelection}/> :
-      <ReportDesigner key={epoch} host={{ report: draft.definition, tables: draft.tables, dataRev, run, save, onError, registerFlush, onSelectionChange:setSelection }} />}</div>
+      <ReportDesigner key={epoch} host={{ report: draft.definition, tables: draft.tables, dataRev, run, save, onError, registerFlush, onSelectionChange:setSelection, assistant }} />}</div>
   </section>;
 }

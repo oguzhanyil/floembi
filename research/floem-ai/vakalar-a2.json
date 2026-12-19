@@ -1,0 +1,42 @@
+{
+  "aciklama": "Floem.ai A2 ürün vakaları. Ölçü yazdırma için araştırmanın DAX vakaları (vakalar.json, X01-X10) ile birlikte çalışır; buradaki X11-X16 yeni vakalardır, X13 ve X14 mevcut ölçüyü düzenler. Görsel önerisi vakalarında sayfa ürün dönüştürücüsüyle kurulur ve secili, o türdeki ilk görseldir.",
+  "olcu": [
+    {"id": "X11", "istek": "Müşteri başına ortalama net satışı veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"},
+                    {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"], ["[Müşteri başına net satış]"]]}]},
+    {"id": "X12", "istek": "Web sitesi ziyaretçi sayısını veren ölçü yaz.",
+     "kontroller": [{"soru_veya_uyari": true}]},
+    {"id": "X13", "olcu": "Net satış", "istek": "Bu ölçüyü yalnız faturaları hesaplayacak şekilde değiştir.",
+     "kontroller": [{"gecerli": true}, {"desen": "\"Fatura\""}, {"desen": "NetSatis"}, {"ad": "Net satış"}]},
+    {"id": "X14", "olcu": "Brüt kâr marjı", "istek": "Marjı maliyet yerine net satışa göre hesapla.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"desen": "BrutKar|\\[Yerel satır brüt kârı\\]"},
+                    {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"], ["[Yerel net satış · satır]"]]}]},
+    {"id": "X15", "istek": "Geçen aya göre net satış değişim yüzdesini veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"desen": "DIVIDE"}, {"desen": "\\]\\s*-\\s*\\S|\\)\\s*-\\s*1\\b|\\w\\s+-\\s+\\w"}, {"desen": "DATEADD\\s*\\([^)]*-\\s*1\\s*,\\s*MONTH|PREVIOUSMONTH"},
+                    {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+    {"id": "X16", "istek": "Açık satış siparişlerinin toplam sipariş tutarına oranını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"desen": "DIVIDE"}, {"desen": "AcikSiparis\\b|\\[Açık satış siparişi\\]|\\[Yerel açık satış siparişi\\]"},
+                    {"desen": "Satis\\[Siparis\\]"}]}
+  ],
+  "oneri": [
+    {"id": "S01", "sayfa": [{"tur": "column", "baslik": "Aylık net satış", "kategori": ["Tarih[Donem]"], "degerler": ["Net satış"], "seri": []}],
+     "secili": "column", "kontroller": [{"ilk_tur": ["line", "area"]}, {"degerler_korunur": true}]},
+    {"id": "S02", "sayfa": [{"tur": "pie", "baslik": "Müşterilere göre net satış", "kategori": ["MuhatapBoyut[Muhatap]"], "degerler": ["Net satış"], "seri": []}],
+     "secili": "pie", "kontroller": [{"ilk_tur": ["bar", "table"]}, {"degerler_korunur": true}]},
+    {"id": "S03", "istek": "Bunu yıllara göre karşılaştır.",
+     "sayfa": [{"tur": "card", "baslik": "Toplam net satış", "kategori": [], "degerler": ["Net satış"], "seri": []}],
+     "secili": "card", "kontroller": [{"ilk_tur": ["column", "bar", "line", "area"]}, {"ilk_kategori": ["Tarih[Yil]"]}, {"degerler_korunur": true}]},
+    {"id": "S04", "sayfa": [{"tur": "column", "baslik": "Kalem grubuna göre satış ve marj", "kategori": ["Urun[KalemGrubu]"], "degerler": ["Net satış", "Brüt kâr marjı"], "seri": []}],
+     "secili": "column", "kontroller": [{"ilk_tur": ["combo"]}, {"degerler_korunur": true}]},
+    {"id": "S05", "istek": "Müşteri türlerinin payını göster.",
+     "sayfa": [{"tur": "column", "baslik": "Yıllara göre net satış", "kategori": ["Tarih[Yil]"], "degerler": ["Net satış"], "seri": ["MuhatapBoyut[Tur]"]}],
+     "secili": "column", "kontroller": [{"ilk_tur": ["stackedcolumn", "stackedbar", "pie", "donut", "treemap"]}, {"degerler_korunur": true}]},
+    {"id": "S06", "sayfa": [{"tur": "line", "baslik": "Ülkelere göre net satış", "kategori": ["MuhatapBoyut[Ulke]"], "degerler": ["Net satış"], "seri": []}],
+     "secili": "line", "kontroller": [{"ilk_tur": ["bar", "column"]}, {"degerler_korunur": true}]},
+    {"id": "S07", "istek": "Bunu çapraz tabloya çevir, yıllar sütunlarda olsun.",
+     "sayfa": [{"tur": "table", "baslik": "Müşteri türü ve yıl", "kategori": ["MuhatapBoyut[Tur]", "Tarih[Yil]"], "degerler": ["Net satış"], "seri": []}],
+     "secili": "table", "kontroller": [{"ilk_tur": ["matrix"]}, {"ilk_seri": ["Tarih[Yil]"]}, {"degerler_korunur": true}]},
+    {"id": "S08", "sayfa": [{"tur": "line", "baslik": "Aylık net satış", "kategori": ["Tarih[Donem]"], "degerler": ["Net satış"], "seri": []}],
+     "secili": "line", "kontroller": [{"secenek_var": true}, {"degerler_korunur": true}]}
+  ]
+}

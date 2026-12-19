@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { FloemApiError, type ModelDraft, type ModelImpact, type ModelRole, type ModelTable, type Relationship, type VisualResult, type WebModelOp } from "@floem/client";
 import { modelSchema, type SchemaTable } from "@floem/designer/src/code";
 import { ExpressionEditor } from "@floem/designer/src/code/ExpressionEditor";
+import { MeasureAssistant, type MeasureAssistantSource, type SuggestedMeasure } from "@floem/designer/src/MeasureAssistant";
 import { Confirm, Feedback, userMessage } from "./Studio";
 import { navigate, Link, useSession } from "./session";
 import { ResultGrid } from "./ExploreResult";
@@ -173,9 +174,32 @@ function DraftExpression({editor,label,name,initial="",table,onEdit}:{editor:Dra
       }}/>
   </div>;
 }
+/** Formu dolduran değerler: kayıtlı ölçü veya Floem.ai önerisi (kaydedilmemiş). */
+interface MeasureDraft { name:string; expression:string; format:string; n:number }
 function Measures({table:t, save, preview,editor}: {table:ModelTable; save:Save; preview:Sample; editor:DraftEditorContext}) {
+  const {client} = useSession();
   const [selected,setSelected] = useState("");
+  const [ai,setAi] = useState(false);
+  const [draft,setDraft] = useState<MeasureDraft|null>(null);
+  const current = useRef<string|undefined>(undefined);
   const m = t.olculer.find(x => x.ad === selected);
+  const source = useMemo<MeasureAssistantSource>(() => ({
+    status: () => client.aiStatus(), warm: () => client.aiWarm(),
+    measure: (input, signal) => client.modelAiMeasure(editor.id, {...input, revision: editor.revision}, signal),
+  }), [client, editor.id, editor.revision]);
+  function read(): MeasureDraft {
+    const form = document.getElementById("measure-form-"+t.ad) as HTMLFormElement|null;
+    const f = form ? new FormData(form) : undefined;
+    return {name: f ? value(f,"name") : m?.ad ?? "", expression: current.current ?? draft?.expression ?? m?.ifade ?? "",
+      format: f ? value(f,"format") : m?.bicim ?? "", n: draft?.n ?? 0};
+  }
+  /** Floem.ai önerisini forma yazar (taslağa kaydetmez); dönen işlev formu önceki hâline getirir. */
+  function suggest(s: SuggestedMeasure) {
+    const before = read();
+    current.current = s.expression;
+    setDraft({name:s.name, expression:s.expression, format:s.format ?? before.format, n:before.n+1});
+    return () => { current.current = before.expression; setDraft(d => ({...before, n:(d?.n ?? 0)+1})); };
+  }
   function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     const name = value(f,"name"), expression = value(f,"fdx"), bicim = value(f,"format");
@@ -183,11 +207,14 @@ function Measures({table:t, save, preview,editor}: {table:ModelTable; save:Save;
     if (((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value === "preview") preview(ops,name);
     else save(ops);
   }
-  return <><label>Ölçü<select aria-label="Ölçü" value={selected} onChange={e => setSelected(e.target.value)}><option value="">Yeni ölçü</option>
+  return <><label>Ölçü<select aria-label="Ölçü" value={selected} onChange={e => {setSelected(e.target.value); setDraft(null); current.current = undefined;}}><option value="">Yeni ölçü</option>
     {options(t.olculer.map(m => m.ad))}</select></label>
-    <form key={selected} className="draft-create" onSubmit={submit}><label>Ölçü adı<input required name="name" defaultValue={m?.ad}/></label>
-      <DraftExpression editor={editor} label="FDX ifadesi" name="fdx" initial={m?.ifade}/>
-      <label>Ölçü biçimi<input name="format" defaultValue={m?.bicim}/></label>
+    <button type="button" className="ai-measure-toggle" aria-pressed={ai} onClick={() => setAi(v => !v)}>✦ Floem.ai ile ölçü yaz</button>
+    {ai && <MeasureAssistant source={source} onSuggest={suggest} onClose={() => setAi(false)}
+      context={() => ({table:t.ad, name:m?.ad ?? null, expression:m ? current.current ?? m.ifade : null})}/>}
+    <form id={"measure-form-"+t.ad} key={selected+"·"+(draft?.n ?? 0)} className="draft-create" onSubmit={submit}><label>Ölçü adı<input required name="name" defaultValue={draft?.name ?? m?.ad}/></label>
+      <DraftExpression editor={editor} label="FDX ifadesi" name="fdx" initial={draft?.expression ?? m?.ifade} onEdit={v => {current.current = v;}}/>
+      <label>Ölçü biçimi<input name="format" defaultValue={draft?.format ?? m?.bicim}/></label>
       <button value="preview">Ölçüyü doğrula ve önizle</button><button>Ölçüyü taslağa kaydet</button>
       {m && <button type="button" onClick={() => save([{op:"delete_measure", name:m.ad}])}>Ölçüyü kaldır</button>}</form></>;
 }

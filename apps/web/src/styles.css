@@ -270,6 +270,8 @@ textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong)
 .gateway-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .gateway-fields select { font: inherit; color: var(--text); border: 1px solid var(--border-strong); border-radius: 4px; padding: 7px 8px; background: var(--surface); width: 100%; }
 .gateway-fields button { justify-self: start; }
+.ai-measure-toggle { margin: 0 0 0 12px; color: #155ec0; }
+.model-workbench .ai-measure { margin-top: 12px; max-width: 760px; }
 .model-workbench { min-width: 0; border: 1px solid var(--border); background: var(--surface); padding: 16px; margin: 16px 0; }
 .model-editor pre { white-space: pre-wrap; max-height: 24rem; overflow: auto; }
 .model-editor textarea { min-width: min(24rem, 100%); font-family: monospace; }

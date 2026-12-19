@@ -125,13 +125,13 @@
     {"id": "X01", "istek": "Geçen yılın aynı dönemindeki net satışı veren bir ölçü yaz.",
      "kontroller": [{"gecerli": true}, {"desen": "SAMEPERIODLASTYEAR|DATEADD\\s*\\([^)]*-\\s*1\\s*,\\s*YEAR"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
     {"id": "X02", "istek": "Net satışın geçen yıla göre büyüme yüzdesini hesaplayan ölçü yaz.",
-     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"desen": "SAMEPERIODLASTYEAR|DATEADD"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"desen": "DIVIDE"}, {"desen": "\\]\\s*-\\s*\\S|\\)\\s*-\\s*1\\b|\\w\\s+-\\s+\\w"}, {"desen": "SAMEPERIODLASTYEAR|DATEADD"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
     {"id": "X03", "istek": "Yılbaşından bugüne kümülatif net satış ölçüsü yaz.",
      "kontroller": [{"gecerli": true}, {"desen": "TOTALYTD|DATESYTD"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
     {"id": "X04", "istek": "Her kalem grubunun toplam net satış içindeki payını veren ölçü yaz.",
-     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"desen": "ALL|REMOVEFILTERS|ALLSELECTED"}, {"desen": "Urun"}]},
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"desen": "DIVIDE"}, {"desen": "ALL|REMOVEFILTERS|ALLSELECTED"}, {"desen": "Urun"}]},
     {"id": "X05", "istek": "Satır brüt kârının net satışa oranını yüzde olarak veren ölçü yaz.",
-     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"referans_biri": [["[Yerel satır brüt kârı]"], ["Satis[BrutKar]"]]}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"], ["[Yerel net satış · satır]"]]}]},
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"desen": "DIVIDE"}, {"referans_biri": [["[Yerel satır brüt kârı]"], ["Satis[BrutKar]"]]}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"], ["[Yerel net satış · satır]"]]}]},
     {"id": "X06", "istek": "Yalnız iade belgelerinin net satış tutarını veren ölçü yaz.",
      "kontroller": [{"gecerli": true}, {"desen": "CALCULATE|FILTER"}, {"desen": "Satis\\[BelgeTuru\\]\\s*=\\s*\"İade\""}]},
     {"id": "X07", "istek": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) veren ölçü yaz.",
@@ -141,6 +141,6 @@
     {"id": "X09", "istek": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını veren ölçü yaz.",
      "kontroller": [{"gecerli": true}, {"referans_biri": [["Stok[Eldeki]", "Stok[MinStok]"], ["Stok[KritikStok]"], ["[Kritik stok satırı]"]]}]},
     {"id": "X10", "istek": "Vadesi geçmiş alacakların açık müşteri alacağına oranını veren ölçü yaz.",
-     "kontroller": [{"gecerli": true}, {"referans_biri": [["[Vadesi geçmiş alacak]", "[Açık müşteri alacağı]"], ["[Gecikmiş alacak oranı]"]]}]}
+     "kontroller": [{"gecerli": true}, {"yuzde": true}, {"referans_biri": [["[Vadesi geçmiş alacak]", "[Açık müşteri alacağı]"], ["[Gecikmiş alacak oranı]"]]}]}
   ]
 }

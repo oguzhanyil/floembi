@@ -1,0 +1,188 @@
+"""İstekten rapor sayfası önerisine: yönlendirme, bağlam, model çağrısı, doğrulama ve dönüştürme."""
+import json
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ..model.schema import ModelTanimi
+from ..report.schema import Page, validate_tree
+from .catalog import Catalog
+from .compose import WELLS, Composer, component_nodes, new_id
+from .prompts import (PROMPT_VERSION, TYPE_LABELS, describe_page, edit_examples, edit_schema, edit_system,
+                      page_examples, page_schema, page_system, suggest_examples, suggest_schema, suggest_system)
+from .runtime import AiError
+from .text import normal
+
+
+class PlanRequest(BaseModel):
+    """Tasarımcının gönderdiği bağlam: açık sayfa, rapordaki kimlikler ve seçili görsel."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=2, max_length=1200)
+    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest)$")
+    page: Page
+    page_ids: list[str] = Field(default_factory=list, max_length=200)
+    ids: list[str] = Field(default_factory=list, max_length=20000)
+    selected: str | None = Field(None, max_length=64)
+
+
+NEW_PAGE = (r"\b(yeni|ayri|baska|ikinci|bos)\s+(bir\s+)?sayfa",
+            r"\bsayfa(si|sini|yi)?\s+(olustur|yap|hazirla|tasarla|kur|ekle)",
+            r"^[^.:]{0,60}\bsayfasi\s*:")
+
+
+def route(text: str, page: dict) -> str:
+    """Otomatik kip: boş sayfa veya açıkça yeni sayfa isteği → sayfa; diğerleri açık sayfayı düzenler."""
+    data = [v for v in page.get("visuals", []) if v["type"] in WELLS]
+    t = normal(text)
+    if not data or any(re.search(p, t) for p in NEW_PAGE):
+        return "new"
+    return "edit"
+
+
+def _ref(f: dict) -> str:
+    return f"{f['table']}[{f['column']}]"
+
+
+def page_view(page: dict, catalog: Catalog | None = None) -> tuple[list[dict], list[str], list[str]]:
+    """Model için sayfa özeti, düzenlenebilir görsel kimlikleri ve sayfadaki adlar."""
+    def value(x):
+        if x.get("measure"):
+            return x["measure"]
+        agg = x.get("agg") or "sum"
+        known = catalog.implicit.get((x["table"], x["column"], agg)) if catalog else None
+        return known or f"{agg}({x['table']}[{x['column']}])"
+
+    locked = component_nodes(page)
+    view, ids, refs = [], [], []
+    for v in page.get("visuals", []):
+        if v["type"] not in WELLS or v["id"] in locked or v.get("component"):
+            continue
+        item = {"id": v["id"], "type": v["type"], "title": v.get("title") or "",
+                "group": [_ref(g) for g in v.get("group", [])], "legend": [_ref(g) for g in v.get("legend", [])],
+                "values": [value(x) for x in v.get("values", []) + v.get("target", [])]}
+        view.append(item)
+        ids.append(v["id"])
+        refs += item["group"] + item["legend"]
+    return view, ids, refs
+
+
+def plan_report(model: ModelTanimi, req: PlanRequest, llm) -> dict:
+    catalog = Catalog(model)
+    page = req.page.model_dump(mode="json", exclude_none=True)
+    mode = route(req.text, page) if req.mode == "auto" else req.mode
+    missing = catalog.missing_concepts(req.text)
+    taken = set(req.ids) | {v["id"] for v in page.get("visuals", [])}
+    composer = Composer(catalog)
+    result = {"model": llm.name, "prompt": PROMPT_VERSION, "mode": mode, "page_id": page["id"], "warnings": []}
+    if not catalog.measures:
+        # Değer kutusuna konacak bir şey yoksa şema karşılanamaz; modeli hiç çağırmadan söylenir.
+        return result | {"kind": "question", "message": "Modelde ölçü veya sayısal sütun yok. Önce bir ölçü tanımlayın "
+                         "ya da sayısal sütun içeren bir tablo ekleyin."}
+    if mode == "suggest":
+        return result | suggest_visual(catalog, page, req, llm, missing)
+    if mode == "new":
+        sel = catalog.select(req.text)
+        schema = page_schema(sel)
+        messages = [{"role": "system", "content": page_system(sel, catalog.measure_lines(sel.measures))},
+                    *page_examples(sel, list(schema["properties"])), {"role": "user", "content": req.text}]
+        plan, measure = llm.complete(messages, schema, max_tokens=1400)
+        result |= {"plan": plan, "timing": measure}
+        if plan.get("karar") == "soru" or not plan.get("gorseller"):
+            return result | {"kind": "question", "message": (plan.get("soru") or "").strip()
+                             or "İstek için modelde uygun alan veya ölçü bulunamadı. İsteği netleştirin."}
+        visuals, height = composer.compose(plan, taken)
+        if not any(v["type"] != "slicer" for v in visuals):
+            return result | {"kind": "question", "message": "Plan modelde karşılığı olan bir görsel içermiyor."}
+        title = (plan.get("baslik") or "").strip()[:120] or "Floem.ai sayfası"
+        empty = not page.get("visuals")
+        out = {"id": page["id"] if empty else new_id("p", set(req.page_ids) | {page["id"]}),
+               "name": title, "width": 1280, "height": height, "visuals": visuals}
+        insert = "replace" if empty else "append"
+        changes = [f"{TYPE_LABELS.get(v['type'], v['type'])}: {v['title']}" for v in visuals]
+        message = f"“{title}” sayfası için {len(visuals)} görsel önerildi."
+    else:
+        view, ids, refs = page_view(page, catalog)
+        keep_measures = [x for v in view for x in v["values"]]
+        sel = catalog.select(req.text + " " + " ".join(v["title"] for v in view), refs, keep_measures)
+        schema = edit_schema(sel, ids)
+        selected = req.selected if req.selected in ids else None
+        messages = [{"role": "system", "content": edit_system(sel, catalog.measure_lines(sel.measures))},
+                    *edit_examples(sel),
+                    {"role": "user", "content": describe_page(page.get("name", ""), view, selected) + "\n\nİstek: " + req.text}]
+        plan, measure = llm.complete(messages, schema, max_tokens=900)
+        result |= {"plan": plan, "timing": measure}
+        if plan.get("karar") == "soru" or not plan.get("islemler"):
+            return result | {"kind": "question", "message": (plan.get("soru") or "").strip()
+                             or "İstek açık sayfada bir değişikliğe karşılık gelmedi. İsteği netleştirin."}
+        out, changes = composer.apply(page, plan["islemler"], taken)
+        if not changes:
+            return result | {"kind": "question", "warnings": composer.warnings,
+                             "message": "İstek sayfada bir değişiklik oluşturmadı. Görseli adıyla belirterek yeniden deneyin."}
+        out = {k: out[k] for k in ("id", "name", "height", "visuals") if k in out}
+        insert = "update"
+        message = f"Açık sayfada {len(changes)} değişiklik önerildi."
+    validate_page(out)
+    return result | {"kind": "page" if mode == "new" else "edit", "message": message, "changes": changes,
+                     "warnings": warnings_for(composer, missing), "page": out, "insert": insert}
+
+
+def validate_page(out: dict) -> None:
+    try:
+        checked = Page.model_validate({"width": 1280, **out})
+        validate_tree(checked.visuals)
+    except (ValidationError, ValueError) as e:
+        raise AiError(502, "ai_page", "Önerilen sayfa doğrulanamadı: " + str(e).splitlines()[0]) from None
+
+
+def warnings_for(composer: Composer, missing: list[str]) -> list[str]:
+    warnings = list(dict.fromkeys(composer.warnings))
+    if missing:
+        warnings.insert(0, "İstekteki şu kavramlar modelde bulunamadı: " + ", ".join(missing)
+                        + ". Öneri bu veriler olmadan hazırlandı; yanlış veri gösterebilir.")
+    return warnings
+
+
+SUGGEST_TEXT = "Bu görsel için daha uygun tür ve alan öner."
+
+
+def suggest_visual(catalog: Catalog, page: dict, req: PlanRequest, llm, missing: list[str]) -> dict:
+    """Seçili görsel için en çok üç tür ve alan seçeneği; her seçenek ayrı uygulanabilir bir sayfa değişikliğidir."""
+    view, ids, _ = page_view(page, catalog)
+    target = next((v for v in view if v["id"] == req.selected), None)
+    if target is None:
+        return {"kind": "question", "message": "Öneri için sayfada veri gösteren bir görsel seçin."}
+    sel = catalog.select(req.text + " " + target["title"], target["group"] + target["legend"], target["values"])
+    schema = suggest_schema(sel)
+    messages = [{"role": "system", "content": suggest_system(sel, catalog.measure_lines(sel.measures))},
+                *suggest_examples(sel),
+                {"role": "user", "content": describe_page(page.get("name", ""), view, target["id"]) + "\n\nİstek: " + req.text}]
+    plan, measure = llm.complete(messages, schema, max_tokens=700)
+    composer = Composer(catalog)
+    options, seen = [], set()
+    # İstek ölçü çıkarmayı istemedikçe seçili görselin ölçülerini düşüren seçenek (ör. iki ölçülü grafik için
+    # tek ölçülü kart) önerilmez.
+    removal = re.search(r"\b(kaldir|cikar|sadece|yalniz|yalnizca|sil)", normal(req.text))
+    keep = set(target["values"])
+    for o in plan.get("oneriler") or []:
+        if not removal and not keep <= set(o.get("degerler") or []):
+            continue
+        done = composer.restyle(page, target["id"], o)
+        if not done:
+            continue
+        out, changes = done
+        v = next(x for x in out["visuals"] if x["id"] == target["id"])
+        key = json.dumps([v["type"], v["group"], v["legend"], v["values"], v["target"]], sort_keys=True)
+        if key in seen:
+            continue
+        seen.add(key)
+        out = {k: out[k] for k in ("id", "name", "height", "visuals") if k in out}
+        validate_page(out)
+        options.append({"label": TYPE_LABELS.get(v["type"], v["type"]), "type": v["type"],
+                        "reason": (o.get("gerekce") or "").strip()[:200], "changes": changes, "page": out})
+    base = {"plan": plan, "timing": measure, "warnings": warnings_for(composer, missing)}
+    if not options:
+        return base | {"kind": "question", "message": "Seçili görsel için bugünkünden farklı bir öneri bulunamadı. "
+                       "İsteği netleştirip yeniden deneyin."}
+    name = target["title"] or TYPE_LABELS.get(target["type"], target["type"])
+    return base | {"kind": "suggest", "message": f"“{name}” için {len(options)} seçenek önerildi.", "options": options,
+                   "insert": "update"}

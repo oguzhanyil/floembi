@@ -853,6 +853,11 @@ export interface DocumentClient {
   detectRelationships(documentId: string, tables: string[]): Promise<{ added: number; warnings: string[] }>;
   relationshipProfile(kimden: string, kime: string): Promise<RelationshipProfile>;
   validateDax(expression: string, rowTable?: string, preview?: boolean): Promise<ExpressionCheck>;
+  /** Floem.ai: bu bilgisayardaki yerel model */
+  aiStatus(): Promise<AiStatus>;
+  aiWarm(): Promise<AiStatus>;
+  aiPlan(input: AiPlanInput, signal?: AbortSignal): Promise<AiPlanResult>;
+  aiMeasure(input: AiMeasureInput, signal?: AbortSignal): Promise<AiMeasureResult>;
   transformPreview(table: string, steps: TransformStep[], upto?: number | null, limit?: number, operationId?: string): Promise<TransformPreview>;
   pythonCapability(): Promise<PythonCapability>;
   pythonDraft(table: string, steps: TransformStep[], code: string, output: ArrowField[] | null, id: string): Promise<PythonStep>;
@@ -981,6 +986,18 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   }
   validateDax(expression: string, rowTable?: string, preview = false) {
     return this.doc.request<ExpressionCheck>("POST", "/document/dax/validate", {expression, row_table:rowTable, preview});
+  }
+  aiStatus() {
+    return this.doc.request<AiStatus>("GET", "/ai/status");
+  }
+  aiWarm() {
+    return this.doc.request<AiStatus>("POST", "/ai/warm", {});
+  }
+  aiPlan(input: AiPlanInput, signal?: AbortSignal) {
+    return this.doc.request<AiPlanResult>("POST", "/ai/plan", input, undefined, signal);
+  }
+  aiMeasure(input: AiMeasureInput, signal?: AbortSignal) {
+    return this.doc.request<AiMeasureResult>("POST", "/ai/measure", input, undefined, signal);
   }
   tableRows(table: string, req: DataViewRequest) {
     return this.doc.request<DataViewRows>("POST", `/document/tables/${encodeURIComponent(table)}/rows`, req);
@@ -1670,8 +1687,8 @@ export interface ServiceCatalog {
   assets: {id: string; name: string; version: number; forecast_version: number | null}[];
 }
 
-export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection } from "./assistant";
-import type { AssistantPlanInput, AssistantPlan, AssistantOperations } from "./assistant";
+export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection, AiStatus, AiPlanInput, AiPlanResult, AiVisualOption, AiMeasureInput, AiMeasureResult, DesignerAssistant } from "./assistant";
+import type { AssistantPlanInput, AssistantPlan, AssistantOperations, AiStatus, AiPlanInput, AiPlanResult, AiMeasureInput, AiMeasureResult } from "./assistant";
 
 export class WebClient {
   assistantPlan(wid: number, input: AssistantPlanInput, signal?: AbortSignal) {
@@ -1947,6 +1964,18 @@ export class WebClient {
   }
   draftQuery(id: string, q: VisualQuery) {
     return this.http.request<VisualResult>("POST", `/api/report-drafts/${id}/query`, q);
+  }
+  aiStatus() {
+    return this.http.request<AiStatus>("GET", "/api/ai/status");
+  }
+  aiWarm() {
+    return this.http.request<AiStatus>("POST", "/api/ai/warm", {});
+  }
+  draftAiPlan(id: string, input: AiPlanInput, signal?: AbortSignal) {
+    return this.http.request<AiPlanResult>("POST", `/api/report-drafts/${id}/ai/plan`, input, undefined, signal);
+  }
+  modelAiMeasure(id: string, input: AiMeasureInput, signal?: AbortSignal) {
+    return this.http.request<AiMeasureResult>("POST", `/api/model-drafts/${id}/ai/measure`, input, undefined, signal);
   }
   reportQuery(id: number, q: VisualQuery) {
     return this.http.request<VisualResult>("POST", `/api/reports/${id}/query`, q);

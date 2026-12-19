@@ -29,7 +29,7 @@ Beşinci aday Qwen3.5-9B, 4 GB ekran kartına sığmadığı için vaka başına
 
 İstem modelden daha belirleyici çıktı. İlk istemde bütün modeller geçerli isteklerde gereksiz soru sordu ve tasarım puanları 2–9/14 arasında kaldı. Varsayılan kararı “sayfa” yapan ikinci istemle Gemma ve Qwen3.6 13/14'e çıktı. İstemler ve vakalar ürünün parçası olarak sürümlenmeli.
 
-Ekran kartı olmayan bir bilgisayarda aynı model aynı doğrulukla çalışır, ama bir sayfa planı yaklaşık bir dakika sürer. Süreyi model çıktısının uzunluğu belirler (plan başına yaklaşık 214 jeton). Bu yüzden plan şeması kısa tutulacak: görsel başlıklarını ve yerleşimi dönüştürücü yazacak. GPU'suz Desktop kurulumları varsayılan olarak bağlı Floem BI sunucusunun Floem.ai ucunu kullanacak.
+Ekran kartı olmayan bir bilgisayarda aynı model aynı doğrulukla çalışır, ama bir sayfa planı yaklaşık bir dakika sürer. Süreyi model çıktısının uzunluğu belirler (plan başına yaklaşık 214 jeton). Bu yüzden plan şeması kısa tutuldu: yerleşimi, boyutları ve kimlikleri dönüştürücü yazar. A1'de Desktop modeli her zaman kendi bilgisayarında çalıştırır ve ekran kartını kendisi seçer; bağlı Floem BI sunucusunun Floem.ai ucunu kullanma seçeneği sonraki aşamaya bırakıldı.
 
 ## Mimari
 
@@ -40,10 +40,9 @@ flowchart LR
   C --> Y[Yönlendirici]
   Y --> B["Bağlam seçici<br/>ilgili alan ve ölçüler"]
   B --> L["llama-server<br/>yerel model"]
-  L -->|şemalı JSON plan| D[Doğrulayıcı]
-  D -->|geçersizse bir kez düzeltme| L
-  D --> T["Dönüştürücü<br/>plan → ReportDefinition"]
-  T --> P
+  L -->|şemalı JSON plan| T["Dönüştürücü<br/>plan → ReportDefinition"]
+  T --> D["Doğrulayıcı<br/>report.schema.Page"]
+  D --> P
   P -->|Uygula| H["DesignHistory<br/>geri alınabilir adım"]
   H --> W["Web: report-drafts kaydı"]
   H --> S["Desktop: /document/report"]
@@ -53,15 +52,17 @@ flowchart LR
 
 | Bileşen | Sorumluluk | Yer |
 |---|---|---|
-| Çıkarım çalışma zamanı | `llama-server` sürecini başlatır, sağlığını izler ve çökünce yeniden açar. GPU varsa Vulkan, yoksa CPU derlemesini seçer. Yalnız loopback ve anahtar dosyasıyla dinler. | `server/assistant_runtime.py` genişletilir. Desktop için aynı gözetici `desktop_service` içinde çalışır. |
-| `floem_bi.ai` çekirdeği | Yönlendirme, bağlam seçimi, istem, şema, doğrulama ve dönüştürme. Sunucu ve Desktop aynı Python paketini kullanır. | Yeni `src/floem_bi/ai/` |
-| Yönlendirici | İsteği `sayfa_olustur`, `sayfa_duzenle`, `olcu_yaz`, `soru`, `tahmin`, `belirsiz` gibi bir göreve ayırır. Bugünkü beş niyet bu listeye taşınır. | `ai/router.py` |
-| Bağlam seçici | Modeldeki alan ve ölçülerden isteğe ilgili olanları seçer. Aynı ifadeye sahip yinelenen ölçüleri tek ada indirir. SAP B1 modelindeki 239 ölçü küçük bir modelin istemine sığmaz. | `ai/context.py` |
-| Plan şeması | Görsel türü, kategori, değer, seri ve dilimleyici alanları modeldeki adlarla `enum` olarak sınırlanır. Model şemanın dışında bir ad yazamaz. | `ai/schema.py` |
-| Doğrulayıcı | Ölçü ifadesini `compiler.diagnostics.validate_expression` ile, görseli `report.schema.Visual` ile denetler. Hata varsa modele bir kez hata metniyle geri gönderir. Kavram denetimi de burada yapılır: istekteki ad ve kavramların (ör. hedef, maaş, departman) model alan, ölçü ve açıklamalarında karşılığı yoksa plan uygulanmaz, kullanıcıya eksik veri söylenir. Testlerde küçük modeller bu durumu tek başına güvenilir biçimde tanıyamadı. | `ai/validate.py` |
-| Dönüştürücü | Planı belirlenimci olarak `ReportDefinition` sayfasına çevirir: ızgara yerleşimi, boyutlar, tema renkleri ve görsel kimlikleri. Yerleşimi model değil kod belirler. Basit düzeltme kuralları da burada: zaman alanı seri yerine kategoriye alınır, kart ve göstergede kategori boşaltılır. | `ai/compose.py` |
-| Panel | İstek kutusu, plan önizlemesi, **Uygula** ve **Vazgeç**. Uygulanan plan tasarımcı geçmişine tek adım olarak girer. | `packages/designer` içinde `AssistantPane`. Web ve Desktop aynı bileşeni kullanır. |
-| MCP sunucusu | Floem.ai komutlarını MCP araçları olarak sunar. | Yeni `src/floem_bi/mcp/` |
+| Çıkarım çalışma zamanı | `llama-server` sürecini ilk istekte veya panel açılınca başlatır, `/v1/models` ile sağlığını izler, boşta kalınca (varsayılan 20 dk) kapatır. `--list-devices` çıktısından tümleşik olmayan en büyük ekran kartını seçer, yoksa CPU'da çalışır. Yalnız 127.0.0.1 ve her açılışta üretilen anahtar dosyasıyla dinler. Windows iş nesnesiyle üst süreç kapanınca model süreci de kapanır. Aynı anda tek istek işlenir, bekleyen istek 120 sn sonra 429 alır. Yapılandırma `floem-ai.json` dosyasındadır. | `ai/runtime.py`; sunucu ve Desktop aynı sınıfı kullanır |
+| `floem_bi.ai` çekirdeği | Yönlendirme, bağlam seçimi, istem, şema, doğrulama ve dönüştürme. Sunucu ve Desktop aynı Python paketini kullanır. | `src/floem_bi/ai/` |
+| Yönlendirici | Panelde dört kip vardır: Otomatik, Yeni sayfa, Düzenle ve Görsel öner. Otomatik kipte sayfada veri görseli yoksa veya istek “yeni sayfa” diyorsa yeni sayfa, değilse düzenleme seçilir. Görsel öner seçili görsel ister. Ölçü yazdırma panelde değil, model düzenleyicide ve Desktop formül çubuğundadır. `soru` görevi A4'te eklenir. | `ai/service.py` (`route`) |
+| Bağlam seçici | Modeldeki alan ve ölçülerden isteğe ilgili olanları seçer (en çok 60 alan, 45 ölçü). Türkçe kök eşleme, eş anlamlılar (müşteri → muhatap, ürün → kalem) ve istekte adıyla geçen ölçülere ek puan kullanır. Aynı ifadeye sahip yinelenen ölçüleri tek ada indirir (SAP B1: 239 → 235). İstekte adı birebir geçen ölçüler istemde ayrıca belirtilir. Hiç ölçüsü olmayan modelde (yeni içe aktarılmış Desktop belgesi) sayısal sütunlar “Toplam X” örtük ölçüsü olur. | `ai/catalog.py`, `ai/text.py` |
+| Plan şeması ve istem | Görsel türü, kategori, değer, seri ve dilimleyici alanları seçilen adlarla `enum` olarak sınırlanır. Model şemanın dışında bir ad yazamaz. İstem sürümü yanıtta döner (`prompt`). | `ai/prompts.py` |
+| Kavram denetimi | İstekteki veri kavramlarından (ör. hedef, maaş, departman) modelin ad ve açıklamalarında karşılığı olmayanlar öneriye uyarı olarak eklenir. Öneri engellenmez; kullanıcı uyarıyı görüp uygulamamayı seçer. Engellemek, eş anlamlısı sözlükte olmayan geçerli istekleri de durduruyordu. | `ai/catalog.py` (`missing_concepts`) |
+| Dönüştürücü | Planı belirlenimci olarak `ReportDefinition` sayfasına çevirir: yerleşim, boyutlar, otomatik başlıklar ve görsel kimlikleri. Düzeltme kuralları: zaman alanı seriden eksene alınır, kart ve göstergede kategori boşaltılır, çok ölçülü kart her ölçü için ayrı karta bölünür, tek değerli türlerde fazla ölçü kırpılır. Düzenleme işlemlerini uygular, kilitli bileşen düğümlerine dokunmaz. | `ai/compose.py` |
+| Doğrulayıcı | Önerilen sayfa `report.schema.Page` ve `validate_tree` ile denetlenir; geçmezse istek 502 ile döner. Sayfa planında modele düzeltme turu yoktur. Ölçü ifadesi Floem derleyicisiyle denetlenir; geçmezse derleyici hatası modele bir kez geri verilir (aşağıda “Ölçü yazdırma”). | `ai/service.py`, `ai/measure.py` |
+| Panel | İstek kutusu, kip seçimi (Otomatik, Yeni sayfa, Düzenle, Görsel öner), öneri önizlemesi, **Uygula** ve **Vazgeç**. Görsel önerisinde her seçeneğin kendi **Uygula** düğmesi vardır. Uygulanan öneri tasarımcı geçmişine tek adım olarak girer; **Geri al** veya Ctrl+Z ile kaldırılır. Öneriden sonra sayfa değiştiyse eski öneri uygulanmaz. | `packages/designer/src/AssistantPane.tsx`. Web ve Desktop aynı bileşeni kullanır. |
+| Ölçü yazdırma | Model düzenleyicide **✦ Floem.ai ile ölçü yaz**. Öneri düzenleyiciye yazılır, kaydedilmez; kullanıcı derleyici sonucunu görüp kendisi kaydeder. **Önceki ifadeye dön** öneriyi geri alır. | `packages/designer/src/MeasureAssistant.tsx`. Web model düzenleyici ve Desktop formül çubuğu aynı bileşeni kullanır. |
+| MCP sunucusu | Floem araçlarını Model Context Protocol ile dış istemcilere sunar. Bugün Desktop için stdio sunucusu çalışıyor ve yalnız okuma araçları var (aşağıda “MCP”). | `src/floem_bi/mcp/` (`protocol.py` ortak çekirdek, `desktop.py` araçlar) |
 
 ### Plan örneği
 
@@ -87,43 +88,90 @@ flowchart LR
 Araştırmada düzenleme isteğinde model sayfanın tamamını yeniden yazdı. Bu hem yavaş (yaklaşık 20 sn) hem de riskli: “kalem grubu dilimleyicisi ekle” isteğinde bir model mevcut üç görsele de seri alanı ekledi. Üründe düzenleme planı işlem listesi olacak:
 
 ```json
-{"islemler": [
+{"karar": "duzenle", "soru": "", "islemler": [
   {"islem": "dilimleyici_ekle", "alan": "Urun[KalemGrubu]"},
-  {"islem": "gorsel_degistir", "hedef": "v2", "tur": "column"}
+  {"islem": "tur_degistir", "hedef": "v2", "tur": "column"}
 ]}
 ```
 
-`hedef` yalnız açık sayfadaki görsel kimliklerinden seçilir. Listede olmayan görsel değişmez. Bu şema A1 kapsamında kendi vakalarıyla ayrıca ölçülecek.
+İşlemler: `gorsel_ekle`, `gorsel_sil`, `tur_degistir`, `olcu_ekle`, `olcu_kaldir`, `kategori_degistir`, `seri_degistir`, `baslik_degistir`, `dilimleyici_ekle`, `sayfa_adi`. `hedef` yalnız açık sayfadaki görsel kimliklerinden seçilir. Listede olmayan görsel değişmez. Model sayfayı metin özeti olarak görür (`- v3: line "Aylık net satış" kategori=[Tarih[Donem]] degerler=[Net satış]`) ve seçili görsel belirtilir.
+
+### Ölçü yazdırma
+
+Model ölçünün adını, FDX ifadesini, biçimini ve kısa açıklamasını şemalı JSON olarak yazar:
+
+```json
+{"karar": "olcu", "soru": "", "ad": "Geçen yıl net satış",
+ "ifade": "CALCULATE([Net satış], SAMEPERIODLASTYEAR(Tarih[Tarih]))", "bicim": "#,0.00",
+ "aciklama": "Geçen yılın aynı dönemindeki net satış"}
+```
+
+* İstemde derleyicinin desteklediği fonksiyon listesi, tarih tablosu ve tarih sütunu, isteğe ilgili tablolar (en çok 8 tablo, tablo başına 40 sütun) ve ölçüler (en çok 40, adı ve ifadesiyle) yer alır. Sekiz veya daha az tablosu olan modelde bütün tablolar gösterilir.
+* Tablolar istekteki sözcüklerle puanlanır. Birçok tabloda geçen sözcük (“satış”, “tutar”) az, tek tabloda geçen sözcük (“kategori”) çok puan alır. İstekte adı geçen ölçülerin ve düzenlenen ölçünün başvurduğu tablolar her zaman gösterilir, sonra bunlarla ilişkili boyutlar eklenir.
+* İstemde zaman zekâsı (geçen yıl, önceki ay, yılbaşından bugüne), toplam içindeki pay ve koşullu değer için birer kalıp vardır. Model zaman fonksiyonuna sütun yerine tarih tablosunu verirse (`DATEADD(Tarih, -1, MONTH)`) ifade derlenmeden önce `Tarih[Tarih]` olarak düzeltilir.
+* İfade `compiler.diagnostics.validate_expression` ile derlenir. Geçmezse derleyici hatası modele bir kez geri verilir. İkinci deneme de geçmezse öneri hatasıyla döner ve kullanıcı düzenleyicide düzeltir.
+* Var olan ölçü düzenlenirken yeni ifade modele konup ölçü yeniden derlenir. Böylece ölçünün kendine veya başka ölçü üzerinden kendine dönen başvurusu (döngü) da yakalanır. Düzenlenen ölçü başvurulabilecek ölçüler listesine konmaz.
+* Önerilen ad modelde varsa sonuna sayı eklenir (“Net satış 2”). Model `Ad = ifade` yazarsa önek atılır. Düzenlenen ölçü, istek açıkça yeniden adlandırmıyorsa (“adını … yap”) adını korur.
+* Öneriyle birlikte iki belirlenimci uyarı gösterilir: modelde aynı ifadeli ölçü zaten varsa, ve ifade farklı olgu tablolarındaki ölçü veya toplamları birlikte kullanıyorsa (ör. satış oranının paydasına satınalma siparişi). Uyarı öneriyi engellemez.
+* Yeni içe aktarılmış ve ölçüsü olmayan Desktop belgesinde örtük “Toplam X” ölçüleri istemde gösterilmez, çünkü FDX'te başvurulabilir değildir; sütunlar gösterilir.
+
+### Görsel önerisi
+
+Panelde **Görsel öner** kipi seçili görsel için en çok üç seçenek getirir. Model her seçenek için önce kısa bir gerekçe, sonra tür, kategori, seri ve değer yazar. Alanlar sayfa planındaki gibi `enum` ile sınırlıdır. Dönüştürücü (`Composer.restyle`) yalnız seçili görselin türünü ve alanlarını değiştirir. Görselin kimliği, konumu, boyutu, filtreleri ve biçimi korunur. Alanlar değişmediyse kullanıcının başlığı kalır. Bugünkü görselle aynı veya birbirinin aynısı seçenekler atılır. Görseldeki ölçülerden birini düşüren seçenek de atılır; istek “kaldır”, “çıkar”, “sadece” gibi bir sözcük içeriyorsa düşürmeye izin verilir. İstek kutusu isteğe bağlıdır (“Bunu yıllara göre karşılaştır”).
 
 ### Web ve Desktop
 
 Rapor tasarımcısı (`@floem/designer`) web editöründe ve Desktop'ta zaten ortak. Panel tasarımcının `host` nesnesine bir `assistant` bağdaştırıcısı ekler:
 
-* Web: `POST /api/workspaces/{wid}/ai/plan` oturumun erişebildiği model şemasıyla çalışır. Uygulanan sayfa mevcut taslak kaydıyla ve taslak revizyonuyla kaydedilir.
-* Desktop: `desktop_service` içinde `POST /ai/plan` açık `.floem` belgesinin modeliyle çalışır. Uygulanan sayfa `/document/report` ile belgeye yazılır. Ölçü önerisi `/document/dax/validate` ile denetlenir.
+* Web: `POST /api/report-drafts/{did}/ai/plan` taslağın anlam modeliyle çalışır ve çalışma alanında rapor yayımlama yetkisi (`CAN_PUBLISH`) ister. `GET /api/ai/status` ve `POST /api/ai/warm` model durumunu verir ve modeli belleğe almaya başlar. Uygulanan sayfa mevcut taslak kaydıyla ve taslak revizyonuyla kaydedilir. Sunucu yapılandırmayı yalnız `FLOEM_AI_CONFIG` ortam değişkeninden veya veri klasöründeki `floem-ai.json` dosyasından okur; dosya yoksa panel “kurulu değil” der ve uç 503 döner.
+* Web ölçü yazdırma: `POST /api/model-drafts/{did}/ai/measure` model taslağının o anki revizyonuyla çalışır ve çalışma alanında düzenleme yetkisi (`CAN_PUBLISH`) ister. İstekteki `revision` taslağın revizyonu değilse 409 döner. Öneri taslağa yazılmaz.
+* Desktop: `desktop_service` içinde `POST /ai/plan`, `POST /ai/measure`, `GET /ai/status`, `POST /ai/warm` açık `.floem` belgesinin modeliyle çalışır. Uygulanan sayfa tasarımcının olağan kaydıyla belgeye yazılır; önerilen ölçü formül çubuğunda kaydedilince belgeye girer. Yapılandırma `%LOCALAPPDATA%\FloemBI\floem-ai.json` dosyasındadır.
 
-Her Desktop kurulumunda GPU olmayabilir. Desktop bu yüzden iki kaynaktan birini kullanır: makinede kurulu yerel model veya oturum açılmış Floem BI sunucusunun Floem.ai ucu. İkinci yolda sunucuya belge verisi değil, yalnız istek ve model şemasındaki alan adları gider.
+`floem-ai.json` örneği:
+
+```json
+{"llama_server": "D:/FloemAI/runtime/vulkan/llama-server.exe",
+ "model": "D:/FloemAI/modeller/gemma-4-E4B-it-Q4_K_M.gguf",
+ "name": "gemma-4-e4b", "device": "auto", "port": 8874, "threads": 8, "context": 8192, "idle_minutes": 20}
+```
+
+Modele yalnız istek, açık sayfanın özeti ve seçilen alan ve ölçülerin adları, biçimleri ve ifadeleri gider; satır verisi gitmez. Ekran kartı olmayan Desktop kurulumu için sunucunun Floem.ai ucunu kullanma seçeneği sonraki aşamada değerlendirilecek.
 
 ### MCP
 
-`floem-mcp` iki taşımayla çalışır:
+`floem-mcp`, Floem araçlarını Model Context Protocol ile sunar. Kullanıcı kendi MCP istemcisini (örneğin kendi aboneliğiyle Claude Desktop veya Claude Code) Floem'a bağlar; Floem bunun için API anahtarı satın almaz.
 
-* **stdio**: Desktop açık belgesiyle çalışır. Araçlar `desktop_service` uçlarını çağırır.
-* **Streamable HTTP**: bi.floem'da çalışma alanına bağlanır. Kimlik doğrulama [Geliştirici API v1](gelistirici-api-v1.md) servis anahtarıyla yapılır. Kullanıcı yetkisi ve RLS aynen uygulanır.
+Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır, ancak Windows'ta PSF lisanslı `pywin32` paketini zorunlu bağımlılık olarak çeker. PSF izin listesinde yok. Bu yüzden protokolün sunucu tarafı (JSON-RPC 2.0, `initialize`, `ping`, `tools/list`, `tools/call`) `src/floem_bi/mcp/protocol.py` içinde standart kütüphane ve pydantic ile yazıldı; yeni bağımlılık yoktur. Not: `pydantic` üzerinden gelen `typing_extensions` de PSF-2.0 lisanslıdır ve bugün ürünle birlikte dağıtılıyor.
+
+**Desktop (stdio, A3'ün ilk parçası, çalışıyor).** MCP istemcisi sunucuyu kendisi başlatır ve tek bir `.floem` dosyası verir:
+
+```json
+{"mcpServers": {"floem": {"command": "python", "args": ["-m", "floem_bi.mcp", "--dosya", "C:/Raporlar/Satis.floem"]}}}
+```
+
+* Sunucu dosyayı geçici bir klasöre kopyalayıp okur. Asıl dosyaya ve açık Desktop penceresine yazmaz, ağ portu açmaz, Desktop servisinin oturum anahtarına ihtiyaç duymaz. Dosya Desktop'ta kaydedilince bir sonraki çağrıda yeniden açılır.
+* Hangi dosyanın dış istemciye açılacağını kullanıcı istemci yapılandırmasında kendisi yazar; ayrı bir açma ayarı gerekmez.
+* Her araç çağrısı `%LOCALAPPDATA%\FloemBI\mcp-denetim.jsonl` dosyasına zaman, dosya, araç, sonuç ve argümanlarla kaydedilir.
+* Dosyadaki RLS rolleri uygulanmaz; `.floem` dosyasını açabilen kullanıcı bütün veriyi zaten görür.
 
 | Araç | Karşılığı |
 |---|---|
-| `model_semasi` | Tablolar, alanlar, ölçüler, ilişkiler |
-| `sorgu` | `semantic.query` (en fazla 1000 satır) |
+| `model_semasi` | Tablolar, sütunlar ve türleri, ölçüler (istenirse FDX ifadeleri), ilişkiler |
+| `sorgu` | Ölçüleri kırılım alanlarına göre hesaplar; filtre ve sıralama alır, en fazla 1000 satır |
+| `olcu_dogrula` | FDX ifadesini derleyiciyle denetler; istenirse filtresiz değerini hesaplar |
+| `rapor_ozeti` | Rapor sayfaları ve görsellerin tür, alan ve ölçüleri |
+
+Yazma araçları (sayfa planı uygulama, ölçü ekleme) henüz yok. Açık Desktop penceresi belgeyi bellekte tuttuğu için dışarıdan yazılan değişiklik pencerenin bir sonraki kaydında ezilir; önce Desktop'a dış değişikliği alma veya öneri kutusu eklenmeli.
+
+**bi.floem (Streamable HTTP, karar bekliyor).** Plan, aynı çekirdeği sunucuda `/mcp` ucunda sunmak ve kullanıcının yetkisi ile RLS'yi aynen uygulamaktı. Ancak [Geliştirici API v1](gelistirici-api-v1.md) servis anahtarları tek bir hazırlanmış veri kümesine ve okuma işlemlerine bağlıdır, bir kullanıcı kimliği taşımaz. Taslak açma, sayfa uygulama ve yayımlama gibi araçlar için kullanıcı adına çalışan, süreli ve iptal edilebilir kişisel erişim anahtarı gerekir. Kurum düzeyinde MCP'yi açıp kapatma ayarı da bu uçla birlikte gelir.
+
+| Araç (planlanan) | Karşılığı |
+|---|---|
+| `model_semasi`, `sorgu`, `olcu_dogrula` | Desktop araçlarının sunucu karşılıkları, kullanıcı RLS'siyle |
 | `taslak_ac`, `taslak_olustur` | `draft.open`, `draft.create` |
 | `sayfa_plani_uygula` | Plan → dönüştürücü → taslak |
-| `olcu_dogrula` | `model.validate` veya `/document/dax/validate` |
 | `taslak_yayimla` | `draft.publish` (ayrı onay ister) |
 | `uygulamalar`, `uygulama_guncelle` | `/api/workspaces/{wid}/app` |
-
-MCP, kullanıcının kendi MCP istemcisini (örneğin kendi aboneliğiyle Claude Desktop veya Claude Code) Floem'a bağlamasını sağlar. Floem bunun için API anahtarı satın almaz. Yerel model de aynı araçları kullanır.
-
-Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır. Ancak Windows'ta PSF lisanslı `pywin32` paketini zorunlu bağımlılık olarak çeker. PSF izin listesinde yok. Bu yüzden önerilen yol, protokolün sunucu tarafını (JSON-RPC 2.0, `initialize`, `tools/list`, `tools/call`) mevcut FastAPI üzerinde kendimiz yazmak, SDK'yı yalnız geliştirme ortamında test istemcisi olarak kullanmaktır. Not: `pydantic` üzerinden gelen `typing_extensions` de PSF-2.0 lisanslıdır ve bugün ürünle birlikte dağıtılıyor.
 
 ## Yetenekler ve aşamalar
 
@@ -138,11 +186,76 @@ Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır. Ancak Windows'ta PSF l
 
 Her aşama `research/floem-ai/vakalar.json` vakalarıyla ölçülür. Yeni yetenek kendi vakalarını ekler. Bir model veya istem değişikliği, önceki sonuçları düşürmeden kabul edilmez.
 
+### A1 durumu (19.12.2026)
+
+A1 web editöründe ve Desktop'ta çalışıyor. Rapor tasarımcısının araç çubuğundaki **✦ Floem.ai** düğmesi paneli açar.
+
+Ürün akışı tam SAP B1 modeliyle ölçüldü ([sonuçlar](../research/floem-ai/README.md#a1-ürün-değerlendirmesi-19122026)). Gemma 4 E4B, RTX 3050 üzerinde şu sonuçları verdi:
+
+| Görev | Doğru | Ortanca süre | En uzun süre |
+|---|---|---|---|
+| Sayfa tasarımı | 14/14 | 24 sn | 33 sn |
+| Düzenleme | 12/12 | 12 sn | 19 sn |
+
+Modelin soğuk açılışı 11 sn sürüyor. Panel açılınca model belleğe alınmaya başlar.
+
+Testler:
+- `tests/test_floem_ai.py`:
+  - Bağlam seçici, şemalar, dönüştürücü kuralları ve düzenleme işlemleri.
+  - Web ucu için yetki, kurulu değil durumu ve 429.
+  - Desktop ucu için token, örtük ölçüler ve düzenleme.
+- `tests/ui/floem-ai.mjs`: Edge ile panel akışı. Sahte modelle sayfa önerisi, Uygula, düzenleme, Geri al ve bayat öneri koruması denenir.
+
+A1'de kalanlar:
+- Canlı sunucuya kurulum. Sunucunun veri klasörüne `floem-ai.json`, model dosyası ve `llama-server` gerekir.
+- GPU'suz Desktop için sunucu ucu seçeneği.
+- Görülmemiş ikinci bir vaka setiyle yeniden ölçüm.
+
+### A2 durumu (19.12.2026)
+
+A2 web editöründe ve Desktop'ta çalışıyor:
+- Web: model taslağında **FDX ölçüleri** sekmesindeki **✦ Floem.ai ile ölçü yaz** düğmesi.
+- Desktop: formül çubuğundaki **✦** düğmesi.
+- Görsel önerisi: rapor tasarımcısındaki Floem.ai panelinde **Görsel öner** kipi.
+
+Gemma 4 E4B, RTX 3050 üzerinde tam SAP B1 modeliyle şu sonuçları verdi ([sonuçlar](../research/floem-ai/README.md#a2-ürün-değerlendirmesi-19122026)):
+
+| Görev | Doğru | Ortanca süre | En uzun süre |
+|---|---|---|---|
+| Ölçü yazdırma | 15/16 | 19 sn | 20 sn |
+| Görsel önerisi | 8/8 | 29 sn | 32 sn |
+
+Kalan hata X16'dır: model, satış siparişi oranının paydasına satınalma siparişini koydu. Öneri bu durumda “farklı olgu tabloları” uyarısıyla gelir.
+
+Testler:
+- `tests/test_floem_ai.py`:
+  - Ölçü istemi, tek düzeltme turu, ad çakışması ve soru.
+  - Kendine ve döngüyle başvuran düzenleme.
+  - Tarih tablosu onarımı ve düzenlenen ölçünün adını koruması.
+  - Yinelenen ölçü ve karışık olgu uyarıları.
+  - Görsel önerisinin yalnız seçili görseli değiştirmesi ve ölçüleri koruması.
+  - Web ucunda yetki, revizyon ve kurulu değil durumu; Desktop ucu.
+- `tests/ui/floem-ai.mjs`: Edge ile **Görsel öner**, seçenek uygulama, model düzenleyicide ölçü yazdırma, **Önceki ifadeye dön** ve kaydetme.
+
+A2'de kalanlar:
+- Ölçü vakalarının örnek veri üzerinde beklenen değerle karşılaştırılması. Bugünkü kontroller ifadenin yapısına bakıyor; büyüme yüzdesi hatası ancak çıktılar okunarak bulundu.
+- Görülmemiş ikinci bir vaka seti.
+
+### A3 durumu (19.12.2026)
+
+A3'ün ilk parçası çalışıyor: Desktop için stdio MCP sunucusu (`python -m floem_bi.mcp --dosya X.floem`). Protokol çekirdeği, dört okuma aracı ve denetim kaydı vardır (yukarıda “MCP”). `tests/test_floem_mcp.py` protokolü ve gerçek bir `.floem` dosyasıyla alt süreç üzerinden araç çağrılarını dener.
+
+A3'te karar bekleyenler:
+- bi.floem HTTP ucu için kullanıcı adına çalışan kişisel erişim anahtarı ve kurum düzeyinde açma kapama ayarı.
+- Desktop yazma araçları. Önce Desktop'ın dışarıdan gelen değişikliği alması veya öneri olarak göstermesi gerekir.
+
 ## Riskler
 
 1. Küçük modelin bağlam penceresi büyük modeli taşımaz. Bağlam seçici yanlış alanı dışarıda bırakırsa doğru plan mümkün olmaz. Seçicinin kendisi de vakalarla ölçülmelidir.
 2. Yinelenen ölçüler (“Net satış” ile “Yerel net satış · satır” gibi) modeli kararsız bırakır. Paket modellerinde açıklama ve tercih edilen ad gerekir.
 3. Tek GPU'da tek istek işlenir. Aynı anda gelen istekler kuyruğa girer veya 429 alır. Canlı sunucu ile model aynı makinede çalıştığında rapor sorgularıyla CPU paylaşılır.
 4. NVIDIA sürücüsü 472.12 CUDA 12 derlemelerini çalıştırmıyor. Vulkan derlemesi çalışıyor. Sürücü güncellenirse CUDA derlemesi denenebilir.
-5. Model araştırmasındaki ikinci istem ilk sonuçlar görüldükten sonra yazıldı. Üretime geçmeden önce yeni bir vaka seti ve alan adları farklı ikinci bir modelle sonuç yeniden doğrulanmalı.
+5. Model araştırmasındaki ikinci istem ile A1 ve A2 istem düzeltmeleri aynı vakaların hataları görülerek yazıldı. Üretime geçmeden önce yeni bir vaka seti ve alan adları farklı ikinci bir modelle sonuç yeniden doğrulanmalı.
 6. Kullanıcının istemi ve model alan adları yerel modelde kalır, dışarı çıkmaz. MCP ile dış istemci bağlandığında ise şema ve sorgu sonucu o istemcinin sağlayıcısına gider. Bu, kurum ayarıyla açılıp kapanmalıdır.
+7. Model modelde olmayan veriyi (ör. bölge müdürü hedefi) hâlâ ilgisiz bir ölçüyle karşılayabiliyor. Ürün bunu yalnız kavram uyarısıyla gösteriyor; kullanıcı uyarıyı okumadan uygularsa yanlış görsel sayfaya girer.
+8. Gemma 4, `enable_thinking: false` verildiği hâlde zor isteklerde düşünebiliyor. Bu yüzden `llama-server` `--reasoning off --reasoning-budget 0` ile açılıyor. llama.cpp sürümü değişince bu bayraklar yeniden denetlenmeli.
