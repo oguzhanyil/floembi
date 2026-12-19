@@ -54,7 +54,8 @@ flowchart LR
 |---|---|---|
 | Çıkarım çalışma zamanı | `llama-server` sürecini ilk istekte veya panel açılınca başlatır, `/v1/models` ile sağlığını izler, boşta kalınca (varsayılan 20 dk) kapatır. `--list-devices` çıktısından tümleşik olmayan en büyük ekran kartını seçer, yoksa CPU'da çalışır. Yalnız 127.0.0.1 ve her açılışta üretilen anahtar dosyasıyla dinler. Windows iş nesnesiyle üst süreç kapanınca model süreci de kapanır. Aynı anda tek istek işlenir, bekleyen istek 120 sn sonra 429 alır. Yapılandırma `floem-ai.json` dosyasındadır. | `ai/runtime.py`; sunucu ve Desktop aynı sınıfı kullanır |
 | `floem_bi.ai` çekirdeği | Yönlendirme, bağlam seçimi, istem, şema, doğrulama ve dönüştürme. Sunucu ve Desktop aynı Python paketini kullanır. | `src/floem_bi/ai/` |
-| Yönlendirici | Panelde dört kip vardır: Otomatik, Yeni sayfa, Düzenle ve Görsel öner. Otomatik kipte sayfada veri görseli yoksa veya istek “yeni sayfa” diyorsa yeni sayfa, değilse düzenleme seçilir. Görsel öner seçili görsel ister. Ölçü yazdırma panelde değil, model düzenleyicide ve Desktop formül çubuğundadır. `soru` görevi A4'te eklenir. | `ai/service.py` (`route`) |
+| Yönlendirici | Panelde beş kip vardır: Otomatik, Soru sor, Yeni sayfa, Düzenle ve Görsel öner. Otomatik kipte soru cümlesi (soru eki veya sözcüğü, “en çok”, “geçen yıla göre” gibi) ve tasarım sözcüğü (grafik, ekle, sayfa…) içermeyen istek yanıtlanır; sayfada veri görseli yoksa veya istek “yeni sayfa” diyorsa yeni sayfa, değilse düzenleme seçilir. Görsel öner seçili görsel ister. Ölçü yazdırma panelde değil, model düzenleyicide ve Desktop formül çubuğundadır. | `ai/service.py` (`route`) |
+| Soru yanıtlayıcı | Soruyu sorgu planına çeviren model çağrısı, dönem çözümü, değer eşleme, motor sorgusu ve şablonlu yanıt metni (aşağıda “Soru, KPI ve dönemsel karşılaştırma”). | `ai/question.py`, `ai/periods.py`, `ai/numbers.py` |
 | Bağlam seçici | Modeldeki alan ve ölçülerden isteğe ilgili olanları seçer (en çok 60 alan, 45 ölçü). Türkçe kök eşleme, eş anlamlılar (müşteri → muhatap, ürün → kalem) ve istekte adıyla geçen ölçülere ek puan kullanır. Aynı ifadeye sahip yinelenen ölçüleri tek ada indirir (SAP B1: 239 → 235). İstekte adı birebir geçen ölçüler istemde ayrıca belirtilir. Hiç ölçüsü olmayan modelde (yeni içe aktarılmış Desktop belgesi) sayısal sütunlar “Toplam X” örtük ölçüsü olur. | `ai/catalog.py`, `ai/text.py` |
 | Plan şeması ve istem | Görsel türü, kategori, değer, seri ve dilimleyici alanları seçilen adlarla `enum` olarak sınırlanır. Model şemanın dışında bir ad yazamaz. İstem sürümü yanıtta döner (`prompt`). | `ai/prompts.py` |
 | Kavram denetimi | İstekteki veri kavramlarından (ör. hedef, maaş, departman) modelin ad ve açıklamalarında karşılığı olmayanlar öneriye uyarı olarak eklenir. Öneri engellenmez; kullanıcı uyarıyı görüp uygulamamayı seçer. Engellemek, eş anlamlısı sözlükte olmayan geçerli istekleri de durduruyordu. | `ai/catalog.py` (`missing_concepts`) |
@@ -119,12 +120,39 @@ Model ölçünün adını, FDX ifadesini, biçimini ve kısa açıklamasını ş
 
 Panelde **Görsel öner** kipi seçili görsel için en çok üç seçenek getirir. Model her seçenek için önce kısa bir gerekçe, sonra tür, kategori, seri ve değer yazar. Alanlar sayfa planındaki gibi `enum` ile sınırlıdır. Dönüştürücü (`Composer.restyle`) yalnız seçili görselin türünü ve alanlarını değiştirir. Görselin kimliği, konumu, boyutu, filtreleri ve biçimi korunur. Alanlar değişmediyse kullanıcının başlığı kalır. Bugünkü görselle aynı veya birbirinin aynısı seçenekler atılır. Görseldeki ölçülerden birini düşüren seçenek de atılır; istek “kaldır”, “çıkar”, “sadece” gibi bir sözcük içeriyorsa düşürmeye izin verilir. İstek kutusu isteğe bağlıdır (“Bunu yıllara göre karşılaştır”).
 
+### Soru, KPI ve dönemsel karşılaştırma
+
+“Bu yıl net satış geçen yıla göre nasıl?” gibi bir soruda model yalnız sorgu planı yazar:
+
+```json
+{"karar": "yanit", "soru": "", "olculer": ["Net satış"], "kirilim": [], "filtreler": [],
+ "donem": "bu_yil", "yil": 0, "ceyrek": 0, "ay": 0, "karsilastirma": "gecen_yil", "siralama": "yok", "adet": 0}
+```
+
+* Ölçü ve kırılım adları sayfa planındaki gibi `enum` ile sınırlıdır. Değer filtresinin alanı tarih tablosu dışındaki alanlardır; değeri model soruda yazıldığı gibi yazar (“Almanya”).
+* Dönemler: `tum`, `bu_yil`, `gecen_yil`, `yil` (yıl ile), `bu_ceyrek`, `gecen_ceyrek`, `ceyrek` (çeyrek ve isteğe bağlı yıl), `bu_ay`, `gecen_ay`, `ay` (ay ve isteğe bağlı yıl), `son_3_ay`, `son_6_ay`, `son_12_ay`, `yil_basindan_beri`. Karşılaştırma: `yok`, `onceki_donem`, `gecen_yil`. Sıralama: `en_yuksek` veya `en_dusuk` ve `adet` (söylenmemişse 5).
+* Tarih tablosu olmayan modelde şema yalnız `tum` ve `yok` değerlerine izin verir; yanıtta “dönem uygulanmadı” uyarısı çıkar.
+* Plan modelden gelince iki bilinen kayma belirlenimci olarak düzeltilir (`tidy_plan`). Kullanıcı bir ölçüyü adıyla söylemişse ama model bu adı içeren daha uzun adlı bir ölçüyü seçmişse, söylenen ölçü kullanılır. Örneğin “brüt kâr marjı” sorusunda [Muhasebe brüt kâr marjı] yerine [Brüt kâr marjı] seçilir. Dönem `yil` veya `tum` gelip ay ya da çeyrek de verildiyse en dar dönem alınır.
+
+Hesap (`ai/question.py`, model çağrılmaz):
+
+* **Son tarih.** Göreli dönemler bugüne değil, ilk ölçünün verisi olan son tarihe göre çözülür (son tarih bugünden sonraysa bugün). Desktop'ta içe aktarılmış veri çoğu zaman günü gerisinden gelir; “bu yıl” verinin son yılıdır. Yanıtta “Göreli dönem verideki son tarihe (15 Haziran 2026) göre belirlendi.” notu çıkar.
+* **Aynı gün aralığı.** İçinde bulunulan dönem eksikse (yıl 15 Haziran'da bitiyor) aralık son tarihte kesilir. Önceki dönem modelde tanımlı olmayan bir ifadeyle aynı sorguda hesaplanır: `CALCULATE([Net satış], DATEADD(Tarih[Tarih], -1, YEAR))`. DATEADD aralığı kaydırdığı için 1 Ocak–15 Haziran 2026, 1 Ocak–15 Haziran 2025 ile karşılaştırılır, eksik yıl tam yılla değil. Önceki dönem adımı dönemden gelir: yıl ve yılbaşından beri 1 yıl, çeyrek 1 çeyrek, ay 1 ay, son 3 ay 3 ay. Aylara göre kırılımda her ay kendi geçen yıl ayıyla karşılaştırılır.
+* **Değer eşleme.** Filtre değeri alanın gerçek değerlerine eşlenir (en çok 30.000 farklı değer): büyük-küçük harf ve Türkçe karakter farkı önemsizdir; tek aday varsa parça eşleşme (“Berlin” → “Berlin GmbH”) ve yazım hatası kabul edilir ve yanıtta not düşülür. Birden çok aday varsa veya değer yoksa hesap yapılmaz, kullanıcıya adaylar gösterilip sorulur.
+* **Uyarılar.** Ölçü tarih tablosuna ilişkiyle bağlı bir tablodan gelmiyorsa dönem filtresinin onu etkilemeyebileceği söylenir. Sorudaki veri kavramı modelin adlarında yoksa A1'deki kavram uyarısı gösterilir; filtre değerleri bu denetimden çıkarılır.
+* **Yanıt metni.** Sayılar ölçünün biçimiyle Türkçe yazılır (rapor görsellerinin `formatValue` kurallarıyla aynı). Değişim yüzde olarak, oran biçimli ölçülerde (`0.0%`) puan olarak verilir. Cümleler sabit kalıplardır: “Net satış: 20.419,00 (1 Ocak–15 Haziran 2026). 1 Ocak–15 Haziran 2025 dönemine göre %8,8 arttı (18.761,00).” Kırılımlı yanıtta en yüksek ve en düşük satır, sıralamada ilk N, karşılaştırmada en büyük artış ve düşüş yazılır. Eşit değerlerde sıra kırılım alanına göredir.
+* **KPI ve tablo.** Panel tek değerli yanıtı KPI kutusu (değer, önceki dönem, değişim oku), kırılımlı yanıtı en çok 50 satırlık tablo ve toplam satırıyla gösterir.
+* **Sayfaya ekleme.** **Görsel olarak sayfaya ekle** yanıtı açık sayfanın boş yerine ekler ve tasarım geçmişine tek adım olarak girer: tek değer kart (çok ölçüde çok satırlı kart), sıralama ilk N ayarlı çubuk grafiği, en düşükler artan sıralı tablo, zaman kırılımı çizgi grafiği, iki kırılım tablo. Görselin filtresi yanıtın dönemi ve değer filtreleridir. Karşılaştırmada yeni ölçü tanımlanmaz; aynı görsel önceki dönemin filtresiyle bir kez daha eklenir.
+
+Gizlilik: modele soru ve seçilen adlar gider; satır verisi ve hesaplanan sayılar gitmez. Desktop'ta hesap açık belgede, web'de sunucu motorunda kullanıcının RLS rolleriyle yapılır; değer eşleme de aynı yoldan geçer ve kullanıcının göremediği değerleri aday olarak görmez.
+
 ### Web ve Desktop
 
 Rapor tasarımcısı (`@floem/designer`) web editöründe ve Desktop'ta zaten ortak. Panel tasarımcının `host` nesnesine bir `assistant` bağdaştırıcısı ekler:
 
 * Web: `POST /api/report-drafts/{did}/ai/plan` taslağın anlam modeliyle çalışır ve çalışma alanında rapor yayımlama yetkisi (`CAN_PUBLISH`) ister. `GET /api/ai/status` ve `POST /api/ai/warm` model durumunu verir ve modeli belleğe almaya başlar. Uygulanan sayfa mevcut taslak kaydıyla ve taslak revizyonuyla kaydedilir. Sunucu yapılandırmayı yalnız `FLOEM_AI_CONFIG` ortam değişkeninden veya veri klasöründeki `floem-ai.json` dosyasından okur; dosya yoksa panel “kurulu değil” der ve uç 503 döner.
 * Web ölçü yazdırma: `POST /api/model-drafts/{did}/ai/measure` model taslağının o anki revizyonuyla çalışır ve çalışma alanında düzenleme yetkisi (`CAN_PUBLISH`) ister. İstekteki `revision` taslağın revizyonu değilse 409 döner. Öneri taslağa yazılmaz.
+* Soru (`mode: "ask"` veya Otomatik kipte soru cümlesi) aynı `ai/plan` uçlarından geçer. Web'de hesap `query_context` ile taslağın anlam modelinde, kullanıcının rolü ve RLS filtreleriyle yapılır.
 * Desktop: `desktop_service` içinde `POST /ai/plan`, `POST /ai/measure`, `GET /ai/status`, `POST /ai/warm` açık `.floem` belgesinin modeliyle çalışır. Uygulanan sayfa tasarımcının olağan kaydıyla belgeye yazılır; önerilen ölçü formül çubuğunda kaydedilince belgeye girer. Yapılandırma `%LOCALAPPDATA%\FloemBI\floem-ai.json` dosyasındadır.
 
 **Şimdilik yalnız Desktop (19.12.2026 kararı).** Floem.ai şimdilik Desktop'ta, kullanıcının kendi ekran kartında çalışır. Canlı sunucuya model kurulmaz. Web editörü `GET /api/ai/status` yanıtı `unconfigured` ise **✦ Floem.ai** ve **✦ Floem.ai ile ölçü yaz** düğmelerini göstermez. Sunucuya ileride `floem-ai.json` konursa düğmeler sayfa yenilenince görünür; uçlar ve testler yerinde kalır.
@@ -162,6 +190,7 @@ Resmi MCP Python SDK'sı (`mcp` 2.3.0) MIT lisanslıdır, ancak Windows'ta PSF l
 | `sorgu` | Ölçüleri kırılım alanlarına göre hesaplar; filtre ve sıralama alır, en fazla 1000 satır |
 | `olcu_dogrula` | FDX ifadesini derleyiciyle denetler; istenirse filtresiz değerini hesaplar |
 | `rapor_ozeti` | Rapor sayfaları ve görsellerin tür, alan ve ölçüleri |
+| `donem_analizi` | A4 soru planıyla (ölçü, kırılım, değer filtresi, dönem, karşılaştırma, sıralama) hesap. Göreli dönem verideki son tarihe göre çözülür, eksik dönem aynı gün aralığıyla karşılaştırılır; yanıt metni, KPI ve tablo Türkçe biçimlenmiş döner. Dil modeli çağırmaz. |
 | `olcu_ekle` (`--yazma`) | Yeni ölçü. İfade derlenmezse veya ad kullanılıyorsa hiçbir şey yazılmaz. Aynı ifadeli ölçü ya da farklı olgu tablolarını karıştıran ifade için A2'deki uyarılar döner. |
 | `olcu_guncelle` (`--yazma`) | İfade, ad, biçim veya açıklama. Yeniden adlandırmada ölçüyü kullanan ölçüler ve görseller de güncellenir. Önceki değerler yanıtta döner. |
 | `sayfa_ekle` (`--yazma`) | A1 sayfa planıyla (başlık, görseller, dilimleyiciler) yeni sayfa. Yerleşimi ve kimlikleri A1'in dönüştürücüsü belirler. Modelde olmayan adlar plandan çıkarılır ve uyarı olarak döner. Mevcut sayfalara dokunulmaz. |
@@ -273,6 +302,33 @@ Bu işte bulunan ve düzeltilen eski hata: Desktop'un üretim derlemesi (`npm ru
 A3'te kalan:
 - bi.floem HTTP ucu. Floem.ai şimdilik yalnız Desktop'ta çalıştığı için ertelendi; açılırsa kullanıcı adına çalışan kişisel erişim anahtarı ve kurum düzeyinde açma kapama ayarı gerekir.
 
+### A4 durumu (19.12.2026)
+
+A4 Desktop'ta ve web editöründe çalışıyor:
+- Floem.ai panelinde **Soru sor** kipi var. **Otomatik** kip, soru cümlelerini de buraya yönlendiriyor.
+- Yanıt KPI kutusu ya da tablo olarak gösteriliyor. **Görsel olarak sayfaya ekle** düğmesi var.
+- MCP sunucusunda salt okunur `donem_analizi` aracı var. Bu araç dış istemcinin yazdığı planı aynı hesapla yanıtlar.
+
+Gemma 4 E4B, RTX 3050 üzerinde tam SAP B1 modeliyle 25 vakanın 25'inde doğru planı verdi. Ortanca süre 17 sn, en uzun süre 23 sn ([sonuçlar](../research/floem-ai/README.md#a4-ürün-değerlendirmesi-19122026)). Bu sonuç vakaların hataları görülerek yapılan düzeltmelerden sonra alındı. İlk koşu 21/24'tü.
+
+Testler:
+- `tests/test_floem_ai_soru.py`:
+  - Sayı biçimi ve dönem çözümü (son tarih, aynı gün aralığı, önceki dönem).
+  - Yönlendirici, plan düzeltmesi ve soru sözcüklerinin kavram denetiminden çıkması.
+  - Sayıların SQL ile karşılaştırılması: tek değer, sıralama, değer eşleme, satır başına karşılaştırma, tarih alanı filtresinin döneme çevrilmesi.
+  - Tarihe bağlı olmayan ölçü ve tarih tablosu olmayan model uyarıları.
+  - Sayfaya eklenen görsellerin aynı sayıları göstermesi.
+  - Soru kipinde şema `enum` kısıtları ve `karar: soru` durumu.
+  - Desktop ve web uçları. Web ucunun yanıtı, aynı kullanıcıyla taslağın sorgu ucundan dönen sonuçla karşılaştırılır.
+- `tests/test_floem_mcp.py`: `donem_analizi` aracının kaydedilmiş dosyadan yanıtı (SQL ile karşılaştırma), belirsiz değerde soru ve şema dışı anahtarın reddi.
+- `tests/ui/floem-ai.mjs`: Edge ile **Otomatik** kipte soru, yanıt tablosu, **Görsel olarak sayfaya ekle** ve **Geri al**.
+
+A4'te kalanlar:
+- Görülmemiş ikinci bir vaka seti, alan adları farklı ikinci bir modelle.
+- Gerçek müşteri verisinde yanıt hesap süresinin ölçülmesi.
+- RLS rolü olan bir kullanıcıyla web ucu testi. Kod aynı `query_context` yolunu kullanıyor, ama bu durum ayrıca test edilmedi.
+- Modelde olmayan veri sorulduğunda modelin ilgisiz ölçüyle yanıt vermesi (S23). Bugün yalnız kavram uyarısı var. Uyarı çıkan yanıtta hesabı yapmadan önce kullanıcıya onay sormak bir seçenek.
+
 ## Riskler
 
 1. Küçük modelin bağlam penceresi büyük modeli taşımaz. Bağlam seçici yanlış alanı dışarıda bırakırsa doğru plan mümkün olmaz. Seçicinin kendisi de vakalarla ölçülmelidir.
@@ -283,3 +339,7 @@ A3'te kalan:
 6. Kullanıcının istemi ve model alan adları yerel modelde kalır, dışarı çıkmaz. MCP ile dış istemci bağlandığında ise şema ve sorgu sonucu o istemcinin sağlayıcısına gider. Bu, kurum ayarıyla açılıp kapanmalıdır.
 7. Model modelde olmayan veriyi (ör. bölge müdürü hedefi) hâlâ ilgisiz bir ölçüyle karşılayabiliyor. Ürün bunu yalnız kavram uyarısıyla gösteriyor; kullanıcı uyarıyı okumadan uygularsa yanlış görsel sayfaya girer.
 8. Gemma 4, `enable_thinking: false` verildiği hâlde zor isteklerde düşünebiliyor. Bu yüzden `llama-server` `--reasoning off --reasoning-budget 0` ile açılıyor. llama.cpp sürümü değişince bu bayraklar yeniden denetlenmeli.
+9. Soru yanıtlayıcıda göreli dönem (bu yıl, geçen ay) ilk ölçünün verideki son tarihine göre belirlenir. Farklı tarihlere kadar yüklenmiş iki ölçü birlikte sorulursa ikinci ölçü de ilkinin dönemiyle hesaplanır. Yanıt bunu not olarak yazar, ama kullanıcı notu okumayabilir.
+10. Karşılaştırmalı yanıt sayfaya iki görsel olarak eklenir; her biri sabit tarih filtresi taşır. Sayfadaki tarih dilimleyicisi bu filtrelerle kesişir, kullanıcı dilimleyiciyi değiştirince görseller boş görünebilir.
+11. Filtre değeri eşleştirme bir alanın en çok 30.000 farklı değerini okur. Daha büyük alanlarda (ör. belge numarası) değer bulunamaz ve kullanıcıya soru sorulur.
+12. Soru planı yalnız yapısal olarak değerlendirildi (doğru ölçü, kırılım, dönem). Yanıttaki sayılar motorda hesaplandığı için doğrudur, ama yanlış seçilen ölçünün sayısı da doğru hesaplanmış görünür. Yanıt hangi ölçünün ve dönemin kullanıldığını her zaman başlıkta yazar.

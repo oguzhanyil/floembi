@@ -90,7 +90,7 @@ def test_stdio_server_reads_floem_file(floem_file, tmp_path):
     out = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
     assert sorted(out) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]              # bildirime yanıt yok
     assert out[1]["result"]["serverInfo"]["name"] == "floem-mcp"
-    assert [t["name"] for t in out[2]["result"]["tools"]] == ["model_semasi", "sorgu", "olcu_dogrula", "rapor_ozeti"]
+    assert [t["name"] for t in out[2]["result"]["tools"]] == ["model_semasi", "sorgu", "olcu_dogrula", "rapor_ozeti", "donem_analizi"]
     schema = out[3]["result"]["structuredContent"]
     inv1 = schema["tablolar"][0]
     assert inv1["ad"] == "INV1" and {"ad": "LineTotal", "tip": "decimal"} in inv1["sutunlar"]
@@ -244,3 +244,30 @@ def test_desktop_takes_external_change_electron(floem_file, tmp_path):
     """Gerçek Desktop penceresi, MCP alt sürecinin dosyaya yazdığını alır (apps/desktop önce derlenmiş olmalı)."""
     subprocess.run(["node", str(ROOT / "tests/ui/desktop-external.mjs"), floem_file.path, str(tmp_path / "izole")],
                    cwd=ROOT, check=True, timeout=240)
+
+
+def test_period_analysis_tool_answers_from_the_saved_file(tmp_path):
+    """donem_analizi: dil modeli olmadan Floem.ai soru planı; sayılar dosyanın verisinden, göreli dönem son tarihten."""
+    from contextlib import closing
+    from test_floem_ai_soru import fill_sales, money, total
+    from floem_bi.document import Document
+    from floem_bi.mcp.desktop import FloemFile, build_server
+    path = tmp_path / "Satış.floem"
+    with closing(Document.new(tmp_path / "belge")) as doc, closing(FloemFile(path)) as file:
+        fill_sales(doc)
+        doc.save(path)
+        server = build_server(file)
+        tools = {t["name"]: t for t in server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
+        assert tools["donem_analizi"]["annotations"]["readOnlyHint"] is True
+        assert "son_3_ay" in json.dumps(tools["donem_analizi"]["inputSchema"])
+        out = call(server, "donem_analizi", {"olculer": ["Net satış"], "donem": "bu_yil", "karsilastirma": "gecen_yil"})
+        data = out["structuredContent"]
+        assert not out["isError"] and data["durum"] == "yanit" and data["donem"] == "1 Ocak–15 Haziran 2026"
+        assert data["kpi"][0]["value"] == money(total(doc, "2026-01-01", "2026-06-15"))
+        assert data["kpi"][0]["previous"] == money(total(doc, "2025-01-01", "2025-06-15"))
+        out = call(server, "donem_analizi", {"olculer": ["Net satış"], "kirilim": ["Musteri[Ulke]"], "siralama": "en_yuksek", "adet": 1})
+        assert len(out["structuredContent"]["tablo"]["rows"]) == 1
+        out = call(server, "donem_analizi", {"olculer": ["Net satış"], "filtreler": [{"alan": "Musteri[Ad]", "deger": "paris"}]})
+        assert out["structuredContent"]["durum"] == "soru" and "Paris Moda" in out["structuredContent"]["yanit"]
+        bad = call(server, "donem_analizi", {"olculer": ["Net satış"], "donemm": "bu_yil"})
+        assert bad["isError"]                                              # yanlış yazılmış anahtar sessizce atlanmaz

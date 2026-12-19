@@ -704,7 +704,8 @@ def create_app(
         llm = local_model()
         if not llm:
             raise AiError(503, "ai_unconfigured", ai_unconfigured["message"])
-        return plan_report(doc().tanim, body, llm)
+        current = doc()
+        return plan_report(current.tanim, body, llm, current.run_expressions)
 
     @app.post("/ai/measure", dependencies=[Depends(auth)])
     def ai_measure(body: MeasureRequest):

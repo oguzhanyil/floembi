@@ -1703,7 +1703,7 @@ export interface ServiceCatalog {
   assets: {id: string; name: string; version: number; forecast_version: number | null}[];
 }
 
-export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection, AiStatus, AiPlanInput, AiPlanResult, AiVisualOption, AiMeasureInput, AiMeasureResult, DesignerAssistant } from "./assistant";
+export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection, AiStatus, AiPlanInput, AiPlanResult, AiVisualOption, AiAnswer, AiAnswerKpi, AiMeasureInput, AiMeasureResult, DesignerAssistant } from "./assistant";
 import type { AssistantPlanInput, AssistantPlan, AssistantOperations, AiStatus, AiPlanInput, AiPlanResult, AiMeasureInput, AiMeasureResult } from "./assistant";
 
 export class WebClient {

@@ -271,6 +271,11 @@ class Ready(Fake):
             o = props["oneriler"]["items"]["properties"]
             return {"oneriler": [{"gerekce": "Test", "tur": "line", "kategori": o["kategori"]["items"]["enum"][:1], "seri": [],
                                   "degerler": o["degerler"]["items"]["enum"][:1]}]}, {"seconds": 0.1}
+        if "olculer" in props:
+            fields = props["kirilim"]["items"]["enum"]
+            return {"karar": "yanit", "soru": "", "olculer": props["olculer"]["items"]["enum"][:1],
+                    "kirilim": [f for f in fields if f == "Bölge[Ad]"] or fields[:1], "filtreler": [], "donem": "tum",
+                    "yil": 0, "ceyrek": 0, "ay": 0, "karsilastirma": "yok", "siralama": "en_yuksek", "adet": 2}, {"seconds": 0.1}
         if "islemler" not in props:
             return self.plan, {"seconds": 0.1}
         ops = schema["properties"]["islemler"]["items"]["anyOf"]
@@ -295,8 +300,9 @@ def test_floem_ai_panel_real_browser(tmp_path, monkeypatch):
         submit(client, admin, publication(push_data(client, admin, 10)))
         with local_http(app) as url:
             subprocess.run(["node", str(ROOT / "tests/ui/floem-ai.mjs"), url], check=True, timeout=150)
-    assert len(llm.calls) == 6 and ": column " in llm.calls[2][0][-1]["content"]    # geri alınan sayfa yeniden görüldü
+    assert len(llm.calls) == 7 and ": column " in llm.calls[2][0][-1]["content"]    # geri alınan sayfa yeniden görüldü
     assert "Seçili görsel: " in llm.calls[3][0][-1]["content"] and "oneriler" in llm.calls[3][1]["properties"]
+    assert "olculer" in llm.calls[4][1]["properties"]                               # Otomatik kipte soru → yanıt
 
 
 def test_desktop_endpoints_plan_on_open_document(floem_file, monkeypatch):

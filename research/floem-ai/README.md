@@ -166,6 +166,37 @@ Sınırlar:
 - Kontroller ifadenin yapısına bakar, sonucun sayısal doğruluğunu ölçmez. X02'deki gibi derlenen ama yanlış hesaplayan ifadeler ancak çıktılar okunarak bulundu. Sonraki adımda ölçü vakaları örnek veri üzerinde beklenen değerle karşılaştırılmalı.
 - Görsel önerisinde “doğru” seçenek tek değildir; kontroller yalnız ilk seçeneğin makul olup olmadığına bakar.
 
+## A4 ürün değerlendirmesi (19.12.2026)
+
+[a4_degerlendir.py](a4_degerlendir.py), soruyu sorgu planına çevirme adımını (`floem_bi.ai.question.plan_question`) A1 ve A2 ile aynı düzende ölçer. Koşullar aynıdır: tam SAP B1 modeli, ürün istemi, Gemma 4 E4B, RTX 3050. Sayılar motorda hesaplandığı için değerlendirme yalnız planın kendisine bakar. Hesabın doğruluğu `tests/test_floem_ai_soru.py` içinde SQL ile karşılaştırılarak denetlenir.
+
+Vakalar ([vakalar-a4.json](vakalar-a4.json)) 25 sorudan oluşur:
+- **22 yanıtlanabilir soru.** Tek sayı, yıl, çeyrek, ay ve göreli dönem, geçen yıla ve önceki döneme göre karşılaştırma, ilk N ve en düşük N sıralaması, aylık ve yıllık kırılım, değer filtresi (“Almanya”, “Ankara”, muhatap türü “Müşteri”).
+- **3 olumsuz soru (S22, S23, S25).** Bunlar modelde olmayan veriyi sorar: kampanya dönüşümü, bölge müdürü hedefi, sosyal medya. Bu vakalarda planın `karar: soru` olması ya da ürünün eksik kavram uyarısı göstermesi beklenir.
+
+Bir yanıtlanabilir vaka şu koşullarda geçer:
+- Beklenen ölçü ya da aynı ifadeli kopyası planda olmalıdır.
+- Kırılım, dönem, yıl, ay, çeyrek, karşılaştırma ve sıralama doğru olmalıdır.
+- Filtre doğru alanda olmalı ve beklenen değeri içermelidir.
+
+| Koşu | Değişiklik | Doğru | Süre (ortanca / en uzun) |
+|---|---|---|---|
+| gemma-a4-1 | İlk ürün istemi | 21/24 | 20,5 / 25,1 sn |
+| **gemma-a4-2** | Satış fiilleri satış kavramına bağlandı, kesme işaretinden sonraki ek atıldı, plan sonrası belirlenimci düzeltme (`tidy_plan`) eklendi, S21 düzeltildi, S25 eklendi | **25/25** | **17,3 / 22,6 sn** |
+
+gemma-a4-1, koşudan sonra düzeltilen kontrollerle yeniden puanlandı. Koşu sırasında ekrana yazılan sonuç 20/24'tü; aradaki fark S21'den gelir. İstem metni iki koşuda aynıdır. Sürüm numarası, istemdeki aday ölçü listesini değiştiren seçim kodu için artırıldı.
+
+Hatalar ve düzeltmeleri:
+- **S08, “ne kadar sattık” satış ölçüsü bulamıyordu.** A4 başında “sattık”, “satan”, “satılan” genel sözcük listesine eklenmişti. Bu yüzden bağlam seçici [Net satış] ölçüsünü aday listesine hiç almadı ve model [Finansal hareket] ölçüsünü seçti. Bu fiiller artık eş anlam tablosunda “satış” kavramına bağlı. A1 vakalarından “En çok satan 10 ürünü listele” de daha önce stok ölçülerini getiriyordu, şimdi satış ölçülerini getiriyor. Aynı düzeltmede “Almanya'daki” gibi sözcüklerde kesme işaretinden sonraki ek de atılıyor. Daha önce “daki” eksik kavram sayılıyordu.
+- **S07, model adı söylenen ölçüyü değil daha uzun adlı bir ölçüyü seçti.** “Brüt kâr marjı” sorusunda model, istemdeki “adıyla geçen ölçü” kuralına rağmen [Muhasebe brüt kâr marjı] ölçüsünü seçti. Plan artık modelden geldikten sonra düzeltiliyor: kullanıcı yalnız kısa adı söylediyse ve planda o adı içeren daha uzun bir ölçü varsa, söylenen ölçü kullanılır.
+- **S16, “2025'in ilk çeyreği” için model `donem: yil` yazdı.** Model `ceyrek: 1` değerini doğru vermişti, ama dönem türünü `yil` bıraktı. Dönem `yil` veya `tum` iken ay ya da çeyrek de verildiyse artık en dar dönem alınıyor. Aynı soruda “çeyreğinde” sözcüğü de eksik kavram sayılıyordu. Genel sözcük denetimi artık ünsüz yumuşamasını (k→ğ) hesaba katıyor.
+- **S21'in beklentisi yanlıştı.** Vaka, “Ankara şubesindeki personel sayısı” verisini modelde yok sanıyordu. Oysa SAP B1 modelinde `Calisan[Sube]` alanı ve [Çalışan sayısı] ölçüsü var. Gemma iki koşuda da bu ölçüyü `Sube = Ankara` filtresiyle doğru seçti. Vaka yanıtlanabilir soruya çevrildi ve olumsuz vaka sayısı düşmesin diye S25 eklendi.
+
+Sınırlar:
+- Düzeltmeler bu vakaların hataları görülerek yapıldı. Bu yüzden 25/25 iyimser bir sonuçtur, görülmemiş bir vaka setiyle yeniden ölçülmelidir.
+- S23 yalnız ürünün uyarısı sayesinde geçiyor. Model “bölge müdürlerinin hedef gerçekleşme oranı” sorusunu [Üretim gerçekleşme oranı] ölçüsüyle ve muhatap türü kırılımıyla yanıtladı. Ürün yanıtı hesaplıyor, ama “bolge, mudurlerinin, hedef” için eksik kavram uyarısı gösteriyor. Kullanıcı uyarıyı okumazsa yanlış soruya doğru hesaplanmış bir sayı görür (dokümandaki risk 7 ve 12).
+- Soru isteminin süresi, A1'deki sayfa planından kısadır (ortanca 17 sn), çünkü plan küçüktür. Kullanıcının beklediği süreye motorun hesap süresi de eklenir: verideki son tarih için iki, toplam için bir sorgu; kırılım ve değer filtresi varsa birer sorgu daha. Bu süre değerlendirmeye dahil değildir ve gerçek müşteri verisinde ölçülmedi.
+
 ## Yeniden çalıştırma
 
 ```sh
@@ -190,6 +221,12 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a2_degerlendir
 
 # A2 ölçü kontrolleri değiştiğinde kayıtlı çıktıları yeniden puanla
 PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a2_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a2-3.json
+
+# Soru planı (A4); tek vaka için --vaka S07
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a4_degerlendir.py --ad gemma-a4-2
+
+# A4 kontrolleri değiştiğinde kayıtlı çıktıları yeniden puanla
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a4_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a4-2.json
 ```
 
 Sonuç dosyaları `sonuclar/` altındadır; her vakanın model çıktısı, kontrol sonuçları ve süresi kayıtlıdır.

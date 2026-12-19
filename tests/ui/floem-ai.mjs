@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 
-// Floem.ai: sahte yerel modelle sayfa önerisi, düzenleme, geri alma, bayat öneri koruması, görsel önerisi
-// ve model düzenleyicide ölçü yazdırma.
+// Floem.ai: sahte yerel modelle sayfa önerisi, düzenleme, geri alma, bayat öneri koruması, görsel önerisi,
+// soru yanıtı ve model düzenleyicide ölçü yazdırma.
 const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.FLOEM_TEST_BROWSER });
 const page = await (await browser.newContext({ viewport: { width: 1800, height: 1000 } })).newPage();
@@ -73,6 +73,23 @@ try {
   await pane.getByText(/^Uygulandı\. Çizgi grafiği/).waitFor();
   assert.deepEqual((await visuals()).find(v => v[0] === "line"), ["line", ["Ad"], ["Toplam"]]);
   await pane.getByText("Seçili görsel: " + column.id).waitFor();
+
+  // Soru: Otomatik kip soru cümlesini yanıtlar. Sayılar motordan gelir; yanıt görsel olarak eklenir ve geri alınır.
+  await pane.getByRole("radio", { name: "Otomatik" }).click();
+  await ask("En yüksek toplamı olan 2 bölge hangileri?");
+  const answer = pane.getByRole("region", { name: "Yanıt tablosu" });
+  await answer.waitFor();
+  assert.equal(await answer.locator("tbody tr").count(), 2);
+  assert.match(await pane.locator(".ai-answer").innerText(), /Toplam bakımından ilk 2 Bölge: /);
+  if (process.env.FLOEM_TEST_SHOTS) await page.screenshot({ path: process.env.FLOEM_TEST_SHOTS + "/floem-ai-answer.png" });
+  const before = await visuals();
+  await pane.getByRole("button", { name: "Görsel olarak sayfaya ekle", exact: true }).click();
+  await pane.getByText(/^Uygulandı\. Çubuk grafiği eklendi/).waitFor();
+  const added = await visuals();
+  assert.equal(added.length, before.length + 1);
+  assert.deepEqual(added.at(-1), ["bar", ["Ad"], ["Toplam"]]);
+  await pane.getByRole("button", { name: "Geri al", exact: true }).click();
+  assert.deepEqual(await visuals(), before);
 
   // Model düzenleyici: Floem.ai ölçüyü forma yazar, kaydetmez; Önceki ifadeye dön formu geri alır.
   const draftId = await page.evaluate(async () => {

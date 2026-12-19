@@ -22,11 +22,22 @@ kisa kisalt sade daha cevir degistir kaldir sil cikart yerine koy et etsin istiy
 gorsel gorseli gorseller gorselleri uygun secip sec secili secilen yonetici performans performansi gorunum ekran
 icinde arasinda gibi kadar sonra once ayni farkli sadece yalniz bana benim bizim tane olarak sekilde bicim bicimde
 yuzlerce binlerce onlarca birkac cesitli genel bilgi bilgileri durum durumu
+kac kaci kacinci nedir neydi nelerdir kim kimdir kimler hangisi hangileri artti azaldi artis azalis degisim degisti
+degismis seyretti seyir gidiyor gitti oldu olmus ulastik ulasti yaptik yapti yapan yapmis
+kestik kesilen kesti aya ayda aylarda ayin yila yilda yilin yilki ceyrekte donemde gunde haftada
 """.split())
 
 
+_SOFT = str.maketrans("bdg", "ptk")
+# Ekli biçimler ünsüz yumuşamasıyla da yakalanır: "çeyreğe", "çeyreğinde" ~ ceyrek.
+_GENEL_STEMS = [(g, g.translate(_SOFT)) for g in GENEL if len(g) >= 5]
+
+
 def generic(word: str) -> bool:
-    return word in GENEL or any(len(g) >= 5 and word.startswith(g) for g in GENEL)
+    if word in GENEL:
+        return True
+    soft = word.translate(_SOFT)
+    return any(word.startswith(g) or soft.startswith(h) for g, h in _GENEL_STEMS)
 
 # İstekte geçen sözcüğün modelde başka adla bulunabileceği yaygın ERP karşılıkları.
 ES_ANLAM = {
@@ -38,6 +49,10 @@ ES_ANLAM = {
     "ciro": ["satis", "gelir", "revenue", "sales"],
     "gelir": ["satis", "ciro", "revenue"],
     "satis": ["sales", "ciro"],
+    # "ne kadar sattık", "en çok satan", "satılan ürünler": fiil hâli satış kavramıdır.
+    "sattik": ["satis"],
+    "satan": ["satis"],
+    "satilan": ["satis"],
     "alis": ["satinalma", "purchase"],
     "satinalma": ["alis", "purchase"],
     "temsilci": ["eleman", "salesperson"],
@@ -74,6 +89,8 @@ def split_name(name: str) -> str:
 
 
 def words(text: str) -> list[str]:
+    # Kesme işaretinden sonraki ek kavram değildir: "Almanya'daki" → almanya.
+    text = re.sub(r"['’]\w+", "", text)
     return re.findall(r"[a-z0-9]+", normal(split_name(text)))
 
 
@@ -86,9 +103,6 @@ def content_words(text: str) -> list[str]:
         if w not in out:
             out.append(w)
     return out
-
-
-_SOFT = str.maketrans("bdg", "ptk")
 
 
 def same_stem(a: str, b: str) -> bool:

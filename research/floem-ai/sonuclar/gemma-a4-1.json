@@ -1,0 +1,628 @@
+{
+ "model": "gemma-4-e4b",
+ "istem": "a4-1",
+ "ozet": {
+  "dogru": 21,
+  "toplam": 24,
+  "ortanca_sn": 20.5,
+  "en_uzun_sn": 25.1
+ },
+ "sonuclar": [
+  {
+   "id": "S01",
+   "soru": "Bu yıl net satış ne kadar?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 20.5,
+   "cikti_jetonu": 125
+  },
+  {
+   "id": "S02",
+   "soru": "Net satış geçen yıla göre nasıl?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "gecen_yil",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 10.4,
+   "cikti_jetonu": 127
+  },
+  {
+   "id": "S03",
+   "soru": "Geçen ay net satış önceki aya göre arttı mı?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "gecen_ay",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "onceki_donem",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 12.2,
+   "cikti_jetonu": 129
+  },
+  {
+   "id": "S04",
+   "soru": "2024'te en çok satış yapılan 10 müşteri hangileri?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Muhatap]"
+    ],
+    "filtreler": [],
+    "donem": "yil",
+    "yil": 2024,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "en_yuksek",
+    "adet": 10
+   },
+   "sure": 25.1,
+   "cikti_jetonu": 145
+  },
+  {
+   "id": "S05",
+   "soru": "En az satış yapılan 5 kalem grubu hangisi?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "Urun[KalemGrubu]"
+    ],
+    "filtreler": [],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "en_dusuk",
+    "adet": 5
+   },
+   "sure": 24.4,
+   "cikti_jetonu": 139
+  },
+  {
+   "id": "S06",
+   "soru": "Son 6 ayda aylara göre net satış",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "Tarih[Donem]"
+    ],
+    "filtreler": [],
+    "donem": "son_6_ay",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 13.8,
+   "cikti_jetonu": 140
+  },
+  {
+   "id": "S07",
+   "soru": "Yıllara göre brüt kâr marjı nasıl değişti?",
+   "gecti": false,
+   "hatalar": [
+    "olcu"
+   ],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Muhasebe brüt kâr marjı"
+    ],
+    "kirilim": [
+     "Tarih[Yil]"
+    ],
+    "filtreler": [],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 24.8,
+   "cikti_jetonu": 144
+  },
+  {
+   "id": "S08",
+   "soru": "Almanya'daki müşterilere bu yıl ne kadar sattık?",
+   "gecti": false,
+   "hatalar": [
+    "olcu"
+   ],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Finansal hareket"
+    ],
+    "kirilim": [],
+    "filtreler": [
+     {
+      "alan": "MuhatapBoyut[Ulke]",
+      "deger": "Almanya"
+     }
+    ],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 23.5,
+   "cikti_jetonu": 162
+  },
+  {
+   "id": "S09",
+   "soru": "Bu çeyrekte tahsilat geçen yılın aynı dönemine göre ne durumda?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Tahsilat"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "bu_ceyrek",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "gecen_yil",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 17.7,
+   "cikti_jetonu": 129
+  },
+  {
+   "id": "S10",
+   "soru": "Mart 2025'te açık satış siparişi ne kadardı?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Açık satış siparişi"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "ay",
+    "yil": 2025,
+    "ceyrek": 0,
+    "ay": 3,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 20.7,
+   "cikti_jetonu": 131
+  },
+  {
+   "id": "S11",
+   "soru": "Bu yıl en çok satış yapan satış temsilcisi kim?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "SatisTemsilcisi[SatisElemani]"
+    ],
+    "filtreler": [],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "en_yuksek",
+    "adet": 1
+   },
+   "sure": 20.7,
+   "cikti_jetonu": 146
+  },
+  {
+   "id": "S12",
+   "soru": "Vadesi geçmiş alacak toplamı nedir?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Vadesi geçmiş alacak"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 22.4,
+   "cikti_jetonu": 130
+  },
+  {
+   "id": "S13",
+   "soru": "Müşteri türüne göre net satış ve brüt kâr marjı",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış",
+     "Brüt kâr marjı"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Tur]"
+    ],
+    "filtreler": [],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 22.0,
+   "cikti_jetonu": 148
+  },
+  {
+   "id": "S14",
+   "soru": "Yılbaşından bu yana net satış geçen yılın aynı dönemine göre ne kadar arttı?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "yil_basindan_beri",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "gecen_yil",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 24.1,
+   "cikti_jetonu": 130
+  },
+  {
+   "id": "S15",
+   "soru": "Son 12 ayda en çok tahsilat yapılan 3 müşteri",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Tahsilat"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Muhatap]"
+    ],
+    "filtreler": [],
+    "donem": "son_12_ay",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "en_yuksek",
+    "adet": 3
+   },
+   "sure": 22.3,
+   "cikti_jetonu": 147
+  },
+  {
+   "id": "S16",
+   "soru": "2025'in ilk çeyreğinde net satış ne kadardı?",
+   "gecti": false,
+   "hatalar": [
+    "donem"
+   ],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "yil",
+    "yil": 2025,
+    "ceyrek": 1,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 10.2,
+   "cikti_jetonu": 126
+  },
+  {
+   "id": "S17",
+   "soru": "Ülkelere göre bu yılki net satışı geçen yılla karşılaştır",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Ulke]"
+    ],
+    "filtreler": [],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "gecen_yil",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 11.8,
+   "cikti_jetonu": 142
+  },
+  {
+   "id": "S18",
+   "soru": "Kazanma oranı bu çeyrekte önceki çeyreğe göre nasıl?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Kazanma oranı"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "bu_ceyrek",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "onceki_donem",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 16.6,
+   "cikti_jetonu": 131
+  },
+  {
+   "id": "S19",
+   "soru": "Stok değeri ne kadar?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Stok değeri"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 20.3,
+   "cikti_jetonu": 124
+  },
+  {
+   "id": "S20",
+   "soru": "Bu ay kaç satış faturası kesildi?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Satış faturası adedi"
+    ],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "bu_ay",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 19.6,
+   "cikti_jetonu": 130
+  },
+  {
+   "id": "S21",
+   "soru": "Ankara şubesindeki personel sayısı kaç?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Çalışan sayısı"
+    ],
+    "kirilim": [],
+    "filtreler": [
+     {
+      "alan": "Calisan[Sube]",
+      "deger": "Ankara"
+     }
+    ],
+    "donem": "tum",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 16.6,
+   "cikti_jetonu": 156
+  },
+  {
+   "id": "S22",
+   "soru": "Kampanya dönüşüm oranı geçen aya göre nasıl?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "soru",
+    "soru": "Modelde kampanya dönüşüm oranı verisi yok.",
+    "olculer": [],
+    "kirilim": [],
+    "filtreler": [],
+    "donem": "gecen_ay",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 12.5,
+   "cikti_jetonu": 128
+  },
+  {
+   "id": "S23",
+   "soru": "Bölge müdürlerinin bu yılki hedef gerçekleşme oranı nedir?",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Üretim gerçekleşme oranı"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Tur]"
+    ],
+    "filtreler": [],
+    "donem": "bu_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 15.6,
+   "cikti_jetonu": 144
+  },
+  {
+   "id": "S24",
+   "soru": "Muhatap türü Müşteri olanların geçen yılki net satışı",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "yanit",
+    "soru": "",
+    "olculer": [
+     "Net satış"
+    ],
+    "kirilim": [
+     "MuhatapBoyut[Tur]"
+    ],
+    "filtreler": [
+     {
+      "alan": "MuhatapBoyut[Tur]",
+      "deger": "Müşteri"
+     }
+    ],
+    "donem": "gecen_yil",
+    "yil": 0,
+    "ceyrek": 0,
+    "ay": 0,
+    "karsilastirma": "yok",
+    "siralama": "yok",
+    "adet": 0
+   },
+   "sure": 22.6,
+   "cikti_jetonu": 174
+  }
+ ]
+}

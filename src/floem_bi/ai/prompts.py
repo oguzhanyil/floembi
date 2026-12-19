@@ -6,9 +6,11 @@ SAP B1 adları yerine seçili model adlarından üretilir. İstem değişikliği
 import json
 
 from .catalog import Field, Measure, Selection
+from .periods import COMPARISONS, PERIODS
 from .text import normal
 
 PROMPT_VERSION = "a2-1"
+ASK_PROMPT_VERSION = "a4-2"
 
 CHART_TYPES = ["card", "kpi", "multicard", "column", "bar", "stackedcolumn", "stackedbar", "line", "area", "combo",
                "pie", "donut", "table", "matrix", "funnel", "scatter", "treemap", "waterfall", "gauge", "progress"]
@@ -280,3 +282,86 @@ def describe_page(name: str, visuals: list[dict], selected: str | None) -> str:
     if selected:
         lines.append(f"Seçili görsel: {selected}")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ A4: soru
+def ask_schema(sel: Selection, dated: bool) -> dict:
+    """Soru planı: ölçü, kırılım, değer filtresi, dönem, karşılaştırma ve sıralama. Model sayı yazmaz.
+    Tarih tablosu olmayan modelde dönem ve karşılaştırma yalnız 'tum' ve 'yok' olabilir."""
+    dims = [f.ref for f in sel.fields if not f.date_table]
+    item = {"type": "object", "additionalProperties": False, "required": ["alan", "deger"],
+            "properties": {"alan": {"type": "string", "enum": dims}, "deger": {"type": "string", "maxLength": 80}}}
+    props = {
+        "karar": {"type": "string", "enum": ["yanit", "soru"]},
+        "soru": {"type": "string", "maxLength": 300},
+        "olculer": {"type": "array", "items": _measure_enum(sel), "maxItems": 3},
+        "kirilim": _fields(sel, 2),
+        "filtreler": {"type": "array", "items": item if dims else {"type": "string"}, "maxItems": 3 if dims else 0},
+        "donem": {"type": "string", "enum": PERIODS if dated else ["tum"]},
+        "yil": {"type": "integer", "minimum": 0, "maximum": 2100},
+        "ceyrek": {"type": "integer", "minimum": 0, "maximum": 4},
+        "ay": {"type": "integer", "minimum": 0, "maximum": 12},
+        "karsilastirma": {"type": "string", "enum": COMPARISONS if dated else ["yok"]},
+        "siralama": {"type": "string", "enum": ["yok", "en_yuksek", "en_dusuk"]},
+        "adet": {"type": "integer", "minimum": 0, "maximum": 50},
+    }
+    return {"type": "object", "additionalProperties": False, "required": list(props), "properties": props}
+
+
+def ask_system(sel: Selection, measure_lines: list[str]) -> str:
+    _, _, year, period, _ = _pick(sel)
+    grain = []
+    if period and period is not year:
+        grain.append(f"ay ay dağılımda {period.ref}")
+    if year:
+        grain.append(f"yıl yıl dağılımda {year.ref}")
+    return "\n".join([
+        "Sen Floem BI soru yanıtlama asistanısın. Kullanıcı verisi hakkında soru sorar; sen soruyu bir sorgu planına "
+        "çevirirsin. Sayıları sen hesaplamaz ve yazmazsın; Floem planı modelde hesaplar.",
+        "Kurallar:",
+        "1. olculer: sorunun sorduğu ölçü (en çok 3). Yalnız 'Ölçüler' listesinden seç.",
+        "2. kirilim: soru bir alana göre dağılım, sıralama veya 'hangi …' soruyorsa o alan (ör. müşterilere göre, en çok "
+        "satan ürünler, hangi temsilci). Tek sayı soruluyorsa boş bırak." + (" " + ", ".join(grain).capitalize() + " kullan." if grain else ""),
+        "3. filtreler: soruda adıyla geçen belirli bir değer (bir ülke, müşteri, ürün veya grup adı) için alanı ve değeri "
+        "soruda yazıldığı gibi yaz. Tarih ve dönemi filtreye yazma.",
+        "4. donem: soruda dönem yoksa tum. Göreli dönemler: bu_yil, gecen_yil, bu_ceyrek, gecen_ceyrek, bu_ay, gecen_ay, "
+        "son_3_ay, son_6_ay, son_12_ay, yil_basindan_beri. Belirli yıl için yil ve yil alanına yılı yaz (ör. 2024); belirli "
+        "ay için ay ve ay alanına 1-12 (yıl söylendiyse yil alanına da); belirli çeyrek için ceyrek ve ceyrek alanına 1-4. "
+        "Kullanılmayan yil, ceyrek ve ay 0 olur.",
+        "5. karsilastirma: 'geçen yıla göre', 'geçen yılın aynı dönemine göre', 'yıllık değişim' → gecen_yil. 'önceki aya "
+        "göre', 'geçen aya göre', 'önceki döneme göre', 'değişim', 'arttı mı', 'azaldı mı' → onceki_donem. İstenmiyorsa yok. "
+        "Karşılaştırmada dönem söylenmemişse donem bu_yil olur.",
+        "6. siralama: 'en çok', 'en yüksek', 'ilk 10', 'en iyi' → en_yuksek; 'en az', 'en düşük', 'en kötü' → en_dusuk; "
+        "yoksa yok. adet istenen sayıdır; söylenmemişse 5, sıralama yoksa 0. Sıralamada kirilim boş kalmaz.",
+        "7. Varsayılan karar 'yanit'tır. Yalnız sorulan veri listelerde hiç yoksa (ör. bütçe, web trafiği, anket) "
+        "karar='soru' yaz, olculer boş kalsın ve soru alanında neyin eksik olduğunu kısa bir Türkçe cümleyle belirt.",
+        *("8. " + x for x in named_rule(sel)),
+        "", "Boyut alanları:", ", ".join(f.ref for f in sel.fields), "", "Ölçüler:", *measure_lines])
+
+
+def ask_examples(sel: Selection, order: list[str]) -> list[dict]:
+    dim, second, year, period, measures = _pick(sel)
+    if not measures:
+        return []
+    m = measures[0]
+    empty = {"karar": "yanit", "soru": "", "olculer": [m.name], "kirilim": [], "filtreler": [], "donem": "tum", "yil": 0,
+             "ceyrek": 0, "ay": 0, "karsilastirma": "yok", "siralama": "yok", "adet": 0}
+    out = []
+
+    def add(question, **plan):
+        out.extend([{"role": "user", "content": question},
+                    {"role": "assistant", "content": _ordered(empty | plan, order)}])
+
+    if year or period:
+        add(f"Bu yıl {mlabel(m)} ne kadar, geçen yıla göre nasıl?", donem="bu_yil", karsilastirma="gecen_yil")
+    if dim:
+        add(f"2024'te {mlabel(m)} en yüksek 10 {label(dim)} hangileri?", kirilim=[dim.ref],
+            **({"donem": "yil", "yil": 2024} if year or period else {}), siralama="en_yuksek", adet=10)
+    if period and period is not year:
+        add(f"Son 6 ayda aylara göre {mlabel(m)}", kirilim=[period.ref], donem="son_6_ay")
+    if second and (year or period):
+        add(f"“Örnek” {label(second)} için geçen ay {mlabel(m)} önceki aya göre nasıl değişti?",
+            filtreler=[{"alan": second.ref, "deger": "Örnek"}], donem="gecen_ay", karsilastirma="onceki_donem")
+    add("Web sitesi ziyaretçi sayısı geçen aya göre nasıl?", karar="soru", olculer=[],
+        soru="Modelde web sitesi ziyaret verisi yok.")
+    return out

@@ -1,4 +1,4 @@
-import type { AiPlanInput, AiPlanResult, AiVisualOption, DesignerAssistant, ReportPage } from "@floem/client";
+import type { AiAnswer, AiPlanInput, AiPlanResult, AiVisualOption, DesignerAssistant, ReportPage } from "@floem/client";
 import { useEffect, useRef, useState } from "react";
 import { AiStateBadge, describeError, useAiStatus, useElapsed } from "./aiShared";
 import "./assistantPane.css";
@@ -6,17 +6,44 @@ import "./assistantPane.css";
 type Mode = AiPlanInput["mode"];
 
 const EXAMPLES = [
+  "Bu yıl net satış ne kadar, geçen yıla göre nasıl?",
   "Aylık net satış trendi ve toplam net satış kartı olan bir sayfa oluştur, yıl dilimleyicisi olsun.",
   "Seçili grafiği çizgi grafiğe çevir.",
-  "Müşteri tablosuna brüt kâr marjı ekle.",
+];
+const ASK_EXAMPLES = [
+  "Bu yıl net satış ne kadar, geçen yıla göre nasıl?",
+  "Geçen ay en çok satış yapılan 5 müşteri hangileri?",
+  "Son 6 ayda aylara göre net satış",
 ];
 const SUGGEST_TEXT = "Bu görsel için daha uygun tür ve alan öner.";
-const MODES: [Mode, string][] = [["auto", "Otomatik"], ["new", "Yeni sayfa"], ["edit", "Düzenle"], ["suggest", "Görsel öner"]];
+const MODES: [Mode, string][] = [["auto", "Otomatik"], ["ask", "Soru sor"], ["new", "Yeni sayfa"], ["edit", "Düzenle"], ["suggest", "Görsel öner"]];
+const ARROWS = { up: "▲", down: "▼", flat: "■" } as const;
+
+/** Soru yanıtı: KPI kutuları (değer, önceki dönem, değişim) ve kırılım tablosu. Metinler sunucuda biçimlenir. */
+function AnswerView({ answer }: { answer: AiAnswer }) {
+  const t = answer.table;
+  return <>
+    {!!answer.kpis.length && <div className="ai-kpis">{answer.kpis.map((k) => <div key={k.label} className="ai-kpi">
+      <span>{k.label}</span>
+      <strong>{k.value}</strong>
+      {k.change && <small className={`ai-change ${k.direction ?? ""}`}>
+        {k.direction ? `${ARROWS[k.direction]} ` : ""}{k.change}{k.previous ? ` · ${k.previous_label}: ${k.previous}` : ""}</small>}
+    </div>)}</div>}
+    {t && <div className="ai-table" role="region" aria-label="Yanıt tablosu" tabIndex={0}><table>
+      <thead><tr>{t.columns.map((c, i) => <th key={i} className={i >= t.group_count ? "num" : undefined}>{c}</th>)}</tr></thead>
+      <tbody>{t.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j >= t.group_count ? "num" : undefined}>{c}</td>)}</tr>)}</tbody>
+      <tfoot><tr>{t.total.map((c, j) => <td key={j} className={j >= t.group_count ? "num" : undefined}>{c}</td>)}</tr></tfoot>
+    </table></div>}
+    {t?.truncated && <p className="ai-note">Tabloda ilk {t.rows.length} satır gösteriliyor.</p>}
+    {answer.notes.map((n) => <p key={n} className="ai-note">{n}</p>)}
+  </>;
+}
 
 /**
- * Floem.ai paneli: doğal dilden sayfa önerisi, açık sayfayı düzenleme ve seçili görsel için tür ve alan
- * seçenekleri. Öneri önce listelenir; Uygula tasarım geçmişine tek adım olarak girer ve Geri al (Ctrl+Z) ile
- * kaldırılır. Model sayı üretmez; görseller açık modelin alanlarını kullanır.
+ * Floem.ai paneli: modelden soru yanıtı, doğal dilden sayfa önerisi, açık sayfayı düzenleme ve seçili görsel için
+ * tür ve alan seçenekleri. Öneri önce listelenir; Uygula tasarım geçmişine tek adım olarak girer ve Geri al (Ctrl+Z)
+ * ile kaldırılır. Model sayı üretmez: soru yanıtındaki sayılar semantik motordan gelir, görseller açık modelin
+ * alanlarını kullanır.
  */
 export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, onApply, onUndo, onClose }: {
   id?: string; assistant: DesignerAssistant; page: ReportPage; pageIds: string[]; ids: string[]; selectedId: string | null;
@@ -36,6 +63,7 @@ export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, o
   useEffect(() => { input.current?.focus(); return () => controller.current?.abort(); }, []);
 
   const suggest = mode === "suggest";
+  const asking = mode === "ask";
   const request = text.trim() || (suggest ? SUGGEST_TEXT : "");
 
   async function ask() {
@@ -59,7 +87,7 @@ export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, o
     if (!value) return;
     const next: AiPlanResult = option
       ? { ...value, kind: "edit", page: option.page, insert: "update", message: option.reason ? `${option.label}: ${option.reason}` : option.label }
-      : value;
+      : value.kind === "answer" ? { ...value, message: (value.changes ?? []).join(" · ") } : value;
     if (!next.page) return;
     if (next.insert !== "append" && JSON.stringify(page) !== result.page) {
       setError("Sayfa öneriden sonra değişti. Güncel sayfa için isteği yeniden çalıştırın.");
@@ -88,26 +116,28 @@ export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, o
         </div>
         <textarea ref={input} value={text} maxLength={1200} rows={suggest ? 2 : 4} disabled={busy} aria-label="Floem.ai isteği"
           placeholder={suggest ? "İsteğe bağlı. Örneğin: Bunu ülkelere göre karşılaştır."
-            : "Örneğin: Müşteri türüne göre net satış grafiği ve yıl dilimleyicisi olan bir sayfa oluştur."}
+            : asking ? "Örneğin: Bu yıl net satış geçen yıla göre nasıl?"
+            : "Örneğin: Bu ay net satış ne kadar? · Müşteri türüne göre net satış grafiği olan bir sayfa oluştur."}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void ask(); } }} />
-        {!text && !r && !busy && !suggest && <div className="ai-examples">{EXAMPLES.map((x) =>
+        {!text && !r && !busy && !suggest && <div className="ai-examples">{(asking ? ASK_EXAMPLES : EXAMPLES).map((x) =>
           <button key={x} type="button" onClick={() => { setText(x); input.current?.focus(); }}>{x}</button>)}</div>}
         {suggest && !selectedId && <p className="ai-note">Öneri için tuvalde veri gösteren bir görsel seçin.</p>}
         <div className="ai-actions">
           {busy ? <>
-            <span role="status">Öneri hazırlanıyor… {elapsed} sn</span>
+            <span role="status">{asking ? "Yanıt hazırlanıyor…" : "Öneri hazırlanıyor…"} {elapsed} sn</span>
             <button type="button" onClick={() => { controller.current?.abort(); controller.current = null; setBusy(false); }}>İptal</button>
           </> : <button type="submit" className="primary" disabled={!request || (suggest && !selectedId)}>
-            {suggest ? "Seçenekleri getir" : "Öneri hazırla"}</button>}
+            {suggest ? "Seçenekleri getir" : asking ? "Sor" : "Öneri hazırla"}</button>}
           {selectedId && !busy && <small>Seçili görsel: {selectedId}</small>}
         </div>
       </form>
       {error && <p className="ai-alert" role="alert">{error}</p>}
       {r && <section className="ai-result" aria-live="polite">
-        <p className={r.kind === "question" ? "ai-question" : undefined}>{r.message}</p>
+        <p className={r.kind === "question" ? "ai-question" : r.kind === "answer" ? "ai-answer" : undefined}>{r.message}</p>
+        {r.kind === "answer" && r.answer && <AnswerView answer={r.answer} />}
         {r.warnings.map((w) => <p key={w} className="ai-warning">{w}</p>)}
-        {!!r.changes?.length && <ol>{r.changes.map((c, i) => <li key={i}>{c}</li>)}</ol>}
+        {r.kind !== "answer" && !!r.changes?.length && <ol>{r.changes.map((c, i) => <li key={i}>{c}</li>)}</ol>}
         {r.kind === "suggest" && <ol className="ai-options">{(r.options ?? []).map((o, i) => <li key={i}>
           <div><strong>{o.label}</strong>{o.reason && <span> · {o.reason}</span>}</div>
           <small>{o.changes.join(" · ")}</small>
@@ -119,6 +149,11 @@ export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, o
           <button type="button" onClick={() => setResult(null)}>Vazgeç</button>
         </div>}
         {r.kind === "suggest" && <div className="ai-actions"><button type="button" onClick={() => setResult(null)}>Vazgeç</button></div>}
+        {r.kind === "answer" && <div className="ai-actions">
+          {r.page && <button type="button" onClick={() => apply()} title={r.changes?.join("\n")}>
+            {(r.changes?.length ?? 0) > 1 ? `${r.changes!.length} görsel olarak sayfaya ekle` : "Görsel olarak sayfaya ekle"}</button>}
+          <button type="button" onClick={() => setResult(null)}>Kapat</button>
+        </div>}
         <small>{r.model}{r.timing ? ` · ${r.timing.seconds} sn` : ""}</small>
       </section>}
       {applied && <section className="ai-result" role="status">
@@ -126,7 +161,9 @@ export function AssistantPane({ id, assistant, page, pageIds, ids, selectedId, o
         <div className="ai-actions"><button type="button" onClick={() => { onUndo(); setApplied(null); }}>Geri al</button>
           <small>veya Ctrl+Z</small></div>
       </section>}
-      <p className="ai-note">Öneriler bu bilgisayardaki/sunucudaki yerel modelle hazırlanır; satır verisi modele gönderilmez. Uygulamadan önce görselleri kontrol edin.</p>
+      <p className="ai-note">{asking
+        ? "Soru yerel modelle sorgu planına çevrilir; sayıları Floem hesaplar ve model sayı yazmaz. Satır verisi modele gönderilmez."
+        : "Öneriler bu bilgisayardaki/sunucudaki yerel modelle hazırlanır; satır verisi modele gönderilmez. Uygulamadan önce görselleri kontrol edin."}</p>
     </>}
   </aside>;
 }

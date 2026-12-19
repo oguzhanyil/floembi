@@ -43,3 +43,17 @@
   border: 1px solid #cbd7e7; border-radius: 6px; font: inherit; }
 .ai-examples-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-measure .ai-result { padding: 6px 8px; }
+.ai-answer { font-weight: 500; }
+.ai-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ai-kpi { display: grid; gap: 2px; padding: 7px 9px; border: 1px solid #dbe4ef; border-radius: 8px; background: var(--surface, #fff); }
+.ai-kpi span { font-size: 11px; color: #5b6b7c; }
+.ai-kpi strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.ai-change { font-size: 11px; color: #5b6b7c; }
+.ai-change.up { color: #1a7f45; }
+.ai-change.down { color: #b3261e; }
+.ai-table { max-height: 240px; overflow: auto; border: 1px solid #dbe4ef; border-radius: 6px; background: var(--surface, #fff); }
+.ai-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ai-table th, .ai-table td { padding: 4px 7px; text-align: left; white-space: nowrap; border-bottom: 1px solid #edf1f6; }
+.ai-table th { position: sticky; top: 0; background: #f3f6fa; font-weight: 600; }
+.ai-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ai-table tfoot td { font-weight: 600; border-top: 1px solid #cbd7e7; border-bottom: 0; position: sticky; bottom: 0; background: #f3f6fa; }

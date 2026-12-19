@@ -214,10 +214,40 @@ def run_visual_query(
     }
 
 
+def run_expressions(
+    model: SemanticModel, engine: DuckDBEngine, group: list[FieldRef], expressions: list[tuple[str, str]],
+    filters: list[FilterRef], order_by: list[tuple[int, bool]] = (), limit: int = 1000, user=None,
+    roles: list[str] | None = None,
+) -> dict:
+    """Görsele bağlı olmayan FDX ifadelerini kırılım ve filtrelerle hesaplar.
+
+    Floem.ai soru yanıtında kullanılır: dönem karşılaştırması modelde tanımlı olmayan
+    `CALCULATE([Ölçü], DATEADD(...))` ifadesiyle, kullanıcının RLS rolleriyle aynı derleyiciden geçer.
+    Bütün ifadeleri boş olan satırlar dönmez. order_by: (sonuç sütununun sırası, azalan mı)."""
+    try:
+        keys = [_field_key(model, g) for g in group]
+        flt = [(key, field_filter(key, f.op, f.values)) for f in filters for key in [_field_key(model, f)]]
+        names = [str(k) for k in keys] + [name for name, _ in expressions]
+        order = []
+        for index, desc in order_by:
+            if index >= len(names):
+                raise QueryError("Sıralama sütunu sonuçta yok")
+            order.append((names[index], desc))
+        gen = SqlGenerator(model, "duckdb", user=user, roles=roles or [])
+        compiled = gen.compile(QueryRequest(group_by=keys, measures=[], filters=flt, order_by=order, limit=limit + 1,
+                                            expressions=list(expressions)))
+        result = engine.execute(compiled)
+    except (CompileError, ModelError) as e:
+        raise QueryError(str(e)) from e
+    rows = [[_num(v) for v in r] for r in result.rows]
+    return {"columns": group_metadata(model, keys) + [{"name": name, "kind": "value"} for name, _ in expressions],
+            "rows": rows[:limit], "truncated": len(rows) > limit}
+
+
 def _num(v):
     if isinstance(v, Decimal):
         return float(v)
     return json_value(v)
 
 
-__all__ = ["QueryError", "VisualQuery", "run_visual_query", "value_label"]
+__all__ = ["QueryError", "VisualQuery", "run_expressions", "run_visual_query", "value_label"]

@@ -8,17 +8,19 @@ from ..model.schema import ModelTanimi
 from ..report.schema import Page, validate_tree
 from .catalog import Catalog
 from .compose import WELLS, Composer, component_nodes, new_id
-from .prompts import (PROMPT_VERSION, TYPE_LABELS, describe_page, edit_examples, edit_schema, edit_system,
-                      page_examples, page_schema, page_system, suggest_examples, suggest_schema, suggest_system)
+from .prompts import (ASK_PROMPT_VERSION, PROMPT_VERSION, TYPE_LABELS, describe_page, edit_examples, edit_schema,
+                      edit_system, page_examples, page_schema, page_system, suggest_examples, suggest_schema,
+                      suggest_system)
+from .question import add_visuals, ask
 from .runtime import AiError
-from .text import normal
+from .text import normal, same_stem, words
 
 
 class PlanRequest(BaseModel):
     """Tasarımcının gönderdiği bağlam: açık sayfa, rapordaki kimlikler ve seçili görsel."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=2, max_length=1200)
-    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest)$")
+    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest|ask)$")
     page: Page
     page_ids: list[str] = Field(default_factory=list, max_length=200)
     ids: list[str] = Field(default_factory=list, max_length=20000)
@@ -30,10 +32,19 @@ NEW_PAGE = (r"\b(yeni|ayri|baska|ikinci|bos)\s+(bir\s+)?sayfa",
             r"^[^.:]{0,60}\bsayfasi\s*:")
 
 
+# Soru: soru eki veya sözcüğü, sıralama ya da karşılaştırma; tasarım sözcüğü (görsel, ekle…) varsa tasarım isteğidir.
+QUESTION = re.compile(r"\?\s*$|\b(ne kadar|kac|kaci|kim|kimdir|kimler|hangi|hangisi|hangileri|nedir|neydi|nelerdir|"
+                      r"nasil|mi|mu|en (cok|fazla|yuksek|az|dusuk|iyi|kotu)|ilk \d+|(gecen|onceki) (yil|ay|ceyrek|done)\w* gore)\b")
+DESIGN = re.compile(r"\b(sayfa|grafi|tablo|kart|gorsel|dilimleyici|matris|pasta|cizgi|sutun|cubuk|gosterge|huni|ekle|"
+                    r"olustur|hazirla|ciz|koy|cevir|sil|kaldir|degistir|tasarla|yerlestir)")
+
+
 def route(text: str, page: dict) -> str:
-    """Otomatik kip: boş sayfa veya açıkça yeni sayfa isteği → sayfa; diğerleri açık sayfayı düzenler."""
+    """Otomatik kip: soru → yanıt; boş sayfa veya açıkça yeni sayfa isteği → sayfa; diğerleri açık sayfayı düzenler."""
     data = [v for v in page.get("visuals", []) if v["type"] in WELLS]
     t = normal(text)
+    if QUESTION.search(t) and not DESIGN.search(t):
+        return "ask"
     if not data or any(re.search(p, t) for p in NEW_PAGE):
         return "new"
     return "edit"
@@ -66,7 +77,9 @@ def page_view(page: dict, catalog: Catalog | None = None) -> tuple[list[dict], l
     return view, ids, refs
 
 
-def plan_report(model: ModelTanimi, req: PlanRequest, llm) -> dict:
+def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None) -> dict:
+    """runner: soru kipinde ifadeleri açık belgede veya kullanıcının RLS'siyle sunucuda hesaplayan işlev
+    (`report.query.run_expressions` imzası); verilmezse soru yanıtlanmaz."""
     catalog = Catalog(model)
     page = req.page.model_dump(mode="json", exclude_none=True)
     mode = route(req.text, page) if req.mode == "auto" else req.mode
@@ -80,6 +93,8 @@ def plan_report(model: ModelTanimi, req: PlanRequest, llm) -> dict:
                          "ya da sayısal sütun içeren bir tablo ekleyin."}
     if mode == "suggest":
         return result | suggest_visual(catalog, page, req, llm, missing)
+    if mode == "ask":
+        return result | {"prompt": ASK_PROMPT_VERSION} | answer_question(model, catalog, page, req, llm, runner, missing, taken)
     if mode == "new":
         sel = catalog.select(req.text)
         schema = page_schema(sel)
@@ -140,6 +155,29 @@ def warnings_for(composer: Composer, missing: list[str]) -> list[str]:
         warnings.insert(0, "İstekteki şu kavramlar modelde bulunamadı: " + ", ".join(missing)
                         + ". Öneri bu veriler olmadan hazırlandı; yanlış veri gösterebilir.")
     return warnings
+
+
+def answer_question(model, catalog, page, req, llm, runner, missing, taken) -> dict:
+    """A4: model soruyu plana çevirir, sayılar motordan gelir. Yanıt sayfaya görsel olarak eklenebilir."""
+    if runner is None:
+        raise AiError(501, "ai_ask_unavailable", "Soru yanıtlama burada henüz açık değil; Floem BI Desktop'ta kullanılabilir.")
+    out = ask(model, catalog, req.text, llm, runner)
+    visuals = out.pop("visuals", None) or []
+    warnings = list(out.get("warnings") or [])
+    # Filtre değerleri (ülke, müşteri adı) modelin adlarında değil verisinde bulunur; eksik kavram sayılmaz.
+    values = {w for f in (out.get("plan") or {}).get("filtreler") or [] if isinstance(f, dict) for w in words(str(f.get("deger", "")))}
+    missing = [w for w in missing if not any(same_stem(w, v) for v in values)]
+    if missing:
+        warnings.insert(0, "Sorudaki şu kavramlar modelde bulunamadı: " + ", ".join(missing)
+                        + ". Yanıt bu veriler olmadan hesaplandı; soruyu karşılamıyor olabilir.")
+    out["warnings"] = list(dict.fromkeys(warnings))
+    if out.get("kind") != "answer" or not visuals:
+        return out
+    updated, changes, extra = add_visuals(catalog, page, visuals, taken)
+    updated = {k: updated[k] for k in ("id", "name", "height", "visuals") if k in updated}
+    validate_page(updated)
+    return out | {"page": updated, "insert": "update", "changes": changes,
+                  "warnings": list(dict.fromkeys(out["warnings"] + extra))}
 
 
 SUGGEST_TEXT = "Bu görsel için daha uygun tür ve alan öner."

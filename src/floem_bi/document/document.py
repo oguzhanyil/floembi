@@ -39,6 +39,7 @@ from ..compiler import CompileError, SqlGenerator
 from ..engine.duckdb_engine import DuckDBEngine
 from ..model.semantic import ModelError, SemanticModel, find_ambiguity
 from ..report import Report, VisualQuery, empty_report, run_visual_query
+from ..report.query import run_expressions
 from . import floemfile
 from .floemfile import FloemContent, FloemFileError
 from .jobs import Job
@@ -427,6 +428,12 @@ class Document:
             if missing:
                 raise ModelError(f"Rol bulunamadı: {', '.join(missing)}")
             return run_visual_query(model, engine, q, user=UserInfo(upn=upn or ""), roles=view_as, revision=f"{self.id}:{self.revision}", analytics=analytics, scenarios=scenarios)
+
+    def run_expressions(self, group, expressions, filters, order_by=(), limit: int = 1000) -> dict:
+        """Floem.ai soru yanıtı: modelde tanımlı olmayan FDX ifadeleri (dönem karşılaştırması) açık belgede."""
+        with self.lock:
+            model, engine = self._semantic_engine()
+            return run_expressions(model, engine, group, expressions, filters, order_by, limit)
 
     # ---------------------------------------------------------------- veri
     def preview(self, table: str, limit: int = 100) -> dict:

@@ -28,6 +28,7 @@ from ..ai.catalog import Catalog
 from ..ai.compose import Composer, new_id, report_ids
 from ..ai.measure import overlap_warnings
 from ..ai.prompts import CHART_TYPES, TYPE_LABELS
+from ..ai.question import AskPlan, answer
 from ..ai.runtime import AiError
 from ..ai.service import validate_page
 from ..document.document import Document, DocumentError, disk_stamp
@@ -38,13 +39,15 @@ from ..report.query import OrderRef, VisualQuery
 from ..report.schema import FieldRef, FilterRef, ValueRef
 from .protocol import Server, Tool, ToolError
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 MAX_ROWS = 1000
 SAVE_ATTEMPTS = 5
 INSTRUCTIONS = (
     "Floem BI Desktop dosyasının anlam modeline (tablolar, sütunlar, FDX ölçüleri, ilişkiler) ve verisine okuma "
     "erişimi. Önce model_semasi ile adları öğren; sorgu yalnız modeldeki Tablo[Sütun] alanları ve ölçü adlarıyla "
-    "çalışır. FDX, Power BI DAX'ının bir alt kümesidir; yeni bir ölçüyü olcu_dogrula ile denetle.")
+    "çalışır. FDX, Power BI DAX'ının bir alt kümesidir; yeni bir ölçüyü olcu_dogrula ile denetle. Dönem ve "
+    "karşılaştırma soruları (bu yıl, geçen yıla göre, son 3 ay, en çok satan 5…) için donem_analizi kullan: dönemi "
+    "verideki son tarihe göre çözer, eksik dönemi aynı gün aralığıyla karşılaştırır ve sayıları Floem hesaplar.")
 WRITE_INSTRUCTIONS = (
     " Yazma araçları değişikliği doğrudan dosyaya kaydeder: önce olcu_dogrula ile ifadeyi denetle, sonra olcu_ekle "
     "veya olcu_guncelle kullan. sayfa_ekle yalnız modeldeki alan ve ölçü adlarını kabul eder; yerleşimi Floem yapar. "
@@ -105,6 +108,11 @@ class MeasureUpdateArgs(_Args):
                                 description="Yeni ad; ölçüyü kullanan ölçüler ve rapor görselleri de güncellenir")
     bicim: str | None = Field(None, max_length=40)
     aciklama: str | None = Field(None, max_length=400)
+
+
+class PeriodArgs(AskPlan):
+    """Floem.ai soru planı; MCP'de bilinmeyen anahtar hata verir."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
 class PlanVisual(_Args):
@@ -277,6 +285,17 @@ def build_server(file: FloemFile, audit_path: Path | None = None, writable: bool
         out = file.current().validate_dax(a.ifade, preview=a.onizle)
         return {"gecerli": out["ok"], "hatalar": out["errors"], **({"deger": out["value"]} if "value" in out else {})}
 
+    def period_analysis(a: PeriodArgs) -> dict:
+        doc = file.current()
+        try:
+            out = answer(doc.tanim, a, doc.run_expressions)
+        except AiError as e:
+            raise ToolError(e.message) from None
+        result = out.get("answer") or {}
+        return {"durum": "yanit" if out["kind"] == "answer" else "soru", "yanit": out["message"],
+                "donem": result.get("period"), "onceki_donem": result.get("previous"), "kpi": result.get("kpis", []),
+                "tablo": result.get("table"), "notlar": result.get("notes", []), "uyarilar": out.get("warnings", [])}
+
     def report(_: ReportArgs) -> dict:
         r = file.current().content.report or {}
         pages = []
@@ -373,6 +392,10 @@ def build_server(file: FloemFile, audit_path: Path | None = None, writable: bool
         Tool("olcu_dogrula", "FDX ölçüsünü doğrula", "FDX ifadesini Floem derleyicisiyle denetler; istenirse değerini hesaplar.",
              ValidateArgs, validate),
         Tool("rapor_ozeti", "Rapor özeti", "Rapor sayfalarını ve görsellerin tür, alan ve ölçülerini listeler.", ReportArgs, report),
+        Tool("donem_analizi", "Dönem analizi", "Ölçüleri bir dönem için hesaplar; istenirse önceki dönemle veya geçen "
+             "yılın aynı dönemiyle karşılaştırır, kırılım alanına göre sıralar (ilk N) ve değer filtresi uygular. Göreli "
+             "dönemler (bu_yil, gecen_ay, son_3_ay…) verideki son tarihe göre çözülür. Filtre değeri alanın gerçek "
+             "değerine eşlenir. Yanıt metni, KPI değerleri ve tablo Türkçe biçimlenmiş döner.", PeriodArgs, period_analysis),
     ]
     if writable:
         tools += [

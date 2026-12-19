@@ -10,8 +10,9 @@ export interface AiStatus {
 
 export interface AiPlanInput {
   text: string;
-  /** auto: boş sayfa veya "yeni sayfa" isteği sayfa üretir, diğerleri açık sayfayı düzenler · suggest: seçili görsel için seçenekler */
-  mode: "auto" | "new" | "edit" | "suggest";
+  /** auto: soru → yanıt, boş sayfa veya "yeni sayfa" isteği sayfa üretir, diğerleri açık sayfayı düzenler ·
+   *  ask: modelden soru (sayılar motordan) · suggest: seçili görsel için seçenekler */
+  mode: "auto" | "ask" | "new" | "edit" | "suggest";
   page: ReportPage;
   page_ids: string[];
   /** Rapordaki bütün görsel kimlikleri; yeni kimlikler bunlarla çakışmaz */
@@ -25,10 +26,30 @@ export interface AiVisualOption {
   page: { id: string; name: string; height: number; width?: number; visuals: Visual[] };
 }
 
+/** Soru yanıtındaki tek değer: değer, önceki dönem ve değişim (KPI). Metinler Türkçe biçimlenmiş gelir. */
+export interface AiAnswerKpi {
+  label: string; value: string;
+  previous?: string; previous_label?: string | null; change?: string; direction?: "up" | "down" | "flat" | null;
+}
+
+/** A4 soru yanıtı. Sayılar semantik motordan gelir; metni Floem şablonla yazar, model sayı yazmaz. */
+export interface AiAnswer {
+  title: string;
+  period: string;
+  previous: string | null;
+  comparison: "yok" | "onceki_donem" | "gecen_yil";
+  filters: string[];
+  kpis: AiAnswerKpi[];
+  table: { columns: string[]; rows: string[][]; total: string[]; group_count: number; truncated: boolean } | null;
+  notes: string[];
+}
+
 export interface AiPlanResult {
-  kind: "page" | "edit" | "question" | "suggest";
-  mode: "new" | "edit" | "suggest";
+  kind: "page" | "edit" | "question" | "suggest" | "answer";
+  mode: "new" | "edit" | "suggest" | "ask";
   options?: AiVisualOption[];
+  /** kind=answer: yanıt; page varsa yanıt görselleri açık sayfaya eklenebilir (insert=update) */
+  answer?: AiAnswer;
   message: string;
   warnings: string[];
   changes?: string[];
