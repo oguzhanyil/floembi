@@ -366,7 +366,10 @@ function VisualBodyContent({
           borderColor: v.format.buttonColor || "#2563eb", borderWidth: v.format.borderWidth, fontFamily: v.format.fontFamily }}
         onClick={(e) => { e.stopPropagation(); if (!onAction || !action) return;
           if (action.type === "menu") setMenuOpen((open) => !open); else onAction(action); }}>
-        {!v.format.buttonInvisible && <>{icon && <img className="v-button-icon" src={icon} alt="" style={{ width: Math.max(12, Math.min(200, v.format.buttonIconSize ?? 24)), height: Math.max(12, Math.min(200, v.format.buttonIconSize ?? 24)) }} />}<span>{label}</span>{!icon && <ActionGlyph icon={v.format.buttonIcon ?? (action?.type === "menu" ? "menu" : "arrow")} />}</>}
+        {!v.format.buttonInvisible && <>{icon && <img className="v-button-icon" src={icon} alt="" style={{ width: Math.max(12, Math.min(200, v.format.buttonIconSize ?? 24)), height: Math.max(12, Math.min(200, v.format.buttonIconSize ?? 24)) }} />}
+          {/* Geri oku metnin solunda durur ("← Ana sayfa"); diğer yerleşik simgeler sağda. */}
+          {!icon && v.format.buttonIcon === "back" && <ActionGlyph icon="back" />}<span>{label}</span>
+          {!icon && v.format.buttonIcon !== "back" && <ActionGlyph icon={v.format.buttonIcon ?? (action?.type === "menu" ? "menu" : "arrow")} />}</>}
       </button>
       {menuOpen && action?.type === "menu" && onAction && <div className="v-action-menu-list" role="menu">
         {!action.items?.length && <span className="v-action-menu-empty">Menü öğesi eklenmedi</span>}

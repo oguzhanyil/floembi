@@ -146,6 +146,28 @@ Hesap (`ai/question.py`, model çağrılmaz):
 
 Gizlilik: modele soru ve seçilen adlar gider; satır verisi ve hesaplanan sayılar gitmez. Desktop'ta hesap açık belgede, web'de sunucu motorunda kullanıcının RLS rolleriyle yapılır; değer eşleme de aynı yoldan geçer ve kullanıcının göremediği değerleri aday olarak görmez.
 
+### Uygulama
+
+Panelin **Uygulama** kipinde (ya da **Otomatik** kipte “uygulama” geçen bir tasarım isteğinde) model yalnız uygulamanın taslağını yazar. Sayfaları Floem kurar (`ai/appgen.py`):
+
+```json
+{"karar": "uygulama", "soru": "", "ad": "Satış Uygulaması", "aciklama": "Satış ekibi için satış ve müşteri performansı.",
+ "bolumler": [{"kimlik": "yeni", "baslik": "Müşteriler", "aciklama": "Müşteri bazında satış.",
+               "olculer": ["Net satış", "Faturalı müşteri"], "kirilimlar": ["MuhatapBoyut[Muhatap]"]}]}
+```
+
+* En çok 6 bölüm. Bölüm başına 1–4 ölçü ve tarih tablosu dışından 0–2 kırılım. Ölçü ve alan adları `enum` ile sınırlıdır. Bağlam seçiminde “uygulama”, “bölüm”, “menü” gibi sözcükler konu sayılmaz.
+* **Model denetimleri (veri okunmaz).**
+  * Ölçü adayları yalnız sayı döndüren ölçülerdir. Tür önce biçiminden belirlenir. Biçim yoksa ölçü SQL'e derlenir ve sonuç türü sqlglot'un tür çıkarımıyla, modelin sütun türlerine göre bulunur. [Müşteri ABC sınıfı] ve [Son satış tarihi] gibi metin ve tarih ölçüleri kart ve grafik olmaz.
+  * İstemde her ölçü tablosu için ölçülerini bölebilen tablolar listelenir.
+  * Kurulumda, bölümün ilk ölçüsünü bölmeyen kırılım (ilişki yolu yok) düşülür ve uyarı verilir. Denetim derleyicinin ilişki çözümlemesiyle (`SqlGenerator.dimension_paths`) yapılır. Detay tablosuna yalnız kırılımdan etkilenen ölçüler girer.
+* **Giriş sayfası** (“Ana sayfa”): koyu bant içinde uygulamanın adı ve açıklaması, altında üç sütunlu menü kartları. Her kartta renk şeridi, bölüm adı, açıklaması, bölümün ilk ölçüsünün değeri ve kartın tamamını kaplayan görünmez bir düğme vardır; düğme bölüm sayfasını açar.
+* **Bölüm sayfası**: üstte “← Ana sayfa” düğmesi ve bölüm adı. Altında ölçü kartları, ölçü tarihe bağlıysa yıl dilimleyicisi ve ilk ölçünün aylık eğilimi, her kırılım için değere göre sıralı “ilk 10” çubuk grafiği, kırılım ve birden çok ölçü varsa azalan sıralı detay tablosu. Görseller A1'in dönüştürücüsüyle (`Composer`) kurulur ve aynı denetimlerden geçer.
+* Uygulamanın görsel kimlikleri `uyg` ile başlar (`uygBaslik1`, `uygKart2Git`, `uygGeri3`). Floem bu kimliklerle giriş sayfasını ve ona bağlı bölüm sayfalarını tanır.
+* **Düzenleme.** Açık sayfa uygulamanın giriş sayfasıysa modele mevcut uygulama özetlenir (“b2: Müşteriler olculer=[...] kirilimlar=[...]”). Bölümlerin `kimlik` alanı mevcut kimliklerle ve `yeni` ile sınırlıdır. Korunan bölümün sayfasına dokunulmaz; yalnız ad değişmişse sayfa adı ve başlığı değişir. Bu yüzden kullanıcının bölüm sayfasında yaptığı değişiklikler kalır. `yeni` bölüme sayfa kurulur, taslakta olmayan bölümün sayfası silinir. Giriş sayfası her seferinde yeniden kurulur.
+* Panel taslağı (bölümler, ölçüler, kırılımlar, yeni/korunan/kaldırılan) gösterir. **Uygulamayı ekle** veya **Uygulamayı güncelle** tüm sayfaları tek tasarım adımıyla uygular: giriş sayfası ve bölümler birlikte açık sayfanın yerine yerleşir (açık sayfa doluysa en başa), raporun diğer sayfalarının sırası korunur. **Geri al** hepsini geri alır.
+* **Yayımlama.** Uygulama bir rapordur; çalışma alanının uygulamasına bir öğe olarak girer. Desktop'ta **Yayımla** penceresi rapor yayımlandıktan sonra **Uygulama** bölümünü gösterir: ad ve açıklama mevcut çalışma alanı uygulamasından, yoksa giriş sayfasından önerilir. **Uygulama oluştur / Uygulamaya ekle / Uygulamayı güncelle** sunucunun `PUT /api/workspaces/{wid}/app` ucunu çağırır. Uygulamadaki diğer raporlar, başlıkları, bölümleri ve renk korunur; rapor yeni sürümüyle dondurulur. Web'de aynı iş Uygulamalar ekranından yapılır.
+
 ### Web ve Desktop
 
 Rapor tasarımcısı (`@floem/designer`) web editöründe ve Desktop'ta zaten ortak. Panel tasarımcının `host` nesnesine bir `assistant` bağdaştırıcısı ekler:
@@ -329,6 +351,42 @@ A4'te kalanlar:
 - RLS rolü olan bir kullanıcıyla web ucu testi. Kod aynı `query_context` yolunu kullanıyor, ama bu durum ayrıca test edilmedi.
 - Modelde olmayan veri sorulduğunda modelin ilgisiz ölçüyle yanıt vermesi (S23). Bugün yalnız kavram uyarısı var. Uyarı çıkan yanıtta hesabı yapmadan önce kullanıcıya onay sormak bir seçenek.
 
+### A5 durumu (19.12.2026)
+
+A5 Desktop'ta ve web editöründe çalışıyor:
+- Floem.ai panelinde **Uygulama** kipi var. Panel taslağı gösterir, sonra **Uygulamayı ekle** veya **Uygulamayı güncelle**.
+- **Otomatik** kipte “uygulama” geçen tasarım istekleri bu kipe gidiyor. Açık bir uygulama varken “bölüm” geçen istekler de buraya gidiyor.
+- Desktop'ın **Yayımla** penceresi raporu çalışma alanı uygulamasına ekliyor ya da uygulamayı güncelliyor.
+- Bölüm sayfasındaki geri düğmesinin oku artık metnin solunda (“← Ana sayfa”). Bu değişiklik `buttonIcon: "back"` kullanan tüm düğmelere uygulanır.
+
+Gemma 4 E4B, RTX 3050 üzerinde tam SAP B1 modeliyle 15 vakanın 15'inde doğru taslağı verdi: 8 yeni uygulama, 2 olumsuz istek, 5 düzenleme. Ortanca süre 36 sn, en uzun 46 sn ([sonuçlar](../research/floem-ai/README.md#a5-ürün-değerlendirmesi-19122026)). İlk koşu, sıkılaştırılmış kontrollerle 14/15'ti; ilişkisiz kırılım ve metin ölçüsü düzeltmeleri bu koşunun hataları görülerek yapıldı.
+
+Testler:
+- `tests/test_floem_ai_uygulama.py`:
+  - Giriş sayfası, menü kartlarının ve geri düğmelerinin bağlantıları, görsel kimliklerinin tekliği.
+  - Bölüm görsellerinin türleri, yerleşimi ve motorda çalışması; giriş kartının değeri SQL ile karşılaştırılır.
+  - Dolu sayfada uygulamanın başa yerleşmesi.
+  - Düzenleme: korunan sayfaya ve kullanıcının eklediği görsele dokunulmaması, yeniden adlandırma, kaldırma, ekleme.
+  - Metin ve tarih ölçüsünün ve ilişkisiz kırılımın düşülmesi, uyarı metinleri ve taslak adaylarının süzülmesi.
+  - Yönlendirici ve `plan_report` üzerinden uygulama kipi.
+  - Desktop yayını, canlı sunucuya karşı:
+    - Uygulama adı giriş sayfasından önerilir.
+    - Uygulama oluşturulur.
+    - Sunucuda verilen başlık, bölüm ve renk yeniden yayında korunur.
+    - Rapor yeni sürümüyle dondurulur.
+    - İzleyici rolündeki kullanıcı yetki hatası alır.
+- `tests/ui/floem-ai.mjs`, Edge ile:
+  - Uygulama kipinde taslak ve **Uygulamayı ekle**.
+  - **Özet bölümü ekle** ile güncelleme.
+  - Önizlemede menü kartından bölüme ve geri düğmesiyle giriş sayfasına geçiş.
+  - Tasarım geçmişinden **Geri al**.
+
+A5'te kalanlar:
+- MCP'de uygulama aracı yok. Desktop için `uygulama_ekle` (`--yazma`), A1'deki `sayfa_ekle` gibi, dış istemcinin yazdığı taslağı aynı kurulumla dosyaya uygulayabilir.
+- Web editöründe yayın, mevcut Uygulamalar ekranından elle yapılıyor. Taslak ekranında Desktop'taki gibi bir **Uygulama** adımı yok.
+- Görülmemiş istekler ve alan adları farklı ikinci bir modelle ölçüm.
+- Bölüm sayfaları kalıptır: kartlar, eğilim, ilk 10 çubuk grafiği, detay tablosu. Bölüme özel görsel istekleri, o sayfada A1'in **Düzenle** kipiyle yapılıyor.
+
 ## Riskler
 
 1. Küçük modelin bağlam penceresi büyük modeli taşımaz. Bağlam seçici yanlış alanı dışarıda bırakırsa doğru plan mümkün olmaz. Seçicinin kendisi de vakalarla ölçülmelidir.
@@ -343,3 +401,7 @@ A4'te kalanlar:
 10. Karşılaştırmalı yanıt sayfaya iki görsel olarak eklenir; her biri sabit tarih filtresi taşır. Sayfadaki tarih dilimleyicisi bu filtrelerle kesişir, kullanıcı dilimleyiciyi değiştirince görseller boş görünebilir.
 11. Filtre değeri eşleştirme bir alanın en çok 30.000 farklı değerini okur. Daha büyük alanlarda (ör. belge numarası) değer bulunamaz ve kullanıcıya soru sorulur.
 12. Soru planı yalnız yapısal olarak değerlendirildi (doğru ölçü, kırılım, dönem). Yanıttaki sayılar motorda hesaplandığı için doğrudur, ama yanlış seçilen ölçünün sayısı da doğru hesaplanmış görünür. Yanıt hangi ölçünün ve dönemin kullanıldığını her zaman başlıkta yazar.
+13. Uygulama düzenlemesinde taslakta yazılmayan bölümün sayfası silinir. Model bir bölümü yanlışlıkla atlarsa, kullanıcının o sayfada yaptığı değişiklikler de gider. Panel kaldırılan bölümleri ayrıca listeler ve işlem tek adımla geri alınabilir. Kullanıcı listeyi okumadan uygularsa kayıp fark edilmeyebilir.
+14. Uygulama sayfaları `uyg` önekli görsel kimlikleriyle tanınır. Kullanıcı giriş sayfasındaki menü kartını silerse ya da kopyalarsa, bölüm bağlantısı okunamaz. O bölüm uygulamadan düşmüş sayılır. Sayfası silinmez, sıradan bir rapor sayfası olarak kalır. Ama giriş sayfası yeniden kurulunca o bölümün kartı gelmez.
+15. Metin ve tarih ölçüsü denetimi, biçimi olmayan ölçülerde sqlglot tür çıkarımına dayanır. Türü çıkarılamayan ölçü sayı kabul edilir. Model sütun türleri yanlış girilmişse metin döndüren bir ölçü yine kart olabilir.
+16. Kırılım seçimi yapısal olarak doğru olsa da iş açısından zayıf kalabiliyor. Örneğin tek şirketli kurulumda `Firma[Firma]` grafiği tek çubuk gösterir. Tek değerli alanı ayıklamak için verinin farklı değer sayısına bakmak gerekir; bu yapılmıyor.

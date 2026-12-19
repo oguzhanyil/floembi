@@ -454,7 +454,22 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
   function applyAssistant(result: AiPlanResult) {
     const next = result.page;
     if (!next) return;
-    if (result.insert === "append") {
+    if (result.insert === "app") {
+      // Uygulama: sayfalar eklenir veya değişir, kaldırılanlar silinir; giriş ve bölüm sayfaları giriş sayfasının
+      // yerinde (yeni uygulamada raporun başında) art arda durur, diğer sayfaların sırası korunur.
+      const order = result.app_order ?? [next.id];
+      const removed = new Set(result.remove_pages ?? []);
+      update((r) => {
+        const byId = new Map(r.pages.map((p) => [p.id, p]));
+        for (const p of result.pages ?? []) byId.set(p.id, { ...byId.get(p.id), ...p, width: p.width ?? byId.get(p.id)?.width ?? 1280 } as ReportPage);
+        const outside = (p: ReportPage) => !removed.has(p.id) && !order.includes(p.id);
+        const kept = r.pages.filter(outside);
+        const anchor = r.pages.findIndex((p) => p.id === next.id);
+        const before = anchor < 0 ? 0 : r.pages.slice(0, anchor).filter(outside).length;
+        const block = order.map((id) => byId.get(id)).filter((p): p is ReportPage => !!p);
+        return { ...r, pages: [...kept.slice(0, before), ...block, ...kept.slice(before)] };
+      });
+    } else if (result.insert === "append") {
       update((r) => ({ ...r, pages: [...r.pages, { id: next.id, name: next.name, width: next.width ?? 1280, height: next.height, visuals: next.visuals }] }));
     } else {
       update((r) => ({ ...r, pages: r.pages.map((p) => p.id === next.id ? { ...p, name: next.name, height: next.height, visuals: next.visuals } : p) }));
@@ -571,7 +586,7 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
         <div className="canvas-shell">
         {host.toolbarTarget === undefined && <><div className="design-history" role="group" aria-label="Tasarım geçmişi">{historyButton("undo")}{historyButton("redo")}</div>{modeButton()}</>}
         {host.assistant && aiOpen && !previewActions && <AssistantPane id={`${panelId}-ai`} assistant={host.assistant} page={basePage}
-          pageIds={report.pages.map((p) => p.id)}
+          pageIds={report.pages.map((p) => p.id)} pages={report.pages}
           ids={report.pages.flatMap((p) => p.visuals.flatMap((v) => [v.id, ...Object.values(v.component?.nodeMap ?? {})]))}
           selectedId={selectedId} onApply={applyAssistant} onUndo={() => changeHistory("undo")} onClose={() => setAiOpen(false)} />}
         <PageCanvas

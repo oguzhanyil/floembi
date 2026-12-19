@@ -10,10 +10,14 @@ export interface AiStatus {
 
 export interface AiPlanInput {
   text: string;
-  /** auto: soru → yanıt, boş sayfa veya "yeni sayfa" isteği sayfa üretir, diğerleri açık sayfayı düzenler ·
-   *  ask: modelden soru (sayılar motordan) · suggest: seçili görsel için seçenekler */
-  mode: "auto" | "ask" | "new" | "edit" | "suggest";
+  /** auto: soru → yanıt, uygulama isteği → uygulama, boş sayfa veya "yeni sayfa" isteği sayfa üretir, diğerleri
+   *  açık sayfayı düzenler · ask: modelden soru (sayılar motordan) · suggest: seçili görsel için seçenekler ·
+   *  app: giriş sayfası, menü kartları ve bölüm sayfalarıyla uygulama */
+  mode: "auto" | "ask" | "new" | "edit" | "suggest" | "app";
   page: ReportPage;
+  /** Rapordaki uygulamanın giriş sayfası ve menü kartlarının açtığı bölüm sayfaları (uygulama varsa) */
+  app_page?: ReportPage | null;
+  pages?: ReportPage[];
   page_ids: string[];
   /** Rapordaki bütün görsel kimlikleri; yeni kimlikler bunlarla çakışmaz */
   ids: string[];
@@ -44,9 +48,20 @@ export interface AiAnswer {
   notes: string[];
 }
 
+/** A5 uygulama taslağının özeti: bölümler, ölçüleri ve kırılımları; status bölümün bu öneride ne olacağıdır. */
+export interface AiAppSection {
+  title: string; description: string; measures: string[]; breakdowns: string[]; page_id: string;
+  status: "yeni" | "aynı" | "yeniden adlandırıldı";
+}
+export interface AiApp {
+  name: string; description: string; sections: AiAppSection[]; removed: { title: string; page_id: string }[];
+}
+
+type AiPage = { id: string; name: string; height: number; width?: number; backgroundColor?: string; visuals: Visual[] };
+
 export interface AiPlanResult {
-  kind: "page" | "edit" | "question" | "suggest" | "answer";
-  mode: "new" | "edit" | "suggest" | "ask";
+  kind: "page" | "edit" | "question" | "suggest" | "answer" | "app";
+  mode: "new" | "edit" | "suggest" | "ask" | "app";
   options?: AiVisualOption[];
   /** kind=answer: yanıt; page varsa yanıt görselleri açık sayfaya eklenebilir (insert=update) */
   answer?: AiAnswer;
@@ -54,9 +69,15 @@ export interface AiPlanResult {
   warnings: string[];
   changes?: string[];
   page_id: string;
-  /** replace: boş açık sayfayı doldurur · append: yeni sayfa ekler · update: açık sayfayı değiştirir */
-  insert?: "replace" | "append" | "update";
-  page?: { id: string; name: string; height: number; width?: number; visuals: Visual[] };
+  /** replace: boş açık sayfayı doldurur · append: yeni sayfa ekler · update: açık sayfayı değiştirir ·
+   *  app: pages eklenir veya değişir, remove_pages kaldırılır, app_order sırası giriş sayfasının yerinde blok olur */
+  insert?: "replace" | "append" | "update" | "app";
+  page?: AiPage;
+  /** kind=app */
+  app?: AiApp;
+  pages?: AiPage[];
+  remove_pages?: string[];
+  app_order?: string[];
   model: string;
   timing?: { seconds: number; output_tokens?: number; prompt_tokens?: number };
 }

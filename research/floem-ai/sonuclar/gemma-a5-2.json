@@ -1,0 +1,1130 @@
+{
+ "model": "gemma-4-e4b",
+ "istem": "a5-2",
+ "ozet": {
+  "dogru": 15,
+  "toplam": 15,
+  "dusen": 3,
+  "ortanca_sn": 35.8,
+  "en_uzun_sn": 46.2
+ },
+ "sonuclar": [
+  {
+   "id": "U01",
+   "istek": "Satış ekibi için bir uygulama oluştur: satış, müşteriler, ürünler ve satış temsilcileri",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Takip Uygulaması",
+    "aciklama": "Satış ekibinin performansını ve müşteri/ürün hareketlerini takip etmesi için.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Satış Performansı",
+      "aciklama": "Satış hacmi ve adetleri.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "SatisTemsilcisi[SatisElemani]",
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Müşteri Analizi",
+      "aciklama": "Müşteri bazında satış ve segment bilgileri.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]",
+       "MusteriABC[Sinif]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Ürün Satışları",
+      "aciklama": "Ürün bazında satış miktarları ve tutarları.",
+      "olculer": [
+       "Yerel satış faturası · satır"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Temsilci Hedefleri",
+      "aciklama": "Satış temsilcilerinin performans karşılaştırması.",
+      "olculer": [
+       "Satış belge satırı"
+      ],
+      "kirilimlar": [
+       "SatisTemsilcisi[SatisElemani]",
+       "Firma[Firma]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Takip Uygulaması” uygulama taslağı: 4 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      27
+     ],
+     [
+      "Satış Performansı",
+      8
+     ],
+     [
+      "Müşteri Analizi",
+      7
+     ],
+     [
+      "Ürün Satışları",
+      8
+     ],
+     [
+      "Temsilci Hedefleri",
+      8
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 4 menü kartı",
+     "Yeni bölüm: Satış Performansı (5 görsel)",
+     "Yeni bölüm: Müşteri Analizi (4 görsel)",
+     "Yeni bölüm: Ürün Satışları (5 görsel)",
+     "Yeni bölüm: Temsilci Hedefleri (5 görsel)"
+    ],
+    "uyarilar": [
+     "“Müşteri Analizi”: MusteriABC[Sinif] alanı [Net satış] ölçüsüyle ilişkili değil; kırılım grafiği eklenmedi."
+    ]
+   },
+   "dusen": 1,
+   "sure": 46.2,
+   "cikti_jetonu": 491
+  },
+  {
+   "id": "U02",
+   "istek": "Finans uygulaması hazırla: müşteri alacakları, tahsilatlar ve nakit akışı",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Finans Uygulaması",
+    "aciklama": "Şirketin finansal durumunu, müşteri alacaklarını ve nakit akışını takip etmek için kullanılır.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Müşteri Alacakları",
+      "aciklama": "Müşterilerin şirkete olan toplam alacaklarını ve vadesi geçmiş durumlarını gösterir.",
+      "olculer": [
+       "Cari ticari alacak",
+       "Açık müşteri alacağı"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]",
+       "Yaslandirma[VadeGrubu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Tahsilatlar",
+      "aciklama": "Yapılan tahsilat miktarlarını ve tahsilat performansını analiz eder.",
+      "olculer": [
+       "Tahsilat",
+       "Faturaya uygulanan tahsilat"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]",
+       "TahsilatPerformansi[GecikmeGrubu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Nakit Akışı",
+      "aciklama": "Tahsilat ve ödemeler üzerinden şirketin net nakit akışını izler.",
+      "olculer": [
+       "Net nakit akışı",
+       "Ödeme"
+      ],
+      "kirilimlar": [
+       "TahsilatOdeme[Yon]",
+       "MuhatapBoyut[Muhatap]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Finans Uygulaması” uygulama taslağı: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Müşteri Alacakları",
+      9
+     ],
+     [
+      "Tahsilatlar",
+      9
+     ],
+     [
+      "Nakit Akışı",
+      10
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 3 menü kartı",
+     "Yeni bölüm: Müşteri Alacakları (6 görsel)",
+     "Yeni bölüm: Tahsilatlar (6 görsel)",
+     "Yeni bölüm: Nakit Akışı (7 görsel)"
+    ],
+    "uyarilar": [
+     "“Müşteri Alacakları”: Yaslandirma[VadeGrubu] alanı [Cari ticari alacak] ölçüsüyle ilişkili değil; kırılım grafiği eklenmedi.",
+     "“Tahsilatlar”: TahsilatPerformansi[GecikmeGrubu] alanı [Tahsilat] ölçüsüyle ilişkili değil; kırılım grafiği eklenmedi."
+    ]
+   },
+   "dusen": 2,
+   "sure": 41.7,
+   "cikti_jetonu": 445
+  },
+  {
+   "id": "U03",
+   "istek": "Stok ve üretim için bir uygulama hazırla",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Stok ve Üretim Takip",
+    "aciklama": "Stok seviyelerini ve üretim süreçlerini izlemek için kullanılır.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Stok Durumu",
+      "aciklama": "Mevcut stok seviyeleri ve değerleri.",
+      "olculer": [
+       "Stok miktarı",
+       "Stok değeri"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "Depo[Depo]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Stok Hareketleri",
+      "aciklama": "Stok giriş ve çıkış hareketlerinin analizi.",
+      "olculer": [
+       "Net stok hareketi",
+       "Stok hareket adedi"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "Depo[Depo]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Üretim Performansı",
+      "aciklama": "Üretim emirlerinin gerçekleşme durumu.",
+      "olculer": [
+       "Tamamlanan üretim",
+       "Üretim gerçekleşme oranı"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "MuhatapBoyut[Tur]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Malzeme İhtiyacı",
+      "aciklama": "Üretim için gerekli malzeme ihtiyaçlarının takibi.",
+      "olculer": [
+       "Eldeki stok",
+       "Önerilen üretim miktarı"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "Firma[Firma]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Stok ve Üretim Takip” uygulama taslağı: 4 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      27
+     ],
+     [
+      "Stok Durumu",
+      8
+     ],
+     [
+      "Stok Hareketleri",
+      10
+     ],
+     [
+      "Üretim Performansı",
+      10
+     ],
+     [
+      "Malzeme İhtiyacı",
+      8
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 4 menü kartı",
+     "Yeni bölüm: Stok Durumu (5 görsel)",
+     "Yeni bölüm: Stok Hareketleri (7 görsel)",
+     "Yeni bölüm: Üretim Performansı (7 görsel)",
+     "Yeni bölüm: Malzeme İhtiyacı (5 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 43.7,
+   "cikti_jetonu": 495
+  },
+  {
+   "id": "U04",
+   "istek": "İnsan kaynakları uygulaması oluştur: çalışanlar, işe giriş ve ayrılışlar, devamsızlık",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "İnsan Kaynakları Uygulaması",
+    "aciklama": "Personel yönetimi ve performans takibi için İK verilerini sunar.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Çalışanlar",
+      "aciklama": "Şirket çalışanlarının genel durumu ve demografik bilgileri.",
+      "olculer": [
+       "Çalışan sayısı",
+       "Aktif çalışan"
+      ],
+      "kirilimlar": [
+       "Firma[Firma]",
+       "Calisan[Departman]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "İşe Giriş/Ayrılış",
+      "aciklama": "Personel hareketliliği ve devir oranları.",
+      "olculer": [
+       "Ayrılış",
+       "Personel devir oranı"
+      ],
+      "kirilimlar": [
+       "Firma[Firma]",
+       "Calisan[Departman]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Devamsızlık",
+      "aciklama": "Çalışanların devamsızlık kayıtları ve ortalama süreleri.",
+      "olculer": [
+       "Devamsızlık günü",
+       "Çalışan başına devamsızlık"
+      ],
+      "kirilimlar": [
+       "Firma[Firma]",
+       "Calisan[Departman]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“İnsan Kaynakları Uygulaması” uygulama taslağı: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Çalışanlar",
+      8
+     ],
+     [
+      "İşe Giriş/Ayrılış",
+      10
+     ],
+     [
+      "Devamsızlık",
+      10
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 3 menü kartı",
+     "Yeni bölüm: Çalışanlar (5 görsel)",
+     "Yeni bölüm: İşe Giriş/Ayrılış (7 görsel)",
+     "Yeni bölüm: Devamsızlık (7 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 36.9,
+   "cikti_jetonu": 404
+  },
+  {
+   "id": "U05",
+   "istek": "Servis ekibi için çağrılar ve sözleşmeler uygulaması yap",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Servis Takip Uygulaması",
+    "aciklama": "Servis ekibinin çağrı ve sözleşme performansını takip etmesi için.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Çağrı Yönetimi",
+      "aciklama": "Servis çağrılarının genel durumu ve performansı.",
+      "olculer": [
+       "Servis çağrısı",
+       "Kapanan servis çağrısı"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Tur]",
+       "ServisCagrisi[Konu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Sözleşme Takibi",
+      "aciklama": "Servis sözleşmelerinin durumu ve kapsamı.",
+      "olculer": [
+       "Servis sözleşmesi",
+       "Aktif servis sözleşmesi"
+      ],
+      "kirilimlar": [
+       "Firma[Firma]",
+       "ServisSozlesmesi[Durum]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Servis Takip Uygulaması” uygulama taslağı: 2 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      15
+     ],
+     [
+      "Çağrı Yönetimi",
+      10
+     ],
+     [
+      "Sözleşme Takibi",
+      8
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 2 menü kartı",
+     "Yeni bölüm: Çağrı Yönetimi (7 görsel)",
+     "Yeni bölüm: Sözleşme Takibi (5 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 26.5,
+   "cikti_jetonu": 304
+  },
+  {
+   "id": "U06",
+   "istek": "CRM uygulaması: satış fırsatları ve aktiviteler",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "CRM Uygulaması",
+    "aciklama": "Satış fırsatlarını ve ilgili aktiviteleri takip etmek için kullanılır.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Fırsatlar",
+      "aciklama": "Satış fırsatlarının durumu ve tutarları.",
+      "olculer": [
+       "Demo açık fırsat tutarı",
+       "Kazanılan fırsat sayısı"
+      ],
+      "kirilimlar": [
+       "Firsat[Durum]",
+       "Firsat[Sektor]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Aktiviteler",
+      "aciklama": "Yapılan ve planlanan satış aktiviteleri.",
+      "olculer": [
+       "Demo aktivite sayısı",
+       "Geciken aktivite"
+      ],
+      "kirilimlar": [
+       "Aktivite[Konu]",
+       "Aktivite[Oncelik]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Fırsat Dönüşümü",
+      "aciklama": "Fırsatların hangi aşamalara geçtiği.",
+      "olculer": [
+       "Dönüşüm tutarı"
+      ],
+      "kirilimlar": [
+       "FirsatDonusum[Adim]",
+       "Firsat[Asama]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“CRM Uygulaması” uygulama taslağı: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Fırsatlar",
+      10
+     ],
+     [
+      "Aktiviteler",
+      10
+     ],
+     [
+      "Fırsat Dönüşümü",
+      6
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 3 menü kartı",
+     "Yeni bölüm: Fırsatlar (7 görsel)",
+     "Yeni bölüm: Aktiviteler (7 görsel)",
+     "Yeni bölüm: Fırsat Dönüşümü (3 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 35.8,
+   "cikti_jetonu": 387
+  },
+  {
+   "id": "U07",
+   "istek": "Satınalma uygulaması: tedarikçiler, açık siparişler ve alış faturaları",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satınalma Uygulaması",
+    "aciklama": "Tedarikçi performansını ve satın alma süreçlerini takip etmek için.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Tedarikçiler",
+      "aciklama": "Tedarikçi bazında alış faturaları.",
+      "olculer": [
+       "Alış faturaları"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Açık Siparişler",
+      "aciklama": "Açık satınalma siparişi tutarı.",
+      "olculer": [
+       "Açık satınalma siparişi"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Alış Faturaları",
+      "aciklama": "Belge bazında alış faturaları.",
+      "olculer": [
+       "Alış faturaları"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satınalma Uygulaması” uygulama taslağı: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Tedarikçiler",
+      7
+     ],
+     [
+      "Açık Siparişler",
+      7
+     ],
+     [
+      "Alış Faturaları",
+      7
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 3 menü kartı",
+     "Yeni bölüm: Tedarikçiler (4 görsel)",
+     "Yeni bölüm: Açık Siparişler (4 görsel)",
+     "Yeni bölüm: Alış Faturaları (4 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 35.7,
+   "cikti_jetonu": 357
+  },
+  {
+   "id": "U08",
+   "istek": "Yönetim için 4 bölümlü bir uygulama: satış, finans, stok ve servis",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Yönetim Paneli",
+    "aciklama": "Yöneticiler için temel iş süreçlerini izleme uygulaması.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Satış",
+      "aciklama": "Satış performansını ve müşteri etkileşimini gösterir.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]",
+       "SatisTemsilcisi[SatisElemani]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Finans",
+      "aciklama": "Şirketin finansal hareketlerini ve bakiyelerini takip eder.",
+      "olculer": [
+       "Finansal hareket"
+      ],
+      "kirilimlar": [
+       "Firma[Firma]",
+       "HesapBoyut[GelirGrubu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Stok",
+      "aciklama": "Stok seviyelerini, değerini ve hareketlerini izler.",
+      "olculer": [
+       "Stok miktarı"
+      ],
+      "kirilimlar": [
+       "Urun[Urun]",
+       "Depo[Depo]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Servis",
+      "aciklama": "Müşteri servis taleplerinin durumunu ve performansını gösterir.",
+      "olculer": [
+       "Servis çağrısı"
+      ],
+      "kirilimlar": [
+       "ServisCagrisi[Konu]",
+       "MuhatapBoyut[Tur]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Yönetim Paneli” uygulama taslağı: 4 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      27
+     ],
+     [
+      "Satış",
+      8
+     ],
+     [
+      "Finans",
+      8
+     ],
+     [
+      "Stok",
+      6
+     ],
+     [
+      "Servis",
+      8
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası: 4 menü kartı",
+     "Yeni bölüm: Satış (5 görsel)",
+     "Yeni bölüm: Finans (5 görsel)",
+     "Yeni bölüm: Stok (3 görsel)",
+     "Yeni bölüm: Servis (5 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 43.7,
+   "cikti_jetonu": 475
+  },
+  {
+   "id": "U09",
+   "istek": "Web sitesi ziyaretleri ve sosyal medya takipçileri için bir uygulama oluştur",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "soru",
+    "soru": "Modelde web sitesi trafiği veya sosyal medya takipçisi verisi bulunmamaktadır. Lütfen bu verilerin hangi kaynaklardan geldiğini belirtin.",
+    "ad": "",
+    "aciklama": "",
+    "bolumler": []
+   },
+   "kurulum": {
+    "tur": "question",
+    "mesaj": "Modelde web sitesi trafiği veya sosyal medya takipçisi verisi bulunmamaktadır. Lütfen bu verilerin hangi kaynaklardan geldiğini belirtin."
+   },
+   "dusen": 0,
+   "sure": 8.6,
+   "cikti_jetonu": 80
+  },
+  {
+   "id": "U10",
+   "istek": "Reklam kampanyaları ve pazarlama bütçesi uygulaması hazırla",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "soru",
+    "soru": "Modelde reklam kampanyaları veya pazarlama bütçesi ile ilgili ölçü veya boyut bulunmamaktadır. Bu verileri hangi kaynaktan ekleyebiliriz?",
+    "ad": "",
+    "aciklama": "",
+    "bolumler": []
+   },
+   "kurulum": {
+    "tur": "question",
+    "mesaj": "Modelde reklam kampanyaları veya pazarlama bütçesi ile ilgili ölçü veya boyut bulunmamaktadır. Bu verileri hangi kaynaktan ekleyebiliriz?"
+   },
+   "dusen": 0,
+   "sure": 14.2,
+   "cikti_jetonu": 85
+  },
+  {
+   "id": "U11",
+   "istek": "Satış temsilcileri bölümü ekle",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Uygulaması",
+    "aciklama": "Satış ekibi için satış, müşteri ve ürün performansı.",
+    "bolumler": [
+     {
+      "kimlik": "b1",
+      "baslik": "Genel bakış",
+      "aciklama": "Satış ve kârlılık özeti.",
+      "olculer": [
+       "Net satış",
+       "Brüt kâr marjı"
+      ],
+      "kirilimlar": []
+     },
+     {
+      "kimlik": "b2",
+      "baslik": "Müşteriler",
+      "aciklama": "Müşteri bazında satış.",
+      "olculer": [
+       "Net satış",
+       "Faturalı müşteri"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "b3",
+      "baslik": "Ürünler",
+      "aciklama": "Kalem grubuna göre satış.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "Urun[KalemGrubu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Temsilciler",
+      "aciklama": "Satış temsilcisi bazında performans.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "SatisTemsilcisi[SatisElemani]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Uygulaması” uygulama güncellemesi: 4 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      27
+     ],
+     [
+      "Temsilciler",
+      7
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası yenilendi: 4 menü kartı",
+     "Yeni bölüm: Temsilciler (4 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 39.3,
+   "cikti_jetonu": 416
+  },
+  {
+   "id": "U12",
+   "istek": "Ürünler bölümünü kaldır",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Uygulaması",
+    "aciklama": "Satış ekibi için satış, müşteri ve ürün performansı.",
+    "bolumler": [
+     {
+      "kimlik": "b1",
+      "baslik": "Genel bakış",
+      "aciklama": "Satış ve kârlılık özeti.",
+      "olculer": [
+       "Net satış",
+       "Brüt kâr marjı"
+      ],
+      "kirilimlar": []
+     },
+     {
+      "kimlik": "b2",
+      "baslik": "Müşteriler",
+      "aciklama": "Müşteri bazında satış.",
+      "olculer": [
+       "Net satış",
+       "Faturalı müşteri"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Uygulaması” uygulama güncellemesi: 2 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      15
+     ]
+    ],
+    "kaldirilan": [
+     "p4"
+    ],
+    "degisiklikler": [
+     "Giriş sayfası yenilendi: 2 menü kartı",
+     "Kaldırılan bölüm: Ürünler (sayfası silinir)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 27.0,
+   "cikti_jetonu": 245
+  },
+  {
+   "id": "U13",
+   "istek": "Müşteriler bölümünün adını Cariler olarak değiştir",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Uygulaması",
+    "aciklama": "Satış ekibi için satış, müşteri ve ürün performansı.",
+    "bolumler": [
+     {
+      "kimlik": "b1",
+      "baslik": "Genel bakış",
+      "aciklama": "Satış ve kârlılık özeti.",
+      "olculer": [
+       "Net satış",
+       "Brüt kâr marjı"
+      ],
+      "kirilimlar": []
+     },
+     {
+      "kimlik": "b2",
+      "baslik": "Cariler",
+      "aciklama": "Müşteri bazında satış.",
+      "olculer": [
+       "Net satış",
+       "Faturalı müşteri"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "b3",
+      "baslik": "Ürünler",
+      "aciklama": "Kalem grubuna göre satış.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "Urun[KalemGrubu]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Uygulaması” uygulama güncellemesi: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Cariler",
+      9
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası yenilendi: 3 menü kartı",
+     "Yeniden adlandırıldı: Müşteriler → Cariler"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 33.2,
+   "cikti_jetonu": 324
+  },
+  {
+   "id": "U14",
+   "istek": "Uygulamaya stok durumu bölümü ekle",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Uygulaması",
+    "aciklama": "Satış ekibi için satış, müşteri ve ürün performansı.",
+    "bolumler": [
+     {
+      "kimlik": "b1",
+      "baslik": "Genel bakış",
+      "aciklama": "Satış ve kârlılık özeti.",
+      "olculer": [
+       "Net satış",
+       "Brüt kâr marjı"
+      ],
+      "kirilimlar": []
+     },
+     {
+      "kimlik": "b2",
+      "baslik": "Müşteriler",
+      "aciklama": "Müşteri bazında satış.",
+      "olculer": [
+       "Net satış",
+       "Faturalı müşteri"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "b3",
+      "baslik": "Ürünler",
+      "aciklama": "Kalem grubuna göre satış.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "Urun[KalemGrubu]"
+      ]
+     },
+     {
+      "kimlik": "yeni",
+      "baslik": "Stok Durumu",
+      "aciklama": "Stok seviyeleri ve değerleri.",
+      "olculer": [
+       "Stok değeri",
+       "Stok miktarı"
+      ],
+      "kirilimlar": []
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Uygulaması” uygulama güncellemesi: 4 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      27
+     ],
+     [
+      "Stok Durumu",
+      5
+     ]
+    ],
+    "kaldirilan": [],
+    "degisiklikler": [
+     "Giriş sayfası yenilendi: 4 menü kartı",
+     "Yeni bölüm: Stok Durumu (2 görsel)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 38.3,
+   "cikti_jetonu": 405
+  },
+  {
+   "id": "U15",
+   "istek": "Genel bakış bölümünü kaldır, yerine tahsilat bölümü ekle",
+   "gecti": true,
+   "hatalar": [],
+   "plan": {
+    "karar": "uygulama",
+    "soru": "",
+    "ad": "Satış Uygulaması",
+    "aciklama": "Satış ekibi için satış, müşteri ve ürün performansı.",
+    "bolumler": [
+     {
+      "kimlik": "yeni",
+      "baslik": "Tahsilat",
+      "aciklama": "Tahsilat ve ödeme performansının genel görünümü.",
+      "olculer": [
+       "Tahsilat",
+       "Net nakit akışı"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Tur]"
+      ]
+     },
+     {
+      "kimlik": "b2",
+      "baslik": "Müşteriler",
+      "aciklama": "Müşteri bazında satış.",
+      "olculer": [
+       "Net satış",
+       "Faturalı müşteri"
+      ],
+      "kirilimlar": [
+       "MuhatapBoyut[Muhatap]"
+      ]
+     },
+     {
+      "kimlik": "b3",
+      "baslik": "Ürünler",
+      "aciklama": "Kalem grubuna göre satış.",
+      "olculer": [
+       "Net satış"
+      ],
+      "kirilimlar": [
+       "Urun[KalemGrubu]"
+      ]
+     }
+    ]
+   },
+   "kurulum": {
+    "tur": "app",
+    "mesaj": "“Satış Uygulaması” uygulama güncellemesi: 3 bölüm.",
+    "sayfalar": [
+     [
+      "Ana sayfa",
+      21
+     ],
+     [
+      "Tahsilat",
+      9
+     ]
+    ],
+    "kaldirilan": [
+     "p2"
+    ],
+    "degisiklikler": [
+     "Giriş sayfası yenilendi: 3 menü kartı",
+     "Yeni bölüm: Tahsilat (6 görsel)",
+     "Kaldırılan bölüm: Genel bakış (sayfası silinir)"
+    ],
+    "uyarilar": []
+   },
+   "dusen": 0,
+   "sure": 30.0,
+   "cikti_jetonu": 340
+  }
+ ]
+}

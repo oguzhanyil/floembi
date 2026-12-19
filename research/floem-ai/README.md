@@ -197,6 +197,42 @@ Sınırlar:
 - S23 yalnız ürünün uyarısı sayesinde geçiyor. Model “bölge müdürlerinin hedef gerçekleşme oranı” sorusunu [Üretim gerçekleşme oranı] ölçüsüyle ve muhatap türü kırılımıyla yanıtladı. Ürün yanıtı hesaplıyor, ama “bolge, mudurlerinin, hedef” için eksik kavram uyarısı gösteriyor. Kullanıcı uyarıyı okumazsa yanlış soruya doğru hesaplanmış bir sayı görür (dokümandaki risk 7 ve 12).
 - Soru isteminin süresi, A1'deki sayfa planından kısadır (ortanca 17 sn), çünkü plan küçüktür. Kullanıcının beklediği süreye motorun hesap süresi de eklenir: verideki son tarih için iki, toplam için bir sorgu; kırılım ve değer filtresi varsa birer sorgu daha. Bu süre değerlendirmeye dahil değildir ve gerçek müşteri verisinde ölçülmedi.
 
+## A5 ürün değerlendirmesi (19.12.2026)
+
+[a5_degerlendir.py](a5_degerlendir.py) uygulama kipini ürünün kendi akışıyla ölçer: `floem_bi.ai.appgen.plan_app` taslağı modelden alır, `build_app` sayfaları kurar. Koşullar A4 ile aynıdır: tam SAP B1 modeli, Gemma 4 E4B, RTX 3050. Değerlendirme taslağa bakar. Kurulumun hatasız tamamlandığı da denetlenir. Görsellerin motorda çalıştığı `tests/test_floem_ai_uygulama.py` içinde doğrulanır.
+
+Vakalar ([vakalar-a5.json](vakalar-a5.json)) 15 istekten oluşur:
+- **8 yeni uygulama:** satış ekibi, finans (alacak, tahsilat, nakit), stok ve üretim, insan kaynakları, servis, CRM, satınalma, 4 bölümlü yönetim uygulaması.
+- **2 olumsuz istek (U09, U10):** web trafiği ve sosyal medya; reklam kampanyası ve pazarlama bütçesi. Bunlarda `karar: soru`, boş taslak ya da eksik kavram uyarısı beklenir.
+- **5 düzenleme (U11–U15):** betiğin modelsiz kurduğu “Satış Uygulaması” (b1 Genel bakış, b2 Müşteriler, b3 Ürünler) üzerinde bölüm ekleme, kaldırma, yeniden adlandırma, kaldırıp yerine ekleme.
+
+Bir vaka şu koşullarda geçer:
+- Bölüm sayısı beklenen aralıkta olmalı.
+- Her ölçü grubundan en az bir ölçü (ya da aynı ifadeli kopyası) taslakta bulunmalı.
+- Her kırılım grubundan, bölümün ilk ölçüsünü gerçekten bölen en az bir alan seçilmiş olmalı. İlişkisiz alan sayılmaz.
+- Düzenlemede korunan bölüm kimlikleri tam olarak beklenen küme olmalı. Yeni bölüm sayısı ve yeni ad doğru olmalı.
+
+| Koşu | Değişiklik | Doğru | Floem'un düştüğü | Süre (ortanca / en uzun) |
+|---|---|---|---|---|
+| gemma-a5-1 | İlk uygulama istemi | 14/15 | 6 | 34,3 / 48,4 sn |
+| **gemma-a5-2** | Taslak adaylarından metin ve tarih ölçüleri çıkarıldı. İsteme ölçü tablosu başına kırılabilen tablolar eklendi. Bağlam seçiminde “uygulama”, “bölüm” gibi sözcükler ayıklandı. “İnsan kaynakları” personel kavramına bağlandı. | **15/15** | **3** | **35,8 / 46,2 sn** |
+
+“Floem'un düştüğü” sütunu, yeni bölümlerde kurulum sırasında uyarıyla çıkarılan öğelerin sayısıdır: ölçüyü bölmeyen kırılımlar ve sayı döndürmeyen ölçüler. gemma-a5-1 koşu sırasında 15/15 puan almıştı. Kırılım kontrolü sıkılaştırılınca yeniden puanlandı ve 14/15'e düştü. U07'de model tedarikçiyi `MalzemeIhtiyaci[Tedarikci]` alanıyla kırmıştı, oysa bu alan alış faturalarını bölmüyor.
+
+Bulgular ve düzeltmeler:
+- **İlişkisiz kırılım.** İlk koşuda 13 uygulamanın 3'ünde, toplam 5 kırılımda, ilk ölçüyü bölmeyen alan seçildi. Örnekler: [Eldeki stok] için `UretimBilesen[Bilesen]`, [Alış faturaları] için `MalzemeIhtiyaci[Tedarikci]`, [Cari ticari alacak] için `MusteriABC[Sinif]`. Böyle bir grafikte her çubuk aynı toplamı gösterirdi. Çözüm iki parçalı:
+  - Kurulum, derleyicinin ilişki çözümlemesiyle (`SqlGenerator.dimension_paths`) bu kırılımı düşüyor ve uyarı veriyor.
+  - Model istemde her ölçü tablosu için kırılabilen tabloları görüyor (ör. “Satinalma: Firma, HesapBoyut, Urun, SatisTemsilcisi, MuhatapBoyut, Satinalma”). Bu listeyle düşen öğe sayısı 6'dan 3'e indi.
+- **Metin ve tarih döndüren ölçü.** U01'de [Müşteri ABC sınıfı] bir bölümün ana ölçüsü seçildi; menü kartında harf, grafikte boşluk görünürdü. Ölçünün türü önce biçiminden belirleniyor. Biçim yoksa derlenen SQL'in sonuç türü sqlglot'un tür çıkarımıyla, modelin sütun türlerine göre bulunuyor. SAP B1 modelinde 239 ölçünün 7'si sayı değil; tümü doğru ayrıldı. Bu ölçüler taslak adaylarından çıkarılıyor; düzenlemede ya da MCP ile gelse bile kurulum onları düşüyor.
+- **Bağlam seçimi.** “İnsan kaynakları uygulaması” isteği Çalışan ölçülerini hiç seçmiyordu. “kaynakları” sözcüğü de `Firsat[Kaynak]` alanını çekiyordu. “insan” sözcüğü artık personel ve çalışan kavramına bağlı. “Uygulama” sözcüğü de [Faturaya uygulanan tahsilat] ölçüsünü çekiyordu; uygulama kipinde bu tür sözcükler seçimden önce ayıklanıyor.
+
+Sınırlar:
+- Kontroller yapısaldır: doğru konu, ölçü grubu ve ilişkili kırılım aranır. Bölümlerin iş açısından ne kadar yararlı olduğu ölçülmez. a5-2'de bazı seçimler zayıf kalıyor:
+  - Çok kırılımda `Firma[Firma]` seçiliyor. Tek şirketli kurulumda bu grafik tek çubuk gösterir.
+  - “Temsilci Hedefleri” bölümünde [Satış belge satırı] ölçüsü seçildi; modelde hedef verisi yok.
+- Düzeltmeler bu vakaların hataları görülerek yapıldı. Görülmemiş istekler ve alan adları farklı ikinci bir modelle yeniden ölçülmeli.
+- Taslak yazımı soru planından uzun sürüyor (ortanca 36 sn, 300–500 çıktı jetonu). Sayfaların kurulumu ise 10 ms'nin altında. Kullanıcı bekleme süresinin neredeyse tamamı model çağrısıdır.
+
 ## Yeniden çalıştırma
 
 ```sh
@@ -212,6 +248,10 @@ Sınırlar:
 
 # Kontroller değiştiğinde kayıtlı çıktıları yeniden puanla
 .venv/Scripts/python.exe research/floem-ai/degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/qwen3.5-4b-q4km.json
+
+# A5 uygulama kipi (model %LOCALAPPDATA%/FloemBI/floem-ai.json ile açılır)
+.venv/Scripts/python.exe research/floem-ai/a5_degerlendir.py --ad gemma-a5-2
+.venv/Scripts/python.exe research/floem-ai/a5_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a5-2.json
 
 # Ürün akışını ölç (model %LOCALAPPDATA%/FloemBI/floem-ai.json veya FLOEM_AI_CONFIG ile açılır)
 PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a1_degerlendir.py --ad gemma-a1-2-r2

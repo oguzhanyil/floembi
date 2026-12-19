@@ -904,6 +904,14 @@ export interface PublishResult {
     synced: number; total: number; message: string };
 }
 
+/** Desktop yayınında çalışma alanının uygulaması; suggested, açık rapordaki Floem.ai uygulamasının adıdır. */
+export interface PublishAppView {
+  app: { id: number; name: string; description: string | null; color: string; version: number; outdated: boolean } | null;
+  items: { report_id: number; title: string; section: string | null; report_version: number; current_version: number | null }[];
+  url: string | null;
+  suggested?: { name: string; description: string; sections: number } | null;
+}
+
 /** Hazır analiz paketi (ör. SAP Business One): kurulumda model, veri kümeleri ve rapor sayfaları oluşur. */
 export interface PackageModule {
   id: string;
@@ -1129,6 +1137,12 @@ export class DesktopClient extends DesktopSourceClient implements DocumentClient
   }
   publish(workspaceId: number, gatewayId?: number | null, expected?: number) {
     return this.doc.request<PublishResult>("POST", "/publish", { workspace_id: workspaceId, gateway_id: gatewayId ?? null, expected_report_version: expected });
+  }
+  publishApp(workspaceId: number) {
+    return this.doc.request<PublishAppView>("GET", `/publish/workspaces/${workspaceId}/app`);
+  }
+  savePublishApp(workspaceId: number, body: { report_id: number; name: string; description: string | null }) {
+    return this.doc.request<PublishAppView>("PUT", `/publish/workspaces/${workspaceId}/app`, body);
   }
   preparedTargets(workspaceId: number) {
     return this.doc.request<PreparedDataset[]>("GET", `/publish/workspaces/${workspaceId}/prepared`);
@@ -1703,7 +1717,7 @@ export interface ServiceCatalog {
   assets: {id: string; name: string; version: number; forecast_version: number | null}[];
 }
 
-export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection, AiStatus, AiPlanInput, AiPlanResult, AiVisualOption, AiAnswer, AiAnswerKpi, AiMeasureInput, AiMeasureResult, DesignerAssistant } from "./assistant";
+export type { AssistantPlanInput, AssistantPlan, AssistantOperations, ReportSelection, AiStatus, AiPlanInput, AiPlanResult, AiVisualOption, AiAnswer, AiAnswerKpi, AiApp, AiAppSection, AiMeasureInput, AiMeasureResult, DesignerAssistant } from "./assistant";
 import type { AssistantPlanInput, AssistantPlan, AssistantOperations, AiStatus, AiPlanInput, AiPlanResult, AiMeasureInput, AiMeasureResult } from "./assistant";
 
 export class WebClient {

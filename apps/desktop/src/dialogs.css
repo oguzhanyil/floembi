@@ -136,3 +136,6 @@ code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); 
 .package-ok { color: #107c10; }
 .package-fail, .package-error { color: #a4262c; }
 .package-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 600px; }
+.publish-app { align-self: stretch; display: grid; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.publish-app h3 { margin: 0; font-size: 14px; }
+.publish-app .hint { margin: 0; }

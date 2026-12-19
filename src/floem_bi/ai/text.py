@@ -58,6 +58,7 @@ ES_ANLAM = {
     "temsilci": ["eleman", "salesperson"],
     "eleman": ["temsilci"],
     "personel": ["calisan", "employee"],
+    "insan": ["personel", "calisan"],          # "insan kaynakları": personel ve çalışan kavramı
     "calisan": ["personel", "employee"],
     "nakit": ["tahsilat", "odeme", "cash"],
     "tahsilat": ["odeme", "collection"],

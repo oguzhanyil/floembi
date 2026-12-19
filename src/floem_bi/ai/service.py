@@ -11,6 +11,7 @@ from .compose import WELLS, Composer, component_nodes, new_id
 from .prompts import (ASK_PROMPT_VERSION, PROMPT_VERSION, TYPE_LABELS, describe_page, edit_examples, edit_schema,
                       edit_system, page_examples, page_schema, page_system, suggest_examples, suggest_schema,
                       suggest_system)
+from .appgen import APP_WORDS, plan_app
 from .question import add_visuals, ask
 from .runtime import AiError
 from .text import normal, same_stem, words
@@ -20,8 +21,11 @@ class PlanRequest(BaseModel):
     """Tasarımcının gönderdiği bağlam: açık sayfa, rapordaki kimlikler ve seçili görsel."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=2, max_length=1200)
-    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest|ask)$")
+    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest|ask|app)$")
     page: Page
+    # Uygulama kipi: rapordaki uygulamanın giriş sayfası ve menü kartlarının açtığı bölüm sayfaları (varsa).
+    app_page: Page | None = None
+    pages: list[Page] = Field(default_factory=list, max_length=12)
     page_ids: list[str] = Field(default_factory=list, max_length=200)
     ids: list[str] = Field(default_factory=list, max_length=20000)
     selected: str | None = Field(None, max_length=64)
@@ -39,10 +43,17 @@ DESIGN = re.compile(r"\b(sayfa|grafi|tablo|kart|gorsel|dilimleyici|matris|pasta|
                     r"olustur|hazirla|ciz|koy|cevir|sil|kaldir|degistir|tasarla|yerlestir)")
 
 
-def route(text: str, page: dict) -> str:
-    """Otomatik kip: soru → yanıt; boş sayfa veya açıkça yeni sayfa isteği → sayfa; diğerleri açık sayfayı düzenler."""
+APP = re.compile(r"\buygulama")
+SECTION = re.compile(r"\bbolum")
+
+
+def route(text: str, page: dict, has_app: bool = False) -> str:
+    """Otomatik kip: uygulama isteği → uygulama; soru → yanıt; boş sayfa veya açıkça yeni sayfa isteği → sayfa;
+    diğerleri açık sayfayı düzenler. Raporda uygulama varsa bölüm ekleme ve kaldırma da uygulama isteğidir."""
     data = [v for v in page.get("visuals", []) if v["type"] in WELLS]
     t = normal(text)
+    if DESIGN.search(t) and (APP.search(t) or (has_app and SECTION.search(t))):
+        return "app"
     if QUESTION.search(t) and not DESIGN.search(t):
         return "ask"
     if not data or any(re.search(p, t) for p in NEW_PAGE):
@@ -82,7 +93,7 @@ def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None) -> dict:
     (`report.query.run_expressions` imzası); verilmezse soru yanıtlanmaz."""
     catalog = Catalog(model)
     page = req.page.model_dump(mode="json", exclude_none=True)
-    mode = route(req.text, page) if req.mode == "auto" else req.mode
+    mode = route(req.text, page, req.app_page is not None) if req.mode == "auto" else req.mode
     missing = catalog.missing_concepts(req.text)
     taken = set(req.ids) | {v["id"] for v in page.get("visuals", [])}
     composer = Composer(catalog)
@@ -95,6 +106,8 @@ def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None) -> dict:
         return result | suggest_visual(catalog, page, req, llm, missing)
     if mode == "ask":
         return result | {"prompt": ASK_PROMPT_VERSION} | answer_question(model, catalog, page, req, llm, runner, missing, taken)
+    if mode == "app":
+        return result | create_app(catalog, page, req, llm, missing)
     if mode == "new":
         sel = catalog.select(req.text)
         schema = page_schema(sel)
@@ -181,6 +194,17 @@ def answer_question(model, catalog, page, req, llm, runner, missing, taken) -> d
 
 
 SUGGEST_TEXT = "Bu görsel için daha uygun tür ve alan öner."
+
+
+def create_app(catalog: Catalog, page: dict, req: PlanRequest, llm, missing: list[str]) -> dict:
+    """Uygulama kipi: rapordaki uygulama varsa giriş sayfası düzenlenir, yoksa açık sayfadan yeni uygulama kurulur."""
+    base = req.app_page.model_dump(mode="json", exclude_none=True) if req.app_page else page
+    pages = [p.model_dump(mode="json", exclude_none=True) for p in req.pages]
+    out = plan_app(catalog, req.text, base, pages, req.page_ids, req.ids, llm)
+    missing = [w for w in missing if not any(same_stem(w, a) for a in APP_WORDS)]
+    if out["kind"] == "app" and missing:
+        out["warnings"] = warnings_for(Composer(catalog), missing) + out["warnings"]
+    return out
 
 
 def suggest_visual(catalog: Catalog, page: dict, req: PlanRequest, llm, missing: list[str]) -> dict:

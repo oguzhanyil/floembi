@@ -11,6 +11,7 @@ from .text import normal
 
 PROMPT_VERSION = "a2-1"
 ASK_PROMPT_VERSION = "a4-2"
+APP_PROMPT_VERSION = "a5-2"
 
 CHART_TYPES = ["card", "kpi", "multicard", "column", "bar", "stackedcolumn", "stackedbar", "line", "area", "combo",
                "pie", "donut", "table", "matrix", "funnel", "scatter", "treemap", "waterfall", "gauge", "progress"]
@@ -364,4 +365,107 @@ def ask_examples(sel: Selection, order: list[str]) -> list[dict]:
             filtreler=[{"alan": second.ref, "deger": "Örnek"}], donem="gecen_ay", karsilastirma="onceki_donem")
     add("Web sitesi ziyaretçi sayısı geçen aya göre nasıl?", karar="soru", olculer=[],
         soru="Modelde web sitesi ziyaret verisi yok.")
+    return out
+
+
+# ------------------------------------------------------------------ A5: uygulama
+def app_schema(sel: Selection, existing: list[str]) -> dict:
+    """Uygulama taslağı: ad, açıklama ve bölümler. Bölüm kimliği mevcut bölümlerden biri veya 'yeni'dir.
+    Kırılım alanları tarih tablosu dışındaki alanlardır; zaman eğilimini Floem ekler."""
+    dims = [f.ref for f in sel.fields if not f.date_table]
+    section = {"type": "object", "additionalProperties": False,
+               "required": ["kimlik", "baslik", "aciklama", "olculer", "kirilimlar"],
+               "properties": {
+                   "kimlik": {"type": "string", "enum": [*existing, "yeni"]},
+                   "baslik": {"type": "string", "maxLength": 40},
+                   "aciklama": {"type": "string", "maxLength": 140},
+                   "olculer": {"type": "array", "items": _measure_enum(sel), "minItems": 1, "maxItems": 4},
+                   "kirilimlar": {"type": "array", "items": {"type": "string", "enum": dims} if dims else {"type": "string"},
+                                  "maxItems": 2 if dims else 0}}}
+    props = {"karar": {"type": "string", "enum": ["uygulama", "soru"]}, "soru": {"type": "string", "maxLength": 300},
+             "ad": {"type": "string", "maxLength": 60}, "aciklama": {"type": "string", "maxLength": 160},
+             "bolumler": {"type": "array", "items": section, "maxItems": 6}}
+    return {"type": "object", "additionalProperties": False, "required": list(props), "properties": props}
+
+
+def app_system(sel: Selection, measure_lines: list[str], editing: bool, reach: dict[str, list[str]] | None = None) -> str:
+    """reach: ölçü tablosu → ölçülerini kırabilen boyut tabloları (modelin ilişkilerinden, appgen.reach)."""
+    dims = [f.ref for f in sel.fields if not f.date_table]
+    reach_lines = [f"- {t}: {', '.join(d)}" for t, d in (reach or {}).items() if d]
+    return "\n".join([
+        "Sen Floem BI uygulama tasarım asistanısın. Kullanıcı bir veri uygulaması ister; sen uygulamanın bölümlerini "
+        "planlarsın. Uygulama bir giriş sayfasından ve her bölüm için bir rapor sayfasından oluşur. Giriş sayfasında her "
+        "bölümün menü kartı olur. Sayfaları Floem senin planından kurar; sen görsel seçmezsin.",
+        "Kurallar:",
+        "1. ad: uygulamanın kısa Türkçe adı (ör. 'Satış Uygulaması'). aciklama: uygulamanın kime ve ne için olduğunu "
+        "anlatan tek cümle.",
+        "2. bolumler: istekte sayılan her konu için bir bölüm, istenen sırayla (en çok 6). İstek konu saymıyorsa modeldeki "
+        "ana iş süreçlerinden 3 veya 4 bölüm seç.",
+        "3. baslik kısa olsun (ör. 'Satış', 'Müşteriler', 'Stok'). aciklama bölümde ne görüldüğünü anlatan kısa bir cümle.",
+        "4. olculer: bölümün 1-4 ölçüsü, yalnız 'Ölçüler' listesinden. İlk ölçü menü kartında görünür; bölümün ana ölçüsü "
+        "olsun. Bir bölümdeki ölçüler aynı iş sürecinden olsun.",
+        "5. kirilimlar: bölümün ölçülerini kıracak 0-2 alan, yalnız 'Boyut alanları' listesinden (ör. müşteri, ürün grubu, "
+        "satış temsilcisi). Tarih alanı yazma; aylık eğilimi Floem ekler."
+        + (" Alanın tablosu, ilk ölçünün tablosu için 'Kırılım tabloları' listesinde yazılı olmalı; ilişkisiz alan ölçüyü "
+           "bölmez." if reach_lines else ""),
+        *(["6. Mevcut uygulama verildi. Tüm bölümleri istenen son hâliyle yaz: değişmeyen veya yeniden adlandırılan "
+           "bölümü kendi kimliğiyle yaz; yeni bölümün kimliği 'yeni' olsun; kaldırılması istenen bölümü yazma. ad ve "
+           "aciklama istenmedikçe aynı kalsın."] if editing else []),
+        "7. Varsayılan karar 'uygulama'dır. Yalnız istenen konu listelerde hiç yoksa (ör. web trafiği, kampanya, anket) "
+        "karar='soru' yaz, bolumler boş kalsın ve soru alanında neyin eksik olduğunu kısa bir Türkçe cümleyle belirt.",
+        *("8. " + x for x in named_rule(sel)),
+        "", "Boyut alanları:", ", ".join(dims),
+        *(["", "Kırılım tabloları (ölçü tablosu: ölçülerini bölebilen tablolar):", *reach_lines] if reach_lines else []),
+        "", "Ölçüler:", *measure_lines])
+
+
+def describe_app(name: str, description: str, sections: list[dict]) -> str:
+    """Mevcut uygulamanın kısa metin özeti; model bölümleri kimlikleriyle görür."""
+    lines = [f"Mevcut uygulama: {name}" + (f" — {description}" if description else ""), "Bölümler:"]
+    for s in sections:
+        parts = [f"- {s['kimlik']}: {s['baslik']}"]
+        if s.get("olculer"):
+            parts.append("olculer=[" + ", ".join(s["olculer"]) + "]")
+        if s.get("kirilimlar"):
+            parts.append("kirilimlar=[" + ", ".join(s["kirilimlar"]) + "]")
+        if s.get("aciklama"):
+            parts.append(f"({s['aciklama']})")
+        lines.append(" ".join(parts))
+    return "\n".join(lines)
+
+
+def app_examples(sel: Selection, order: list[str], editing: bool) -> list[dict]:
+    dim, second, _, _, measures = _pick(sel)
+    out = []
+    if measures:
+        m1 = measures[0]
+        m2 = measures[1] if len(measures) > 1 else m1
+        first = {"kimlik": "yeni", "baslik": "Genel bakış", "aciklama": f"{m1.name} ve {mlabel(m2)} özeti.",
+                 "olculer": list(dict.fromkeys([m1.name, m2.name])), "kirilimlar": [dim.ref] if dim else []}
+        if not editing:
+            sections = [first]
+            if second:
+                sections.append({"kimlik": "yeni", "baslik": f"{label(second).capitalize()} analizi",
+                                 "aciklama": f"{label(second).capitalize()} bazında {mlabel(m1)}.",
+                                 "olculer": [m1.name], "kirilimlar": [second.ref]})
+            plan = {"karar": "uygulama", "soru": "", "ad": "Yönetim Uygulaması",
+                    "aciklama": "Yöneticiler için temel performans göstergeleri.", "bolumler": sections}
+            out += [{"role": "user", "content": "Yöneticiler için genel bakış" + (f" ve {label(second)} bölümleri" if second else " bölümü")
+                     + " olan bir uygulama oluştur."},
+                    {"role": "assistant", "content": _ordered(plan, order)}]
+        elif dim:
+            old = [first | {"kimlik": "b1"}, {"kimlik": "b2", "baslik": "Eski bölüm", "aciklama": "", "olculer": [m2.name],
+                                               "kirilimlar": []}]
+            added = {"kimlik": "yeni", "baslik": f"{label(dim).capitalize()} analizi",
+                     "aciklama": f"{label(dim).capitalize()} bazında {mlabel(m1)}.", "olculer": [m1.name],
+                     "kirilimlar": [dim.ref]}
+            plan = {"karar": "uygulama", "soru": "", "ad": "Yönetim Uygulaması",
+                    "aciklama": "Yöneticiler için temel performans göstergeleri.", "bolumler": [old[0], added]}
+            out += [{"role": "user", "content": describe_app(plan["ad"], plan["aciklama"], old)
+                     + f"\n\nİstek: Eski bölümü kaldır, {label(dim)} bazında {mlabel(m1)} bölümü ekle."},
+                    {"role": "assistant", "content": _ordered(plan, order)}]
+    missing = {"karar": "soru", "soru": "Modelde web sitesi ziyaret verisi yok. Bu veriyi hangi kaynaktan ekleyelim?",
+               "ad": "", "aciklama": "", "bolumler": []}
+    out += [{"role": "user", "content": "Web sitesi trafiği için bir uygulama oluştur."},
+            {"role": "assistant", "content": _ordered(missing, order)}]
     return out

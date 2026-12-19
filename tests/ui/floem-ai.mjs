@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { createRequire } from "node:module";
 
 // Floem.ai: sahte yerel modelle sayfa önerisi, düzenleme, geri alma, bayat öneri koruması, görsel önerisi,
-// soru yanıtı ve model düzenleyicide ölçü yazdırma.
+// soru yanıtı, uygulama oluşturma ve düzenleme, model düzenleyicide ölçü yazdırma.
 const { chromium } = createRequire(new URL("../../build/h9-browser/package.json", import.meta.url))("playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.FLOEM_TEST_BROWSER });
 const page = await (await browser.newContext({ viewport: { width: 1800, height: 1000 } })).newPage();
@@ -90,6 +90,38 @@ try {
   assert.deepEqual(added.at(-1), ["bar", ["Ad"], ["Toplam"]]);
   await pane.getByRole("button", { name: "Geri al", exact: true }).click();
   assert.deepEqual(await visuals(), before);
+
+  // Uygulama: giriş sayfası, menü kartı ve bölüm sayfası raporun başına tek adımda eklenir. Önizlemede kart bölüme,
+  // bölümün düğmesi giriş sayfasına götürür. İkinci istek mevcut uygulamaya bölüm ekler.
+  const names = async () => (await definition()).pages.map(p => p.name);
+  const initial = await names();
+  await pane.getByRole("radio", { name: "Uygulama" }).click();
+  await pane.getByRole("textbox").fill("Bölge yöneticileri için bölgeler bölümü olan bir uygulama oluştur");
+  await pane.getByRole("button", { name: "Uygulama hazırla", exact: true }).click();
+  await pane.locator(".ai-app").getByText("Bölge Uygulaması").waitFor();
+  assert.match(await pane.locator(".ai-app").innerText(), /Bölgeler\s+yeni/);
+  if (process.env.FLOEM_TEST_SHOTS) await page.screenshot({ path: process.env.FLOEM_TEST_SHOTS + "/floem-ai-app-plan.png" });
+  await pane.getByRole("button", { name: "Uygulamayı ekle", exact: true }).click();
+  await pane.getByText(/^Uygulandı\. .Bölge Uygulaması. uygulama taslağı/).waitFor();
+  assert.deepEqual(await names(), ["Ana sayfa", "Bölgeler", ...initial]);
+  await page.locator(".page-tab.active").getByText("Ana sayfa").waitFor();
+  await pane.getByRole("textbox").fill("Özet bölümü ekle");
+  await pane.getByRole("button", { name: "Uygulamayı düzenle", exact: true }).click();
+  await pane.locator(".ai-app").getByText("değişmez").waitFor();
+  await pane.getByRole("button", { name: "Uygulamayı güncelle", exact: true }).click();
+  await pane.getByText(/uygulama güncellemesi: 2 bölüm/).waitFor();
+  assert.deepEqual(await names(), ["Ana sayfa", "Bölgeler", "Özet", ...initial]);
+  if (process.env.FLOEM_TEST_SHOTS) await page.screenshot({ path: process.env.FLOEM_TEST_SHOTS + "/floem-ai-app.png" });
+  await page.getByRole("button", { name: "Etkileşim önizlemesi" }).click();
+  await page.locator(".page").getByRole("button", { name: "Bölgeler bölümünü aç" }).click();
+  await page.locator(".page-tab.active").getByText("Bölgeler").waitFor();
+  if (process.env.FLOEM_TEST_SHOTS) await page.screenshot({ path: process.env.FLOEM_TEST_SHOTS + "/floem-ai-app-section.png" });
+  await page.locator(".page").getByRole("button", { name: "Ana sayfa", exact: true }).click();
+  await page.locator(".page-tab.active").getByText("Ana sayfa").waitFor();
+  await page.getByRole("button", { name: "Etkileşim önizlemesi" }).click();
+  // Önizleme paneli kapattı; tasarım geçmişindeki Geri al da güncellemeyi tek adımda kaldırır.
+  await page.getByRole("group", { name: "Tasarım geçmişi" }).getByRole("button", { name: "Geri al" }).click();
+  assert.deepEqual(await names(), ["Ana sayfa", "Bölgeler", ...initial]);
 
   // Model düzenleyici: Floem.ai ölçüyü forma yazar, kaydetmez; Önceki ifadeye dön formu geri alır.
   const draftId = await page.evaluate(async () => {

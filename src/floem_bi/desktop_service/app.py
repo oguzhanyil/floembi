@@ -52,6 +52,7 @@ from ..paginated.service import run as run_paginated
 from .. import packages
 from ..ai.measure import MeasureRequest, write_measure
 from ..ai.runtime import AiError, shared_model
+from ..ai.appgen import app_identity, merge_app_items
 from ..ai.service import PlanRequest, plan_report
 
 
@@ -192,6 +193,14 @@ class PublishIn(BaseModel):
     expected_report_version: int | None = Field(None, ge=0)
     workspace_id: int
     gateway_id: int | None = None
+
+
+class PublishAppIn(BaseModel):
+    """Yayımlanan raporu çalışma alanının uygulamasına ekleme (Power BI "Uygulamayı güncelle")."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    report_id: int
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(None, max_length=500)
 
 
 class DaxIn(BaseModel):
@@ -978,6 +987,30 @@ def create_app(
                     report["paginated"] = current.content.paginated.model_dump(mode="json")
                 body["report"] = report
         return publisher.semantic_publication(wid, body, validate_only)
+
+    def app_view(wid: int) -> dict:
+        view = publisher.gateway_settings_request("GET", f"/api/workspaces/{int(wid)}/app")
+        app_info = view.get("app")
+        return {"app": app_info and {k: app_info.get(k) for k in ("id", "name", "description", "color", "version", "outdated")},
+                "items": [{k: i.get(k) for k in ("report_id", "title", "section", "report_version", "current_version")}
+                          for i in view.get("items") or []],
+                "url": f"{publisher.server_url}/apps/{app_info['id']}" if app_info else None}
+
+    @app.get("/publish/workspaces/{wid}/app", dependencies=[Depends(auth)])
+    def publish_app_view(wid: int):
+        """Çalışma alanının uygulaması ve açık rapordaki Floem.ai uygulamasından önerilen ad."""
+        return app_view(wid) | {"suggested": app_identity(doc().content.report or {})}
+
+    @app.put("/publish/workspaces/{wid}/app", dependencies=[Depends(auth)])
+    def publish_app(wid: int, body: PublishAppIn):
+        """Raporu uygulamaya ekler; uygulamadaki diğer raporlar, başlıkları ve bölümleri korunur. Uygulama yoksa
+        bu raporla oluşturulur. Sunucu raporların o anki sürümünü dondurur."""
+        view = publisher.gateway_settings_request("GET", f"/api/workspaces/{int(wid)}/app")
+        color = (view.get("app") or {}).get("color") or "#1f6feb"
+        publisher.gateway_settings_request("PUT", f"/api/workspaces/{int(wid)}/app", {
+            "name": body.name, "description": body.description or None, "color": color,
+            "items": merge_app_items(view, body.report_id)})
+        return app_view(wid)
 
     @app.post("/publish", dependencies=[Depends(auth)])
     def publish(body: PublishIn):

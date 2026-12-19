@@ -1,5 +1,5 @@
 import { ModalBackdrop } from "@floem/designer/src/ModalBackdrop";
-import type { GatewayInfo, PreparedDataset, PreparedPublishResult, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
+import type { GatewayInfo, PreparedDataset, PreparedPublishResult, PublishAppView, PublishResult, PublishSession, WorkspaceInfo } from "@floem/client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toUiError, useClient, type UiError } from "../api";
 import { useDocument } from "../document";
@@ -202,6 +202,7 @@ export function PublishDialog({ mode, onClose }: {
                   {result.gateway_sync.message} ({result.gateway_sync.synced}/{result.gateway_sync.total})
                 </p>
               )}
+              {picked !== null && <AppPublishForm workspaceId={picked} reportId={result.report_id} reportName={result.name} />}
             </div>
           ) : needsSave && !settings && kind === "report" ? (
             <>
@@ -371,4 +372,60 @@ function PreparedForm({ workspace, initialName, busy, onBusy, onResult, onError 
       {busy ? "Yayımlanıyor…" : id ? "Yeni sürümü yayımla" : "Veri kümesini yayımla"}
     </button>
   </form>;
+}
+
+/** Yayımlanan raporu çalışma alanının uygulamasına ekler (Power BI "Uygulamayı güncelle"). Raporda Floem.ai uygulaması
+ *  varsa ad ve açıklama giriş sayfasından önerilir; uygulamadaki diğer raporlar korunur. */
+function AppPublishForm({ workspaceId, reportId, reportName }: { workspaceId: number; reportId: number; reportName: string }) {
+  const client = useClient();
+  const [view, setView] = useState<PublishAppView | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<UiError | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    client.publishApp(workspaceId).then((v) => {
+      if (!active) return;
+      setView(v);
+      setName(v.app?.name ?? v.suggested?.name ?? reportName);
+      setDescription(v.app?.description ?? v.suggested?.description ?? "");
+    }).catch((e) => { if (active) setError(toUiError(e)); });
+    return () => { active = false; };
+  }, [client, workspaceId, reportName]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError(null);
+    try {
+      setView(await client.savePublishApp(workspaceId, { report_id: reportId, name: name.trim(), description: description.trim() || null }));
+      setDone(true);
+    } catch (e) {
+      setError(toUiError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const included = !!view?.items.some((i) => i.report_id === reportId);
+  return <section className="publish-app" aria-label="Uygulama">
+    <h3>Uygulama</h3>
+    {error && <ErrorBox error={error} />}
+    {!view ? !error && <p className="muted">Uygulama bilgisi alınıyor…</p> : done && view.app ? <>
+      <p className="ok-text" role="status">✓ {view.app.name} uygulaması yayımlandı · Sürüm {view.app.version} · {view.items.length} rapor</p>
+      {view.url && <a className="button" href={view.url} target="_blank" rel="noreferrer">Uygulamayı aç</a>}
+    </> : <form className="form" onSubmit={submit}>
+      <p className="hint">{view.app
+        ? included ? `Rapor “${view.app.name}” uygulamasında. Güncellerseniz izleyiciler bu sürümü görür.`
+          : `Rapor “${view.app.name}” uygulamasına eklenir; uygulamadaki ${view.items.length} rapor korunur.`
+        : "Bu çalışma alanında henüz uygulama yok; bu raporla oluşturulur."}
+        {view.suggested && !view.app ? " Ad ve açıklama raporun Floem.ai giriş sayfasından alındı." : ""}</p>
+      <label>Uygulama adı<input required maxLength={120} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label>
+      <label>Açıklama<textarea maxLength={500} value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} /></label>
+      <div><button className="primary" disabled={busy || !name.trim()}>
+        {busy ? "Yayımlanıyor…" : view.app ? included ? "Uygulamayı güncelle" : "Uygulamaya ekle" : "Uygulama oluştur"}</button></div>
+    </form>}
+  </section>;
 }

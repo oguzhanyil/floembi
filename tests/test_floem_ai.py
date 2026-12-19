@@ -267,6 +267,15 @@ class Ready(Fake):
         props = schema["properties"]
         if "ifade" in props:
             return {"karar": "olcu", "soru": "", "ad": "İki kat", "ifade": "[Toplam] * 2", "bicim": "#,0", "aciklama": ""}, {"seconds": 0.1}
+        if "bolumler" in props:
+            b = props["bolumler"]["items"]["properties"]
+            region = {"kimlik": "yeni", "baslik": "Bölgeler", "aciklama": "Bölge bazında toplam.",
+                      "olculer": b["olculer"]["items"]["enum"][:1], "kirilimlar": ["Bölge[Ad]"]}
+            sections = [region]
+            if "b1" in b["kimlik"]["enum"]:      # düzenleme: mevcut bölüm korunur, özet bölümü eklenir
+                sections = [region | {"kimlik": "b1"}, {**region, "baslik": "Özet", "kirilimlar": []}]
+            return {"karar": "uygulama", "soru": "", "ad": "Bölge Uygulaması", "aciklama": "Bölge yöneticileri için.",
+                    "bolumler": sections}, {"seconds": 0.1}
         if "oneriler" in props:
             o = props["oneriler"]["items"]["properties"]
             return {"oneriler": [{"gerekce": "Test", "tur": "line", "kategori": o["kategori"]["items"]["enum"][:1], "seri": [],
@@ -300,7 +309,10 @@ def test_floem_ai_panel_real_browser(tmp_path, monkeypatch):
         submit(client, admin, publication(push_data(client, admin, 10)))
         with local_http(app) as url:
             subprocess.run(["node", str(ROOT / "tests/ui/floem-ai.mjs"), url], check=True, timeout=150)
-    assert len(llm.calls) == 7 and ": column " in llm.calls[2][0][-1]["content"]    # geri alınan sayfa yeniden görüldü
+    assert len(llm.calls) == 9 and ": column " in llm.calls[2][0][-1]["content"]    # geri alınan sayfa yeniden görüldü
+    app_calls = [c for c in llm.calls if "bolumler" in c[1]["properties"]]
+    assert [c[1]["properties"]["bolumler"]["items"]["properties"]["kimlik"]["enum"] for c in app_calls] == [["yeni"], ["b1", "yeni"]]
+    assert app_calls[1][0][-1]["content"].startswith("Mevcut uygulama: Bölge Uygulaması")
     assert "Seçili görsel: " in llm.calls[3][0][-1]["content"] and "oneriler" in llm.calls[3][1]["properties"]
     assert "olculer" in llm.calls[4][1]["properties"]                               # Otomatik kipte soru → yanıt
 
