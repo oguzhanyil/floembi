@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import smtplib
 import socket
 import ssl
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
@@ -106,6 +108,7 @@ class Mail:
     subject: str
     text: str
     html: str
+    headers: dict[str, str] = field(default_factory=dict)   # ör. Reply-To, List-Unsubscribe
 
 
 def build_message(sender: str, mail: Mail) -> EmailMessage:
@@ -114,6 +117,8 @@ def build_message(sender: str, mail: Mail) -> EmailMessage:
     msg["To"] = mail.to
     msg["Subject"] = mail.subject
     msg["Message-ID"] = make_msgid(domain="floembi.app")
+    for name, value in mail.headers.items():
+        msg[name] = value
     msg.set_content(mail.text)
     msg.add_alternative(mail.html, subtype="html")
     return msg
@@ -221,23 +226,29 @@ def login_hint(host: str, username: str | None) -> str | None:
 
 
 # ------------------------------------------------------------------ şablonlar
-def _layout(*, intro: str, title: str, subtitle: str, quote: str | None, button: str, url: str, footer: str) -> str:
+def _layout(*, intro: str, title: str, subtitle: str, quote: str | None, button: str, url: str, footer: str,
+            brand: str = "floembi.app", body: str = "", note: str = "") -> str:
     """Tüm floembi.app e-postalarının ortak HTML çerçevesi (metinler çağıran tarafta kaçışlanmış olmalı)."""
     q = (
         f'<blockquote style="margin:16px 0;padding:10px 14px;border-left:3px solid #f2c811;background:#faf9f8;'
         f'white-space:pre-wrap">{quote}</blockquote>' if quote else ""
     )
     sub = f'<p style="margin:4px 0 0;color:#605e5c">{subtitle}</p>' if subtitle else ""
+    lead = f'<p style="margin:0 0 8px;font-size:16px">{intro}</p>' if intro else ""
+    rich = f'<div style="margin:16px 0 0;font-size:15px;line-height:1.55">{body}</div>' if body else ""
+    hint = f'<p style="margin:0 0 8px;color:#605e5c;font-size:13px">{note}</p>' if note else ""
     return f"""<!doctype html><html lang="tr"><body style="margin:0;background:#f3f2f1;font-family:Segoe UI,Arial,sans-serif;color:#201f1e">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px">
-<tr><td style="padding:18px 24px;border-bottom:1px solid #edebe9;font-weight:700">floembi.app</td></tr>
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:8px">
+<tr><td style="padding:18px 24px;border-bottom:1px solid #edebe9;font-weight:700">{brand}</td></tr>
 <tr><td style="padding:24px">
-<p style="margin:0 0 8px;font-size:16px">{intro}</p>
+{lead}
 <p style="margin:0;font-size:20px;font-weight:600">{title}</p>
 {sub}
 {q}
+{rich}
 <p style="margin:20px 0"><a href="{escape(url)}" style="display:inline-block;background:#1f6feb;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600">{button}</a></p>
+{hint}
 <p style="margin:0;color:#605e5c;font-size:12px">Düğme çalışmazsa bu adresi tarayıcınıza yapıştırın:<br>{escape(url)}</p>
 </td></tr>
 <tr><td style="padding:14px 24px;border-top:1px solid #edebe9;color:#605e5c;font-size:12px">{footer}</td></tr>
@@ -317,6 +328,81 @@ def access_mail(*, to: str, granter: str, workspace: str, role_label: str, url: 
         footer="Erişmek için floembi.app hesabınızla oturum açmanız gerekir.",
     )
     return Mail(to=to, subject=subject, text=text, html=html)
+
+
+DEMO_BRAND = "FloemData"
+_BULLET = re.compile(r"^\s*[-•*]\s+")
+
+
+def demo_defaults(*, sender_name: str) -> tuple[str, str]:
+    """Demo bağlantısının ilk tanıtım metni (konu, gövde). Yönetici ekranda değiştirip bağlantıya kaydeder."""
+    subject = "Floem BI canlı demo: SAP Business One için hazır raporlar"
+    body = (
+        "Merhaba,\n\n"
+        "Floem BI, SAP Business One verilerinizi hazır raporlara ve yönetim panolarına dönüştüren bir iş zekâsı "
+        "platformudur. SQL Server ve SAP HANA üzerindeki kurulumlarla çalışır; veriler kendi sunucunuzdan yalnız "
+        "okuma yapan sorgularla alınır.\n\n"
+        "Demoda neler var:\n"
+        "- Finans: mizan, bilanço, gelir tablosu, cari ekstre ve yaşlandırma\n"
+        "- Satış ve satınalma analizleri, satış fırsatları ve müşteri analizi\n"
+        "- Bankacılık, stok, üretim, MİP, hizmet ve insan kaynakları modülleri\n"
+        "- Her sayfada dilimleyiciler, KPI kartları ve grafikler\n\n"
+        "Aşağıdaki düğmeyle demoyu tarayıcınızda açabilirsiniz; kurulum gerekmez. Raporlar örnek veriyle, salt "
+        "okunur açılır.\n\n"
+        "Sorularınız için bu e-postayı yanıtlamanız yeterli.\n\n"
+        f"Saygılarımızla,\n{sender_name}\n{DEMO_BRAND}"
+    )
+    return subject, body
+
+
+def _rich(text: str) -> str:
+    """Yöneticinin düz metni → e-posta HTML'i. Boş satır paragraf açar, "- " ile başlayan satır madde olur.
+    Metin her zaman kaçışlanır; HTML yazılamaz."""
+    out: list[str] = []
+    para: list[str] = []
+    items: list[str] = []
+
+    def flush_para():
+        if para:
+            out.append('<p style="margin:0 0 12px">' + "<br>".join(para) + "</p>")
+            para.clear()
+
+    def flush_items():
+        if items:
+            out.append('<ul style="margin:0 0 12px;padding-left:20px">'
+                       + "".join(f'<li style="margin:0 0 4px">{i}</li>' for i in items) + "</ul>")
+            items.clear()
+
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if not line.strip():
+            flush_para()
+            flush_items()
+        elif _BULLET.match(line):
+            flush_para()
+            items.append(escape(_BULLET.sub("", line, count=1).strip()))
+        else:
+            flush_items()
+            para.append(escape(line.strip()))
+    flush_para()
+    flush_items()
+    return "".join(out)
+
+
+def demo_mail(*, to: str, subject: str, body: str, report_name: str, url: str, sender_name: str,
+              reply_to: str | None, hours: int) -> Mail:
+    """Demo bağlantısının tanıtım e-postası: yöneticinin metni ve alıcıya özel demo bağlantısı.
+    Yanıtlar gönderen yöneticiye gider; almak istemeyen kişi yanıtlayarak bildirir."""
+    note = f"Bağlantıyı açınca e-posta adresinizi onaylamanız istenir; demo oturumu {hours} saat açık kalır."
+    footer = (f"Bu e-postayı {sender_name}, {DEMO_BRAND} adına gönderdi. Bu tür e-postaları almak "
+              "istemiyorsanız yanıtlayarak bildirmeniz yeterli.")
+    text = f"{body.strip()}\n\nDemoyu açın: {url}\n{note}\n\n{footer}\n"
+    html = _layout(intro="", title=escape(report_name), subtitle="", quote=None, button="Demoyu aç", url=url,
+                   footer=escape(footer), brand=DEMO_BRAND, body=_rich(body), note=escape(note))
+    headers = {}
+    if reply_to:
+        headers = {"Reply-To": reply_to,
+                   "List-Unsubscribe": f"<mailto:{reply_to}?subject={quote('Listeden çıkar')}>"}
+    return Mail(to=to, subject=subject.strip(), text=text, html=html, headers=headers)
 
 
 def test_mail(*, to: str, by: str, url: str, server: str) -> Mail:

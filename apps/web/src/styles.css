@@ -161,6 +161,17 @@ textarea { font: inherit; color: inherit; border: 1px solid var(--border-strong)
 .demo-create button { justify-self: start; }
 .hint.warn { color: #8a5300; }
 .copy-button { display: inline-flex; align-items: center; gap: 4px; }
+.demo-mail label:not(.demo-check) { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.demo-mail label input, .demo-mail label textarea { color: var(--text); }
+.demo-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.demo-mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.demo-mail .demo-preview { flex: none; height: 480px; border: 1px solid var(--border); border-radius: var(--radius); }
+.demo-mail-results { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 13px; }
+.demo-mail .ok { color: #107c10; }
+.demo-mail .warn { color: #8a5300; }
+.demo-mail .bad { color: var(--danger); }
+.demo-mail td.ok, .demo-mail td.warn, .demo-mail td.bad { white-space: nowrap; }
+.demo-mail-sub { font-size: 13px; margin-top: 4px; }
 @media (max-width: 560px) {
   .demo-create { grid-template-columns: minmax(0, 1fr); }
   .demo-links td:nth-child(2) { white-space: normal; }

@@ -591,12 +591,14 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
         return "smtp" if (row is not None and row.enabled) else settings.mail.mode
 
     def deliver(kind: str, mail: Mail, user: dict, *, report_id: int | None = None,
-                ms: MailSettings | None = None) -> tuple[str, str | None, str | None]:
-        """E-postayı gönderir ve kaydeder. Dönüş: (sent|outbox|failed, okunur hata, ham hata ayrıntısı)."""
+                ms: MailSettings | None = None, on_behalf: bool = True) -> tuple[str, str | None, str | None]:
+        """E-postayı gönderir ve kaydeder. Dönüş: (sent|outbox|failed, okunur hata, ham hata ayrıntısı).
+        on_behalf: gönderen adı "Kişi (floembi.app)"; False ise ayardaki gönderen adı aynen kullanılır."""
         status, path, error, shown, detail = "failed", None, None, None, None
         try:
             ms = ms or mail_settings()
-            sender = MailSettings(sender=sender_display(user["name"], ms), smtp=ms.smtp, source=ms.source)
+            name = sender_display(user["name"], ms) if on_behalf else ms.sender
+            sender = MailSettings(sender=name, smtp=ms.smtp, source=ms.source)
             status, path = send(sender, mail, outbox)
         except MailError as e:
             error = f"{e.message}: {e.detail}" if e.detail else e.message
@@ -3392,7 +3394,8 @@ def create_server(settings: ServerSettings | None = None) -> FastAPI:
     sharing = report_sharing.install(app, engine, settings, current_user, load_report, report_model, rls_roles,
                                      model_role_names, _published_definition, dataset_query, dataset_paginated)
     demo_links.install(app, engine, settings, current_user, load_report, report_model, model_role_names, sharing,
-                       LoginThrottle(limit=20), dataset_query)
+                       LoginThrottle(limit=20), dataset_query,
+                       demo_links.Mailer(deliver=deliver, mode=mail_mode, settings=mail_settings))
     web = settings.web_dist
     if web and (web / "index.html").exists():
         if (web / "assets").exists():

@@ -20,7 +20,21 @@ Bağlantılar raporun **Paylaşım ve gömme** penceresindeki **Demo bağlantıl
 
 Her giriş ayrı sayılır. Aynı tarayıcı sekmesi 8 saat boyunca e-postayı yeniden sormaz; süre dolunca ya da yeni sekmede yeniden girilirse yeni bir giriş yazılır. Ziyaretçi adreslerinin her görüntülenmesi `service_audit` tablosuna `demo_manage` olarak, görüntüleyen kişiyle birlikte yazılır.
 
-Aynı işlemler API ile de yapılabilir: `POST /api/reports/{rapor}/demo-links` (`{"slug": "sap-b1", "role": "<rol>"}`; modelde tek rol varsa `role` gerekmez), `GET /api/reports/{rapor}/demo-links` (bağlantılar, `visits`, `people`, `last_visit`), `GET /api/reports/{rapor}/demo-links/{slug}/leads` (adresler) ve `DELETE /api/reports/{rapor}/demo-links/{slug}`.
+### Tanıtım e-postasıyla gönderme
+
+Etkin bir bağlantının yanındaki **E-postayla gönder**, bağlantıyı ürün tanıtımıyla birlikte e-postayla gönderir.
+
+1. **Konu** ve **Tanıtım metni** ilk açılışta Floem BI ve SAP Business One modüllerini anlatan varsayılan metinle gelir; imza açan yöneticinin adıdır. Metin düz yazıdır: boş satır yeni paragraf açar, `- ` ile başlayan satır madde olur, HTML yazılamaz. **Kaydet** metni bu bağlantıya kaydeder; **Varsayılan metne dön** kaydedilene kadar yalnız ekrandaki metni değiştirir.
+2. **Önizle** e-postayı alıcının göreceği gibi gösterir: FloemData başlığı, rapor adı, tanıtım metni, **Demoyu aç** düğmesi ve düğme çalışmazsa kopyalanacak adres.
+3. **Alıcılar** kutusuna adresler virgül, noktalı virgül ya da satırla yazılır. Outlook'tan kopyalanan `Ad Soyad <adres>` biçimi de okunur. Bir gönderimde en fazla 50 adres olabilir. **Gönder** onay ister; gönderilen metin bağlantının şablonu olarak kaydedilir.
+4. Her alıcıya kendi bağlantısı gider: `/demo/<ad>?e=<adres>`. Demo sayfası adresi önceden doldurur ve adres çubuğundan siler; alıcı yine **Demoyu aç** ile onaylar ya da adresi değiştirir.
+5. **Gönderilenler** tablosu her gönderimin durumunu (Gönderildi, Giden kutusunda, Gönderilemedi), zamanını, gönderen yöneticiyi ve alıcının o adresle demoya girip girmediğini gösterir. Daha önce **gönderildi** durumundaki bir adrese ikinci kez gitmez; **Daha önce gönderilen adreslere yeniden gönder** işaretlenirse gider. Giden kutusunda kalmış ya da gönderilememiş adreslere yeniden gönderim engellenmez.
+
+E-posta, **Yönetim → E-posta sunucusu** ekranındaki ayarla gider. Gönderen adı ve adresi bu ekrandaki **Gönderen adı** ve **Gönderen adresi** alanlarıdır; paylaşım e-postalarındaki "Kişi (floembi.app)" biçimi kullanılmaz. `Reply-To` gönderen yöneticinin adresidir; yanıtlar ve `List-Unsubscribe` ile gelen "listeden çık" istekleri ona gider. E-postanın altında, almak istemeyenin yanıtlayarak bildirebileceği yazar. E-posta sunucusu ayarlı değilse e-postalar alıcıya gitmez, sunucunun giden kutusuna yazılır ve **✉ Gelen e-postalar** sayfasında okunur. Pencere bu durumda uyarır ve gönderimde ayrıca onay ister.
+
+Ticari tanıtım e-postası gönderirken alıcılara ret yolu sunulmalı ve yasal izin kuralları gözetilmelidir. Türkiye'de 6563 sayılı Kanun'a göre esnaf ve tacirlere önceden onay alınmadan gönderilebilir, bireylere ise onay gerekir. Ret bildirimi gelen adres listeden çıkarılmalıdır.
+
+Aynı işlemler API ile de yapılabilir: `POST /api/reports/{rapor}/demo-links` (`{"slug": "sap-b1", "role": "<rol>"}`; modelde tek rol varsa `role` gerekmez), `GET /api/reports/{rapor}/demo-links` (bağlantılar, `visits`, `people`, `last_visit`), `GET /api/reports/{rapor}/demo-links/{slug}/leads` (adresler) ve `DELETE /api/reports/{rapor}/demo-links/{slug}`. Tanıtım e-postası için `GET` ve `PUT /api/reports/{rapor}/demo-links/{slug}/mail` (`{"subject", "body"}`; `GET` ayrıca varsayılan metni, e-posta kipini ve gönderilenleri döndürür), `POST .../mail/preview` ve `POST .../mail/send` (`{"subject", "body", "emails": [...], "resend": false}`) kullanılır. Sonuç adres başına `sent`, `outbox`, `failed`, `invalid` ya da `duplicate` döner. Bu uçların her çağrısı `service_audit` tablosuna `demo_manage` olarak yazılır.
 
 Demo görünümündeki **Düzenle** rapor tasarımcısını deneme modunda açar. Ziyaretçi sayfa, görsel ve alan değişikliklerini deneyebilir; model alan listesi ve deneme sorguları yalnız demo bağlantısının gömme oturumunda ve demo veri rolüyle çalışır. Değişiklikler yalnız tarayıcı belleğinde tutulur; **Düzenlemeyi kapat** ya da sayfayı yenilemek yayımlanmış raporu geri getirir. Kaydetme, taslak ve yayımlama uçları bu oturuma açık değildir. Demo olmayan gömme entegrasyonlarında tasarım uçları 403 döner.
 

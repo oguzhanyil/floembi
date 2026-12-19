@@ -498,6 +498,28 @@ demo_leads = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
 )
 
+# Demo bağlantısının tanıtım e-postası: yöneticinin kaydettiği konu ve metin (bağlantı başına bir satır).
+demo_mail = Table(
+    "demo_mail", metadata,
+    Column("slug", String(40), ForeignKey("demo_links.slug", ondelete="CASCADE"), primary_key=True),
+    Column("subject", String(200), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("updated_by", Integer, ForeignKey("users.id", ondelete="SET NULL")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
+# Tanıtım e-postasının gönderildiği adresler; demoya girip girmedikleri demo_leads ile eşleşir.
+demo_invites = Table(
+    "demo_invites", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("slug", String(40), ForeignKey("demo_links.slug", ondelete="CASCADE"), nullable=False, index=True),
+    Column("email", String(254), nullable=False),
+    Column("status", String(16), nullable=False),                # sent | outbox | failed
+    Column("error", Text),
+    Column("created_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+)
+
 # App (Power BI "uygulama"): çalışma alanı başına bir tane. Yayımlanınca içerdiği raporların tanımı
 # dondurulur (app_items.definition); veri anlam modelinden canlı gelir. İzleyici çalışma alanını görmez.
 apps = Table(

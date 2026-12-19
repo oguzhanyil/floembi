@@ -1,6 +1,7 @@
-import { FloemApiError, type DatasetSecurity, type DemoLead, type DemoLink } from "@floem/client";
+import type { DatasetSecurity, DemoLead, DemoLink } from "@floem/client";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { CopyButton } from "./CopyButton";
+import { DemoMail, errText } from "./DemoMail";
 import { useSession } from "./session";
 
 /**
@@ -15,11 +16,6 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 
 type Role = DatasetSecurity["roles"][number];
 interface Visitor { email: string; visits: number; first: string; last: string }
-
-function errText(e: unknown) {
-  if (e instanceof FloemApiError) return e.detail ? `${e.message} (${e.detail})` : e.message;
-  return "İşlem tamamlanamadı. Bağlantıyı kontrol edip tekrar deneyin.";
-}
 
 /** Aynı adresin girişleri tek satırda: giriş sayısı, ilk ve son giriş; son girişi yeni olan üstte */
 export function visitors(leads: DemoLead[]): Visitor[] {
@@ -76,6 +72,7 @@ export function DemoLinks({ rid, datasetId }: { rid: number; datasetId: number }
   const [roles, setRoles] = useState<Role[] | null>(null);   // null: okunamadı, sunucu karar verir
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [mailFor, setMailFor] = useState<string | null>(null);   // tanıtım e-postası paneli açık bağlantı
   const [leads, setLeads] = useState<{ slug: string; rows: DemoLead[] } | null>(null);
   const [search, setSearch] = useState("");
   const [slug, setSlug] = useState("");
@@ -94,6 +91,7 @@ export function DemoLinks({ rid, datasetId }: { rid: number; datasetId: number }
 
   const showLeads = useCallback((target: string) => {
     setOpen(target);
+    setMailFor(null);
     setSearch("");
     guard(client.demoLeads(rid, target)).then(rows => setLeads({ slug: target, rows }))
       .catch(e => { setError(errText(e)); setOpen(null); });
@@ -112,6 +110,7 @@ export function DemoLinks({ rid, datasetId }: { rid: number; datasetId: number }
     setError("");
     try {
       await guard(client.revokeDemoLink(rid, target));
+      if (mailFor === target) setMailFor(null);
       await load();
     } catch (e) {
       setError(errText(e));
@@ -174,6 +173,12 @@ export function DemoLinks({ rid, datasetId }: { rid: number; datasetId: number }
                     {open === l.slug ? "Gizle" : "Ziyaretçiler"}
                   </button>
                   {!l.revoked_at && (
+                    <button type="button" className="link" aria-expanded={mailFor === l.slug}
+                      onClick={() => { setOpen(null); setMailFor(mailFor === l.slug ? null : l.slug); }}>
+                      E-postayla gönder
+                    </button>
+                  )}
+                  {!l.revoked_at && (
                     <button type="button" className="link danger" disabled={busy} onClick={() => void revoke(l.slug)}>
                       Bağlantıyı kapat
                     </button>
@@ -232,6 +237,8 @@ export function DemoLinks({ rid, datasetId }: { rid: number; datasetId: number }
           )}
         </div>
       )}
+
+      {mailFor && <DemoMail rid={rid} slug={mailFor} onClose={() => setMailFor(null)} />}
 
       <form className="demo-create" onSubmit={create}>
         <label>

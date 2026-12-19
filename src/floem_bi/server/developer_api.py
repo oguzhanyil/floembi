@@ -59,9 +59,9 @@ class ServiceAudit:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         management = re.fullmatch(r"/api/workspaces/[^/]+/developer(?:/.*)?", path) is not None
-        # demo-links/{slug}/leads ziyaretçi e-postalarını döndürür; kimin baktığı da kaydedilir.
+        # demo-links/{slug}/leads ziyaretçi e-postalarını döndürür, /mail tanıtım e-postası gönderir; ikisi de kaydedilir.
         report = re.fullmatch(r"/api/reports/([^/]+)(?:/(share|access|pending|query|paginated/run|integrations|demo-links)"
-                              r"(?:/[^/]+(?:/leads)?)?)?", path)
+                              r"(?:/[^/]+(?:/leads|/mail(?:/preview|/send)?)?)?)?", path)
         assistant = re.fullmatch(r"/api/workspaces/[^/]+/assistant/(?:(commands|plan)|evidence/[^/]+)", path)
         embedding = path.startswith(("/api/embed/", "/embed/", "/api/demo/", "/demo/"))
         invitation = path.startswith("/api/invitations/")

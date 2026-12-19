@@ -8,7 +8,10 @@ import html
 import json
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
+from typing import Callable
+from urllib.parse import quote
 from uuid import uuid4
 
 import jwt
@@ -23,11 +26,23 @@ from ..report import Report
 from ..report.query import VisualQuery
 from . import db
 from .errors import ApiError, FORBIDDEN, NOT_FOUND, iso
+from .mail import MailError, demo_defaults, demo_mail
 from .report_sharing import canonical_origin, org_of
 
 VISIT_HOURS = 8
 SLUG = r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?"
 EMAIL = re.compile(r"[^@\s]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# Tanıtım e-postası alıcısı: To başlığına yazılacağı için ziyaret kaydından daha dar.
+RECIPIENT = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+PREVIEW_TO = "alici@ornek.com"
+
+
+@dataclass(frozen=True)
+class Mailer:
+    """app.py'deki e-posta altyapısı: gönder ve kaydet, etkin kip (smtp | outbox), gönderim ayarı."""
+    deliver: Callable
+    mode: Callable[[], str]
+    settings: Callable
 
 
 class Contract(BaseModel):
@@ -54,9 +69,20 @@ class DesignQuery(Contract):
     definition: dict | None = None
 
 
+class MailIn(Contract):
+    subject: str = Field(max_length=200, pattern=r"^[^\r\n]*$")
+    body: str = Field(max_length=8000)
+
+
+class SendIn(MailIn):
+    emails: list[str] = Field(min_length=1, max_length=50)
+    resend: bool = False      # daha önce başarıyla gönderilen adreslere yeniden gönder
+
+
 def install(app, engine, settings, current_user, load_report, report_model, model_role_names, sharing, throttle,
-            dataset_query):
+            dataset_query, mailer: Mailer):
     admin = "/api/reports/{rid}/demo-links"
+    base = settings.public_url.rstrip("/")
 
     def link_row(c, slug):
         if not re.fullmatch(SLUG, slug):
@@ -123,18 +149,123 @@ def install(app, engine, settings, current_user, load_report, report_model, mode
                  "people": r.people, "last_visit": iso(r.last_visit) if r.last_visit else None,
                  "created_at": iso(r.created_at), "revoked_at": iso(r.revoked_at) if r.revoked_at else None} for r in rows]
 
+    def owned_link(c, rid, slug):
+        """Raporun demo bağlantısı; kapatılmış olanlar da döner (revoked_at dolu)."""
+        row = c.execute(select(db.demo_links.c.slug, db.embed_integrations.c.revoked_at).join(db.embed_integrations)
+                        .where(db.demo_links.c.slug == slug, db.embed_integrations.c.report_id == rid)).first()
+        if row is None:
+            raise NOT_FOUND("Demo bağlantısı")
+        return row
+
     @app.get(admin + "/{slug}/leads")
     def list_leads(rid: int, slug: str, user=Depends(current_user)):
         leads = db.demo_leads
         with engine.connect() as c:
             manager(c, rid, user)
-            owned = select(db.demo_links.c.slug).join(db.embed_integrations).where(
-                db.demo_links.c.slug == slug, db.embed_integrations.c.report_id == rid)
-            if c.scalar(owned) is None:
-                raise NOT_FOUND("Demo bağlantısı")
+            owned_link(c, rid, slug)
             rows = c.execute(select(leads.c.email, leads.c.created_at).where(leads.c.slug == slug)
                              .order_by(leads.c.created_at.desc())).all()
         return [{"email": r.email, "created_at": iso(r.created_at)} for r in rows]
+
+    # ---------------------------------------------------------------- tanıtım e-postası
+    def mail_text(body: MailIn) -> tuple[str, str]:
+        subject, text = body.subject.strip(), body.body.strip()
+        if not subject or not text:
+            raise ApiError(400, "invalid", "E-postanın konusunu ve tanıtım metnini yazın.")
+        return subject, text
+
+    def personal_url(slug, email):
+        # Demo sayfası adresi önceden doldurur; ziyaretçi yine de onaylar ya da değiştirir.
+        return f"{base}/demo/{slug}?e={quote(email, safe='')}"
+
+    def compose(rp, slug, to, subject, text, user):
+        return demo_mail(to=to, subject=subject, body=text, report_name=rp.name, url=personal_url(slug, to),
+                         sender_name=user["name"], reply_to=user["email"], hours=VISIT_HOURS)
+
+    def mail_view(c, slug, user):
+        saved = c.execute(select(db.demo_mail).where(db.demo_mail.c.slug == slug)).first()
+        subject, text = demo_defaults(sender_name=user["name"])
+        inv, leads = db.demo_invites, db.demo_leads
+        visited = select(leads.c.id).where(leads.c.slug == inv.c.slug, leads.c.email == inv.c.email).exists()
+        rows = c.execute(select(inv.c.email, inv.c.status, inv.c.error, inv.c.created_at, db.users.c.name,
+                                visited.label("visited"))
+                         .join(db.users, db.users.c.id == inv.c.created_by)
+                         .where(inv.c.slug == slug).order_by(inv.c.id.desc()).limit(500)).all()
+        mode = mailer.mode()
+        sender = None
+        if mode == "smtp":
+            try:
+                sender = mailer.settings().sender
+            except MailError:
+                sender = None          # şifre çözülemiyor; gönderimde okunur hata döner
+        return {
+            "slug": slug, "subject": saved.subject if saved else subject, "body": saved.body if saved else text,
+            "saved": saved is not None, "updated_at": iso(saved.updated_at) if saved else None,
+            "defaults": {"subject": subject, "body": text},
+            "mail_mode": mode, "sender": sender, "reply_to": user["email"],
+            "invites": [{"email": r.email, "status": r.status, "error": r.error, "created_at": iso(r.created_at),
+                         "by": r.name, "visited": bool(r.visited)} for r in rows],
+        }
+
+    def save_template(c, slug, subject, text, user):
+        values = {"subject": subject, "body": text, "updated_by": user["id"], "updated_at": db.now()}
+        if c.execute(db.demo_mail.update().where(db.demo_mail.c.slug == slug).values(**values)).rowcount == 0:
+            c.execute(db.demo_mail.insert().values(slug=slug, **values))
+
+    @app.get(admin + "/{slug}/mail")
+    def get_mail(rid: int, slug: str, user=Depends(current_user)):
+        with engine.connect() as c:
+            manager(c, rid, user)
+            owned_link(c, rid, slug)
+            return mail_view(c, slug, user)
+
+    @app.put(admin + "/{slug}/mail")
+    def put_mail(rid: int, slug: str, body: MailIn, user=Depends(current_user)):
+        subject, text = mail_text(body)
+        with engine.begin() as c:
+            manager(c, rid, user)
+            owned_link(c, rid, slug)
+            save_template(c, slug, subject, text, user)
+            return mail_view(c, slug, user)
+
+    @app.post(admin + "/{slug}/mail/preview")
+    def preview_mail(rid: int, slug: str, body: MailIn, user=Depends(current_user)):
+        subject, text = mail_text(body)
+        with engine.connect() as c:
+            rp = manager(c, rid, user)
+            owned_link(c, rid, slug)
+        mail = compose(rp, slug, PREVIEW_TO, subject, text, user)
+        return {"to": PREVIEW_TO, "subject": mail.subject, "html": mail.html, "text": mail.text}
+
+    @app.post(admin + "/{slug}/mail/send")
+    def send_mail(rid: int, slug: str, body: SendIn, user=Depends(current_user)):
+        subject, text = mail_text(body)
+        addresses = list(dict.fromkeys(e.strip().lower() for e in body.emails if e.strip()))
+        if not addresses:
+            raise ApiError(400, "invalid", "En az bir alıcı adresi yazın.")
+        inv = db.demo_invites
+        with engine.begin() as c:
+            rp = manager(c, rid, user)
+            if owned_link(c, rid, slug).revoked_at is not None:
+                raise ApiError(409, "demo_closed", "Kapatılmış demo bağlantısı gönderilemez.")
+            # Gönderilen metin bağlantının şablonu olarak saklanır; sonraki gönderim aynı metinle açılır.
+            save_template(c, slug, subject, text, user)
+            sent = set(c.scalars(select(inv.c.email).where(inv.c.slug == slug, inv.c.status == "sent")))
+        results = []
+        # E-postalar transaction dışında: yavaş SMTP veritabanını kilitlemez, her adres ayrı kaydedilir.
+        for to in addresses:
+            if not RECIPIENT.fullmatch(to) or len(to) > 254:
+                results.append({"email": to, "status": "invalid"})
+                continue
+            if to in sent and not body.resend:
+                results.append({"email": to, "status": "duplicate"})
+                continue
+            status, shown, _ = mailer.deliver("demo", compose(rp, slug, to, subject, text, user), user,
+                                              report_id=rid, on_behalf=False)
+            with engine.begin() as c:
+                c.execute(inv.insert().values(slug=slug, email=to, status=status, error=shown, created_by=user["id"]))
+            results.append({"email": to, "status": status, **({"error": shown} if shown else {})})
+        return {"results": results, "mail_mode": mailer.mode()}
 
     @app.delete(admin + "/{slug}")
     def revoke(rid: int, slug: str, user=Depends(current_user)):
@@ -268,6 +399,10 @@ body.open #gate{display:none}body.open iframe{display:block}
   const form = document.getElementById("form"), email = document.getElementById("email");
   const go = document.getElementById("go"), error = document.getElementById("error");
   const frame = document.getElementById("report");
+  // Tanıtım e-postasındaki bağlantı alıcının adresini taşır (?e=); alan dolar, adres çubuğundan silinir.
+  const hinted = new URLSearchParams(location.search).get("e");
+  if (location.search) history.replaceState(null, "", location.pathname);
+  if (hinted && hinted.length <= 254) { email.value = hinted; go.focus(); }
   async function post(path, body) {
     const response = await fetch(api + path, {method: "POST", credentials: "omit", cache: "no-store",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});

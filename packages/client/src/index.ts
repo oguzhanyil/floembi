@@ -1275,6 +1275,24 @@ export interface DemoLink {
 /** Demo ziyaretçisinin bıraktığı adres; her giriş ayrı satırdır ve adres doğrulanmaz */
 export interface DemoLead { email: string; created_at: string }
 
+/** Demo bağlantısının tanıtım e-postası: konu ve metin (düz metin; boş satır paragraf, "- " madde) */
+export interface DemoMailText { subject: string; body: string }
+
+/** Tanıtım e-postasının gönderildiği adres; visited: bu adresle demoya giriş yapılmış */
+export interface DemoInvite {
+  email: string; status: "sent" | "outbox" | "failed"; error: string | null; created_at: string; by: string;
+  visited: boolean;
+}
+
+export interface DemoMail extends DemoMailText {
+  slug: string; saved: boolean; updated_at: string | null; defaults: DemoMailText;
+  /** smtp: gerçekten gönderilir; outbox: e-posta sunucusu ayarlı değil, giden kutusuna yazılır */
+  mail_mode: "smtp" | "outbox"; sender: string | null; reply_to: string; invites: DemoInvite[];
+}
+
+/** duplicate: daha önce başarıyla gönderildi (resend ile yeniden gönderilir) */
+export interface DemoMailResult { email: string; status: "sent" | "outbox" | "failed" | "invalid" | "duplicate"; error?: string }
+
 export interface PublishedReport {
   can_explore?: boolean;
   data_role_required?: boolean;
@@ -2009,6 +2027,21 @@ export class WebClient {
   }
   demoLeads(id: number, slug: string) {
     return this.http.request<DemoLead[]>("GET", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/leads`);
+  }
+  demoMail(id: number, slug: string) {
+    return this.http.request<DemoMail>("GET", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/mail`);
+  }
+  saveDemoMail(id: number, slug: string, text: DemoMailText) {
+    return this.http.request<DemoMail>("PUT", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/mail`, text);
+  }
+  previewDemoMail(id: number, slug: string, text: DemoMailText) {
+    return this.http.request<{ to: string; subject: string; html: string; text: string }>(
+      "POST", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/mail/preview`, text);
+  }
+  /** Gönderilen metin bağlantının şablonu olarak da kaydedilir. */
+  sendDemoMail(id: number, slug: string, text: DemoMailText, emails: string[], resend = false) {
+    return this.http.request<{ results: DemoMailResult[]; mail_mode: "smtp" | "outbox" }>(
+      "POST", `/api/reports/${id}/demo-links/${encodeURIComponent(slug)}/mail/send`, { ...text, emails, resend });
   }
   reportAccess(id: number) {
     return this.http.request<ReportAccess>("GET", `/api/reports/${id}/access`);
