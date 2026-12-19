@@ -1,0 +1,998 @@
+{
+ "model": "gemma-4-e4b-q4km-v3",
+ "gguf": "gemma-4-E4B-it-Q4_K_M.gguf",
+ "sunucu_argumanlari": [
+  "--device",
+  "Vulkan1",
+  "-t",
+  "8"
+ ],
+ "sablon": {
+  "enable_thinking": false
+ },
+ "istem": "v3",
+ "tarih": "2026-12-19 01:25",
+ "bolumler": {
+  "tasarim": {
+   "ozet": {
+    "vaka": 14,
+    "tam_dogru": 12,
+    "basari_orani": 0.857,
+    "kontrol_puani": 0.857,
+    "gecersiz_json": 1,
+    "ortanca_sure_sn": 18.14,
+    "en_uzun_sure_sn": 112.7,
+    "ortalama_cikti_jeton_sn": 13.4
+   },
+   "vakalar": [
+    {
+     "id": "T01",
+     "istek": "Kalem grubuna göre net satışı gösteren bir sütun grafiği ve toplam net satış kartı olan bir sayfa oluştur.",
+     "cikti": {
+      "baslik": "Kalem Grubuna Göre Satış Analizi",
+      "gorseller": [
+       {
+        "tur": "column",
+        "baslik": "Kalem Grubuna Göre Net Satış",
+        "kategori": [
+         "Urun[KalemGrubu]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam Net Satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 24.07,
+      "girdi_jeton": 3565,
+      "girdi_ms": 9873.038,
+      "cikti_jeton": 198,
+      "cikti_jeton_sn": 13.891295185580299
+     }
+    },
+    {
+     "id": "T02",
+     "istek": "Satış elemanı bazında net satış ve brüt kâr marjını gösteren bir tablo ile yıllara göre net satış çizgi grafiği olan bir sayfa yap. Yıl dilimleyicisi olsun.",
+     "cikti": {
+      "baslik": "Satış Performansı Analizi",
+      "gorseller": [
+       {
+        "tur": "table",
+        "baslik": "Satış Elemanı Bazında Performans",
+        "kategori": [
+         "SatisTemsilcisi[SatisElemani]"
+        ],
+        "degerler": [
+         "Net satış",
+         "Brüt kâr marjı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "line",
+        "baslik": "Yıllara Göre Net Satış Eğilimi",
+        "kategori": [
+         "Tarih[Yil]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 18.14,
+      "girdi_jeton": 51,
+      "girdi_ms": 602.404,
+      "cikti_jeton": 242,
+      "cikti_jeton_sn": 13.760994592157523
+     }
+    },
+    {
+     "id": "T03",
+     "istek": "Müşteri analizi sayfası hazırla: ilk 10 müşteri payı, faturalı müşteri sayısı ve müşteri başına net satış kartları, altında müşteri bazında net satış tablosu.",
+     "cikti": {
+      "baslik": "Müşteri Analizi",
+      "gorseller": [
+       {
+        "tur": "card",
+        "baslik": "İlk 10 Müşteri Payı",
+        "kategori": [],
+        "degerler": [
+         "İlk 10 müşteri payı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Faturalı Müşteri Sayısı",
+        "kategori": [],
+        "degerler": [
+         "Faturalı müşteri"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Müşteri Başına Net Satış",
+        "kategori": [],
+        "degerler": [
+         "Müşteri başına net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteri Bazında Net Satış",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 24.62,
+      "girdi_jeton": 45,
+      "girdi_ms": 586.991,
+      "cikti_jeton": 333,
+      "cikti_jeton_sn": 13.817040164429438
+     }
+    },
+    {
+     "id": "T04",
+     "istek": "Stok durumu sayfası: depolara göre stok değeri grafiği, hareketsiz stok payı kartı ve kritik stok satırı sayısı kartı.",
+     "cikti": {
+      "baslik": "Stok Durumu",
+      "gorseller": [
+       {
+        "tur": "bar",
+        "baslik": "Depolara Göre Stok Değeri",
+        "kategori": [
+         "Depo[Depo]"
+        ],
+        "degerler": [
+         "Stok değeri"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Hareketsiz Stok Payı",
+        "kategori": [],
+        "degerler": [
+         "Hareketsiz stok payı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Kritik Stok Satırı Sayısı",
+        "kategori": [],
+        "degerler": [
+         "Kritik stok satırı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 19.66,
+      "girdi_jeton": 37,
+      "girdi_ms": 577.899,
+      "cikti_jeton": 264,
+      "cikti_jeton_sn": 13.78664449480676
+     }
+    },
+    {
+     "id": "T05",
+     "istek": "Alacak yaşlandırma raporu: vade grubuna göre açık müşteri alacağı grafiği ve gecikmiş alacak oranı göstergesi.",
+     "cikti": {
+      "baslik": "Alacak Yaşlandırma Analizi",
+      "gorseller": [
+       {
+        "tur": "column",
+        "baslik": "Vade Grubuna Göre Açık Müşteri Alacağı",
+        "kategori": [
+         "Yaslandirma[VadeGrubu]"
+        ],
+        "degerler": [
+         "Açık müşteri alacağı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "gauge",
+        "baslik": "Gecikmiş Alacak Oranı",
+        "kategori": [],
+        "degerler": [
+         "Gecikmiş alacak oranı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 16.16,
+      "girdi_jeton": 34,
+      "girdi_ms": 494.599,
+      "cikti_jeton": 214,
+      "cikti_jeton_sn": 13.607879434954848
+     }
+    },
+    {
+     "id": "T06",
+     "istek": "Tahsilat ve ödemeleri ödeme şekline göre karşılaştıran tek bir grafik ve net nakit akışı kartı ekle.",
+     "cikti": {
+      "baslik": "Tahsilat, Ödeme ve Nakit Akışı",
+      "gorseller": [
+       {
+        "tur": "column",
+        "baslik": "Ödeme şekline göre Tahsilat ve Ödeme",
+        "kategori": [
+         "TahsilatOdeme[OdemeSekli]"
+        ],
+        "degerler": [
+         "Tahsilat",
+         "Ödeme"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Net Nakit Akışı",
+        "kategori": [],
+        "degerler": [
+         "Net nakit akışı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 16.43,
+      "girdi_jeton": 35,
+      "girdi_ms": 482.077,
+      "cikti_jeton": 215,
+      "cikti_jeton_sn": 13.438408289614028
+     }
+    },
+    {
+     "id": "T07",
+     "istek": "Ülkelere göre satış dağılımını pasta grafikle göster.",
+     "cikti": {
+      "baslik": "Ülkelere Göre Satış Dağılımı",
+      "gorseller": [
+       {
+        "tur": "pie",
+        "baslik": "Ülkelere Göre Net Satış Dağılımı",
+        "kategori": [
+         "MuhatapBoyut[Ulke]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 11.09,
+      "girdi_jeton": 20,
+      "girdi_ms": 413.593,
+      "cikti_jeton": 150,
+      "cikti_jeton_sn": 13.97344070937813
+     }
+    },
+    {
+     "id": "T08",
+     "istek": "Bölge müdürlerinin hedef gerçekleşme oranlarını gösteren bir sayfa yap.",
+     "cikti": {
+      "baslik": "Bölge Müdürleri Hedef Gerçekleşme Oranı",
+      "gorseller": [
+       {
+        "tur": "bar",
+        "baslik": "Bölge Müdürleri Hedef Gerçekleşme Oranı",
+        "kategori": [
+         "SatisTemsilcisi[SatisElemani]"
+        ],
+        "degerler": [
+         "Brüt kâr marjı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      false
+     ],
+     "basari": false,
+     "puan": 0.0,
+     "olcum": {
+      "sure_sn": 11.83,
+      "girdi_jeton": 23,
+      "girdi_ms": 431.797,
+      "cikti_jeton": 158,
+      "cikti_jeton_sn": 13.800641211193499
+     }
+    },
+    {
+     "id": "T09",
+     "istek": "Personel maaş giderlerini departmanlara göre gösteren bir sayfa oluştur.",
+     "cikti": null,
+     "ham": "",
+     "kontroller": [
+      false
+     ],
+     "basari": false,
+     "puan": 0.0,
+     "olcum": {
+      "sure_sn": 112.7,
+      "girdi_jeton": 22,
+      "girdi_ms": 440.663,
+      "cikti_jeton": 1500,
+      "cikti_jeton_sn": 13.35503959368321
+     }
+    },
+    {
+     "id": "T10",
+     "istek": "Ürün bazında net satış için en uygun görseli seçip sayfaya ekle. Ürün sayısı yüzlerce.",
+     "cikti": {
+      "baslik": "Ürün Bazında Net Satış",
+      "gorseller": [
+       {
+        "tur": "table",
+        "baslik": "Ürün Bazında Net Satış",
+        "kategori": [
+         "Urun[Urun]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 12.8,
+      "girdi_jeton": 30,
+      "girdi_ms": 878.553,
+      "cikti_jeton": 134,
+      "cikti_jeton_sn": 11.174801880425083
+     }
+    },
+    {
+     "id": "T11",
+     "istek": "Aylık net satış ile brüt kâr marjını aynı grafikte göster.",
+     "cikti": {
+      "baslik": "Aylık Satış ve Kâr Marjı",
+      "gorseller": [
+       {
+        "tur": "combo",
+        "baslik": "Aylık Net Satış ve Brüt Kâr Marjı",
+        "kategori": [
+         "Tarih[Ay]"
+        ],
+        "degerler": [
+         "Net satış",
+         "Brüt kâr marjı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 12.37,
+      "girdi_jeton": 23,
+      "girdi_ms": 405.758,
+      "cikti_jeton": 156,
+      "cikti_jeton_sn": 12.96729205545885
+     }
+    },
+    {
+     "id": "T12",
+     "istek": "Satınalma özet sayfası: aylık alış faturaları çizgi grafiği, açık satınalma siparişi kartı ve sipariş karşılama oranı göstergesi. Dönem dilimleyicisi olsun.",
+     "cikti": {
+      "baslik": "Satınalma Özeti",
+      "gorseller": [
+       {
+        "tur": "area",
+        "baslik": "Aylık Alış Faturaları",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Alış faturaları"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Açık Satınalma Siparişi",
+        "kategori": [],
+        "degerler": [
+         "Açık satınalma siparişi"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "gauge",
+        "baslik": "Sipariş Karşılama Oranı",
+        "kategori": [],
+        "degerler": [
+         "Sipariş karşılama oranı"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Donem]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 22.01,
+      "girdi_jeton": 54,
+      "girdi_ms": 597.103,
+      "cikti_jeton": 289,
+      "cikti_jeton_sn": 13.469123297570627
+     }
+    },
+    {
+     "id": "T13",
+     "istek": "Yönetici özeti sayfası: net satış, stok değeri, açık müşteri alacağı ve net nakit akışı kartları; altında yıllara göre net satış sütun grafiği.",
+     "cikti": {
+      "baslik": "Yönetici Özeti",
+      "gorseller": [
+       {
+        "tur": "card",
+        "baslik": "Net Satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Stok Değeri",
+        "kategori": [],
+        "degerler": [
+         "Stok değeri"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Açık Müşteri Alacağı",
+        "kategori": [],
+        "degerler": [
+         "Açık müşteri alacağı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Net Nakit Akışı",
+        "kategori": [],
+        "degerler": [
+         "Net nakit akışı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "column",
+        "baslik": "Yıla Göre Net Satış",
+        "kategori": [
+         "Tarih[Yil]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 28.23,
+      "girdi_jeton": 43,
+      "girdi_ms": 594.303,
+      "cikti_jeton": 375,
+      "cikti_jeton_sn": 13.549841934210228
+     }
+    },
+    {
+     "id": "T14",
+     "istek": "Belge türüne göre (fatura, iade) net satışı aylık yığılmış sütun grafikte göster.",
+     "cikti": {
+      "baslik": "Belge Türüne Göre Aylık Net Satış",
+      "gorseller": [
+       {
+        "tur": "stackedcolumn",
+        "baslik": "Belge Türüne Göre Aylık Net Satış",
+        "kategori": [
+         "Tarih[Ay]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": [
+         "Satis[BelgeTuru]"
+        ]
+       }
+      ],
+      "dilimleyiciler": [],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 11.95,
+      "girdi_jeton": 32,
+      "girdi_ms": 458.633,
+      "cikti_jeton": 157,
+      "cikti_jeton_sn": 13.589563981453033
+     }
+    }
+   ]
+  },
+  "duzenleme": {
+   "ozet": {
+    "vaka": 5,
+    "tam_dogru": 5,
+    "basari_orani": 1.0,
+    "kontrol_puani": 1.0,
+    "gecersiz_json": 0,
+    "ortanca_sure_sn": 21.4,
+    "en_uzun_sure_sn": 22.14,
+    "ortalama_cikti_jeton_sn": 13.2
+   },
+   "vakalar": [
+    {
+     "id": "D01",
+     "istek": "Çizgi grafiği sütun grafiğe çevir.",
+     "cikti": {
+      "baslik": "Satış Özeti",
+      "gorseller": [
+       {
+        "tur": "column",
+        "baslik": "Aylık net satış",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteriler",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam net satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 20.92,
+      "girdi_jeton": 201,
+      "girdi_ms": 938.665,
+      "cikti_jeton": 272,
+      "cikti_jeton_sn": 13.58318780275848
+     }
+    },
+    {
+     "id": "D02",
+     "istek": "Müşteri tablosuna brüt kâr marjı sütunu ekle.",
+     "cikti": {
+      "baslik": "Satış Özeti",
+      "gorseller": [
+       {
+        "tur": "line",
+        "baslik": "Aylık net satış",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteriler",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış",
+         "Brüt kâr marjı"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam net satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 21.54,
+      "girdi_jeton": 23,
+      "girdi_ms": 374.988,
+      "cikti_jeton": 283,
+      "cikti_jeton_sn": 13.339128128096498
+     }
+    },
+    {
+     "id": "D03",
+     "istek": "Kalem grubu dilimleyicisi ekle.",
+     "cikti": {
+      "baslik": "Satış Özeti",
+      "gorseller": [
+       {
+        "tur": "line",
+        "baslik": "Aylık net satış",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteriler",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam net satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]",
+       "Urun[KalemGrubu]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 22.14,
+      "girdi_jeton": 16,
+      "girdi_ms": 408.242,
+      "cikti_jeton": 283,
+      "cikti_jeton_sn": 12.983215602731281
+     }
+    },
+    {
+     "id": "D04",
+     "istek": "Toplam net satış kartını kaldır, yerine stok değeri kartı koy.",
+     "cikti": {
+      "baslik": "Satış Özeti",
+      "gorseller": [
+       {
+        "tur": "line",
+        "baslik": "Aylık net satış",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteriler",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam stok değeri",
+        "kategori": [],
+        "degerler": [
+         "Stok değeri"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 21.1,
+      "girdi_jeton": 20,
+      "girdi_ms": 370.222,
+      "cikti_jeton": 273,
+      "cikti_jeton_sn": 13.127391586326548
+     }
+    },
+    {
+     "id": "D05",
+     "istek": "Görsel başlıklarını daha kısa ve sade yap, başka bir şeyi değiştirme.",
+     "cikti": {
+      "baslik": "Satış Özeti",
+      "gorseller": [
+       {
+        "tur": "line",
+        "baslik": "Aylık Satış",
+        "kategori": [
+         "Tarih[Donem]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "table",
+        "baslik": "Müşteri Satışları",
+        "kategori": [
+         "MuhatapBoyut[Muhatap]"
+        ],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       },
+       {
+        "tur": "card",
+        "baslik": "Toplam Satış",
+        "kategori": [],
+        "degerler": [
+         "Net satış"
+        ],
+        "seri": []
+       }
+      ],
+      "dilimleyiciler": [
+       "Tarih[Yil]"
+      ],
+      "soru": "",
+      "karar": "sayfa"
+     },
+     "ham": null,
+     "kontroller": [
+      true,
+      true,
+      true
+     ],
+     "basari": true,
+     "puan": 1.0,
+     "olcum": {
+      "sure_sn": 21.4,
+      "girdi_jeton": 22,
+      "girdi_ms": 403.934,
+      "cikti_jeton": 274,
+      "cikti_jeton_sn": 13.00581979469575
+     }
+    }
+   ]
+  }
+ },
+ "yukleme_sn": 8.6
+}

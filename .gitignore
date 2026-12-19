@@ -1,4 +1,5 @@
 research/repos/
+research/floem-ai/sonuclar/*.log
 .venv/
 __pycache__/
 *.pyc

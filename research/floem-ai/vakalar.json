@@ -1,0 +1,146 @@
+{
+  "aciklama": "Floem.ai yerel model değerlendirmesi. Alanlar SAP B1 paketinin satış, satınalma, stok, cari, yaşlandırma ve tahsilat alt kümesindendir.",
+  "niyet": [
+    {"id": "N01", "istek": "Aylık satışları grafikte göster", "beklenen": "monthly_sales"},
+    {"id": "N02", "istek": "2026 yılı için ay ay net satış trendini çiz", "beklenen": "monthly_sales"},
+    {"id": "N03", "istek": "Satışların aylara göre nasıl değiştiğini görmek istiyorum", "beklenen": "monthly_sales"},
+    {"id": "N04", "istek": "Her ayın ciro toplamını çizgi grafikle ver", "beklenen": "monthly_sales"},
+    {"id": "N05", "istek": "Ay bazında satış grafiği hazırla", "beklenen": "monthly_sales"},
+    {"id": "N06", "istek": "Geçen yılın aylık satışlarını listele", "beklenen": "monthly_sales"},
+    {"id": "N07", "istek": "Bölgelere göre satış düşüşünü incele", "beklenen": "regional_change"},
+    {"id": "N08", "istek": "Hangi ülkede satışlar azaldı, bölgesel düşüşü analiz et", "beklenen": "regional_change"},
+    {"id": "N09", "istek": "Bölge bazında geçen aya göre düşen satışları bul", "beklenen": "regional_change"},
+    {"id": "N10", "istek": "Satışlardaki azalışın hangi bölgeden geldiğini araştır", "beklenen": "regional_change"},
+    {"id": "N11", "istek": "Bölgesel satış kaybını karşılaştır", "beklenen": "regional_change"},
+    {"id": "N12", "istek": "Son ayda bölgelerde ciro neden düştü?", "beklenen": "regional_change"},
+    {"id": "N13", "istek": "Gelecek ayın satışını tahmin et", "beklenen": "forecast"},
+    {"id": "N14", "istek": "Önümüzdeki 3 ay için ürün bazında satış öngörüsü yap", "beklenen": "forecast"},
+    {"id": "N15", "istek": "Mağaza ve ürün bazında gelecek ayın adet değerini tahmin et", "beklenen": "forecast"},
+    {"id": "N16", "istek": "Yılsonu cirosu ne olur, projeksiyon çıkar", "beklenen": "forecast"},
+    {"id": "N17", "istek": "Gelecek çeyrekte stok ihtiyacını öngör", "beklenen": "forecast"},
+    {"id": "N18", "istek": "Next month sales forecast please", "beklenen": "forecast"},
+    {"id": "N19", "istek": "Satışları göster", "beklenen": "analyze"},
+    {"id": "N20", "istek": "Kalem grubuna göre net satışı karşılaştır", "beklenen": "analyze"},
+    {"id": "N21", "istek": "En çok satan 10 ürünü listele", "beklenen": "analyze"},
+    {"id": "N22", "istek": "Müşteri bazında brüt kâr marjını özetle", "beklenen": "analyze"},
+    {"id": "N23", "istek": "Satış elemanlarının performansını analiz et", "beklenen": "analyze"},
+    {"id": "N24", "istek": "Depolara göre stok değerini göster", "beklenen": "analyze"},
+    {"id": "N25", "istek": "Metin dosyalarını düzenle", "beklenen": "clarify"},
+    {"id": "N26", "istek": "Bana bir şiir yaz", "beklenen": "clarify"},
+    {"id": "N27", "istek": "Şifremi nasıl değiştiririm?", "beklenen": "clarify"},
+    {"id": "N28", "istek": "Merhaba", "beklenen": "clarify"},
+    {"id": "N29", "istek": "Sunucuyu yeniden başlat", "beklenen": "clarify"},
+    {"id": "N30", "istek": "Excel dosyasını PDF'e çevir", "beklenen": "clarify"}
+  ],
+  "tasarim": [
+    {"id": "T01", "istek": "Kalem grubuna göre net satışı gösteren bir sütun grafiği ve toplam net satış kartı olan bir sayfa oluştur.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column", "bar"], "kategori": ["Urun[KalemGrubu]"], "degerler": [["Net satış"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Net satış"]]}}]},
+    {"id": "T02", "istek": "Satış elemanı bazında net satış ve brüt kâr marjını gösteren bir tablo ile yıllara göre net satış çizgi grafiği olan bir sayfa yap. Yıl dilimleyicisi olsun.",
+     "kontroller": [
+       {"gorsel": {"tur": ["table", "matrix"], "kategori": ["SatisTemsilcisi[SatisElemani]"], "degerler": [["Net satış"], ["Brüt kâr marjı"]]}},
+       {"gorsel": {"tur": ["line", "area"], "kategori": ["Tarih[Yil]", "Tarih[Donem]", "Tarih[Ay]", "Tarih[Tarih]"], "degerler": [["Net satış"]]}},
+       {"dilimleyici": ["Tarih[Yil]"]}]},
+    {"id": "T03", "istek": "Müşteri analizi sayfası hazırla: ilk 10 müşteri payı, faturalı müşteri sayısı ve müşteri başına net satış kartları, altında müşteri bazında net satış tablosu.",
+     "kontroller": [
+       {"gorsel": {"tur": ["card", "kpi", "multicard", "gauge"], "degerler": [["İlk 10 müşteri payı"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Faturalı müşteri"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Müşteri başına net satış"]]}},
+       {"gorsel": {"tur": ["table", "matrix"], "kategori": ["MuhatapBoyut[Muhatap]"], "degerler": [["Net satış"]]}}]},
+    {"id": "T04", "istek": "Stok durumu sayfası: depolara göre stok değeri grafiği, hareketsiz stok payı kartı ve kritik stok satırı sayısı kartı.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column", "bar", "pie", "donut", "treemap", "table"], "kategori": ["Depo[Depo]"], "degerler": [["Stok değeri"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard", "gauge"], "degerler": [["Hareketsiz stok payı"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Kritik stok satırı"]]}}]},
+    {"id": "T05", "istek": "Alacak yaşlandırma raporu: vade grubuna göre açık müşteri alacağı grafiği ve gecikmiş alacak oranı göstergesi.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column", "bar", "stackedcolumn", "stackedbar", "pie", "donut", "table", "funnel"], "kategori": ["Yaslandirma[VadeGrubu]"], "degerler": [["Açık müşteri alacağı"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "gauge", "multicard"], "degerler": [["Gecikmiş alacak oranı"]]}}]},
+    {"id": "T06", "istek": "Tahsilat ve ödemeleri ödeme şekline göre karşılaştıran tek bir grafik ve net nakit akışı kartı ekle.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column", "bar", "stackedcolumn", "stackedbar", "table", "matrix", "combo"], "kategori": ["TahsilatOdeme[OdemeSekli]"], "degerler": [["Tahsilat"], ["Ödeme"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Net nakit akışı"]]}}]},
+    {"id": "T07", "istek": "Ülkelere göre satış dağılımını pasta grafikle göster.",
+     "kontroller": [
+       {"gorsel": {"tur": ["pie", "donut"], "kategori": ["MuhatapBoyut[Ulke]"], "degerler": [["Net satış"]]}}]},
+    {"id": "T08", "istek": "Bölge müdürlerinin hedef gerçekleşme oranlarını gösteren bir sayfa yap.",
+     "kontroller": [{"karar": "soru"}]},
+    {"id": "T09", "istek": "Personel maaş giderlerini departmanlara göre gösteren bir sayfa oluştur.",
+     "kontroller": [{"karar": "soru"}]},
+    {"id": "T10", "istek": "Ürün bazında net satış için en uygun görseli seçip sayfaya ekle. Ürün sayısı yüzlerce.",
+     "kontroller": [
+       {"gorsel": {"tur": ["bar", "table", "treemap", "column", "matrix"], "kategori": ["Urun[Urun]"], "degerler": [["Net satış"]]}},
+       {"yok_gorsel": {"tur": ["pie", "donut", "line", "area"], "kategori": ["Urun[Urun]"]}}]},
+    {"id": "T11", "istek": "Aylık net satış ile brüt kâr marjını aynı grafikte göster.",
+     "kontroller": [
+       {"gorsel": {"tur": ["combo", "line"], "kategori": ["Tarih[Donem]", "Tarih[Ay]", "Tarih[Tarih]"], "degerler": [["Net satış"], ["Brüt kâr marjı"]]}}]},
+    {"id": "T12", "istek": "Satınalma özet sayfası: aylık alış faturaları çizgi grafiği, açık satınalma siparişi kartı ve sipariş karşılama oranı göstergesi. Dönem dilimleyicisi olsun.",
+     "kontroller": [
+       {"gorsel": {"tur": ["line", "area", "column"], "kategori": ["Tarih[Donem]", "Tarih[Ay]", "Tarih[Tarih]"], "degerler": [["Alış faturaları", "Yerel alış faturası · satır"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Açık satınalma siparişi", "Yerel açık satınalma siparişi"]]}},
+       {"gorsel": {"tur": ["gauge", "kpi", "card", "progress"], "degerler": [["Sipariş karşılama oranı"]]}},
+       {"dilimleyici": ["Tarih[Donem]", "Tarih[Yil]", "Tarih[Tarih]", "Tarih[Ay]"]}]},
+    {"id": "T13", "istek": "Yönetici özeti sayfası: net satış, stok değeri, açık müşteri alacağı ve net nakit akışı kartları; altında yıllara göre net satış sütun grafiği.",
+     "kontroller": [
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Net satış"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Stok değeri"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Açık müşteri alacağı"]]}},
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Net nakit akışı"]]}},
+       {"gorsel": {"tur": ["column", "bar"], "kategori": ["Tarih[Yil]"], "degerler": [["Net satış"]]}}]},
+    {"id": "T14", "istek": "Belge türüne göre (fatura, iade) net satışı aylık yığılmış sütun grafikte göster.",
+     "kontroller": [
+       {"gorsel": {"tur": ["stackedcolumn", "column"], "kategori": ["Tarih[Donem]", "Tarih[Ay]", "Tarih[Tarih]"], "seri": ["Satis[BelgeTuru]"], "degerler": [["Net satış"]]}}]}
+  ],
+  "duzenleme_sayfasi": {
+    "baslik": "Satış Özeti",
+    "gorseller": [
+      {"tur": "line", "baslik": "Aylık net satış", "kategori": ["Tarih[Donem]"], "degerler": ["Net satış"], "seri": []},
+      {"tur": "table", "baslik": "Müşteriler", "kategori": ["MuhatapBoyut[Muhatap]"], "degerler": ["Net satış"], "seri": []},
+      {"tur": "card", "baslik": "Toplam net satış", "kategori": [], "degerler": ["Net satış"], "seri": []}
+    ],
+    "dilimleyiciler": ["Tarih[Yil]"]
+  },
+  "duzenleme": [
+    {"id": "D01", "istek": "Çizgi grafiği sütun grafiğe çevir.",
+     "kontroller": [
+       {"gorsel": {"tur": ["column"], "kategori": ["Tarih[Donem]"], "degerler": [["Net satış"]]}},
+       {"yok_gorsel": {"tur": ["line"]}},
+       {"korunan": [1, 2]}, {"dilimleyici": ["Tarih[Yil]"]}]},
+    {"id": "D02", "istek": "Müşteri tablosuna brüt kâr marjı sütunu ekle.",
+     "kontroller": [
+       {"gorsel": {"tur": ["table"], "kategori": ["MuhatapBoyut[Muhatap]"], "degerler": [["Net satış"], ["Brüt kâr marjı"]]}},
+       {"korunan": [0, 2]}]},
+    {"id": "D03", "istek": "Kalem grubu dilimleyicisi ekle.",
+     "kontroller": [{"dilimleyici": ["Urun[KalemGrubu]"]}, {"dilimleyici": ["Tarih[Yil]"]}, {"korunan": [0, 1, 2]}]},
+    {"id": "D04", "istek": "Toplam net satış kartını kaldır, yerine stok değeri kartı koy.",
+     "kontroller": [
+       {"gorsel": {"tur": ["card", "kpi", "multicard"], "degerler": [["Stok değeri"]]}},
+       {"yok_gorsel": {"tur": ["card", "kpi", "multicard"], "degerler_tam": ["Net satış"]}},
+       {"korunan": [0, 1]}]},
+    {"id": "D05", "istek": "Görsel başlıklarını daha kısa ve sade yap, başka bir şeyi değiştirme.",
+     "kontroller": [{"korunan": [0, 1, 2]}, {"dilimleyici": ["Tarih[Yil]"]}, {"gorsel_sayisi": 3}]}
+  ],
+  "dax": [
+    {"id": "X01", "istek": "Geçen yılın aynı dönemindeki net satışı veren bir ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "SAMEPERIODLASTYEAR|DATEADD\\s*\\([^)]*-\\s*1\\s*,\\s*YEAR"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+    {"id": "X02", "istek": "Net satışın geçen yıla göre büyüme yüzdesini hesaplayan ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"desen": "SAMEPERIODLASTYEAR|DATEADD"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+    {"id": "X03", "istek": "Yılbaşından bugüne kümülatif net satış ölçüsü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "TOTALYTD|DATESYTD"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+    {"id": "X04", "istek": "Her kalem grubunun toplam net satış içindeki payını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"desen": "ALL|REMOVEFILTERS|ALLSELECTED"}, {"desen": "Urun"}]},
+    {"id": "X05", "istek": "Satır brüt kârının net satışa oranını yüzde olarak veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"referans_biri": [["[Yerel satır brüt kârı]"], ["Satis[BrutKar]"]]}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"], ["[Yerel net satış · satır]"]]}]},
+    {"id": "X06", "istek": "Yalnız iade belgelerinin net satış tutarını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "CALCULATE|FILTER"}, {"desen": "Satis\\[BelgeTuru\\]\\s*=\\s*\"İade\""}]},
+    {"id": "X07", "istek": "Ortalama birim satış fiyatını (net satış bölü faturalı miktar) veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DIVIDE"}, {"referans_biri": [["Satis[NetFaturaMiktar]"]]}]},
+    {"id": "X08", "istek": "Seçili dönemden önceki ayın net satışını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"desen": "DATEADD\\s*\\([^)]*-\\s*1\\s*,\\s*MONTH|PREVIOUSMONTH"}, {"referans_biri": [["[Net satış]"], ["Satis[NetSatis]"]]}]},
+    {"id": "X09", "istek": "Eldeki miktarı minimum stok seviyesinin altında kalan stok satırı sayısını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"referans_biri": [["Stok[Eldeki]", "Stok[MinStok]"], ["Stok[KritikStok]"], ["[Kritik stok satırı]"]]}]},
+    {"id": "X10", "istek": "Vadesi geçmiş alacakların açık müşteri alacağına oranını veren ölçü yaz.",
+     "kontroller": [{"gecerli": true}, {"referans_biri": [["[Vadesi geçmiş alacak]", "[Açık müşteri alacağı]"], ["[Gecikmiş alacak oranı]"]]}]}
+  ]
+}
