@@ -13,6 +13,7 @@ from .prompts import (ASK_PROMPT_VERSION, PROMPT_VERSION, TYPE_LABELS, describe_
                       suggest_system)
 from .appgen import APP_WORDS, plan_app
 from .question import add_visuals, ask
+from .scenario import is_scenario, plan_scenario
 from .runtime import AiError
 from .text import normal, same_stem, words
 
@@ -21,7 +22,7 @@ class PlanRequest(BaseModel):
     """Tasarımcının gönderdiği bağlam: açık sayfa, rapordaki kimlikler ve seçili görsel."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=2, max_length=1200)
-    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest|ask|app)$")
+    mode: str = Field("auto", pattern=r"^(auto|new|edit|suggest|ask|app|scenario)$")
     page: Page
     # Uygulama kipi: rapordaki uygulamanın giriş sayfası ve menü kartlarının açtığı bölüm sayfaları (varsa).
     app_page: Page | None = None
@@ -29,6 +30,8 @@ class PlanRequest(BaseModel):
     page_ids: list[str] = Field(default_factory=list, max_length=200)
     ids: list[str] = Field(default_factory=list, max_length=20000)
     selected: str | None = Field(None, max_length=64)
+    # Senaryo kipi: rapordaki senaryo kimlikleri; yeni senaryonun kimliği bunlarla çakışmaz.
+    scenario_ids: list[str] = Field(default_factory=list, max_length=30)
 
 
 NEW_PAGE = (r"\b(yeni|ayri|baska|ikinci|bos)\s+(bir\s+)?sayfa",
@@ -48,9 +51,12 @@ SECTION = re.compile(r"\bbolum")
 
 
 def route(text: str, page: dict, has_app: bool = False) -> str:
-    """Otomatik kip: uygulama isteği → uygulama; soru → yanıt; boş sayfa veya açıkça yeni sayfa isteği → sayfa;
-    diğerleri açık sayfayı düzenler. Raporda uygulama varsa bölüm ekleme ve kaldırma da uygulama isteğidir."""
+    """Otomatik kip: senaryo isteği ("%5 artırırsak … ne olur") → senaryo; uygulama isteği → uygulama; soru → yanıt;
+    boş sayfa veya açıkça yeni sayfa isteği → sayfa; diğerleri açık sayfayı düzenler. Raporda uygulama varsa bölüm
+    ekleme ve kaldırma da uygulama isteğidir."""
     data = [v for v in page.get("visuals", []) if v["type"] in WELLS]
+    if is_scenario(text):
+        return "scenario"
     t = normal(text)
     if DESIGN.search(t) and (APP.search(t) or (has_app and SECTION.search(t))):
         return "app"
@@ -88,9 +94,10 @@ def page_view(page: dict, catalog: Catalog | None = None) -> tuple[list[dict], l
     return view, ids, refs
 
 
-def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None) -> dict:
+def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None, scenarios: bool = False) -> dict:
     """runner: soru kipinde ifadeleri açık belgede veya kullanıcının RLS'siyle sunucuda hesaplayan işlev
-    (`report.query.run_expressions` imzası); verilmezse soru yanıtlanmaz."""
+    (`report.query.run_expressions` imzası); verilmezse soru yanıtlanmaz. scenarios: istemci senaryonun ölçülerini
+    modele yazabiliyor (Desktop); değilse senaryo kipi kullanılamaz."""
     catalog = Catalog(model)
     page = req.page.model_dump(mode="json", exclude_none=True)
     mode = route(req.text, page, req.app_page is not None) if req.mode == "auto" else req.mode
@@ -108,6 +115,13 @@ def plan_report(model: ModelTanimi, req: PlanRequest, llm, runner=None) -> dict:
         return result | {"prompt": ASK_PROMPT_VERSION} | answer_question(model, catalog, page, req, llm, runner, missing, taken)
     if mode == "app":
         return result | create_app(catalog, page, req, llm, missing)
+    if mode == "scenario":
+        if not scenarios:
+            raise AiError(501, "ai_scenario_unavailable", "Senaryo kurma şimdilik Floem BI Desktop'ta kullanılabilir.")
+        dump = lambda p: p.model_dump(mode="json", exclude_none=True)
+        return result | plan_scenario(model, catalog, req.text, page, llm, app_page=dump(req.app_page) if req.app_page else None,
+                                      pages=[dump(p) for p in req.pages], page_ids=req.page_ids, ids=req.ids,
+                                      scenario_ids=req.scenario_ids)
     if mode == "new":
         sel = catalog.select(req.text)
         schema = page_schema(sel)

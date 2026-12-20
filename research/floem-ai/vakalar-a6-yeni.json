@@ -1,0 +1,26 @@
+{
+ "aciklama": "Floem.ai A6 üçüncü vaka seti (SAP B1 modeli). a6-2 sonuçları görüldükten sonra, a6-3'teki kâr denetimi yazılmadan önce yazıldı; a6-3 bu vakalara bakılarak ayarlanmadı. Ağırlık bileşik ve marj vakalarında. Puanlama vakalar-a6.json ile aynıdır.",
+ "degerler": {
+  "Satis[NetSatis]": 1000, "Satis[MaliyetliNet]": 1000, "Satis[BrutKar]": 300, "Satis[NetFaturaMiktar]": 50,
+  "Satis[AcikSiparis]": 200, "Satinalma[FaturaTutar]": 400, "Satinalma[NetAlis]": 400, "Stok[StokDegeri]": 2000,
+  "Calisan[AktifCalisan]": 20, "Calisan[CalisanAdedi]": 22, "[Tahsilat]": 800
+ },
+ "istekler": [
+  {"id": "Y01", "istek": "Ürün fiyatlarına %6 zam yaparsak brüt kârımız ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [360]}},
+  {"id": "Y02", "istek": "Fiyatlar %5 düşer ama satış miktarı %10 artarsa net satış ne olur?",
+   "kontrol": {"varsayim": [2, 2], "beklenen": [1045]}},
+  {"id": "Y03", "istek": "Fiyat %10 artarsa kâr marjımız ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [0.363636]}},
+  {"id": "Y04", "istek": "Maliyetler %10 artar, fiyatlar da %5 artarsa brüt kâr ne olur?",
+   "kontrol": {"varsayim": [2, 2], "beklenen": [280]}},
+  {"id": "Y05", "istek": "Alış faturaları 50 bin TL artarsa toplam alış faturası ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [50400]}},
+  {"id": "Y06", "istek": "Çalışan sayımız %10 artarsa aktif çalışan ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [22]}},
+  {"id": "Y07", "istek": "Satış miktarı %8 azalırsa brüt kâr marjı ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [0.3]}},
+  {"id": "Y08", "istek": "Kur %20 artarsa ithal ürün maliyetimiz ne olur?",
+   "kontrol": {"soru_veya_uyari": true}}
+ ]
+}

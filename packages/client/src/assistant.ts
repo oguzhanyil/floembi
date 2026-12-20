@@ -1,5 +1,6 @@
 import type {
-  ExpressionCheck, FieldRef, FilterRef, ForecastExperiment, ForecastSettings, ReportPage, ValueRef, Visual, VisualQuery, VisualResult,
+  ExpressionCheck, FieldRef, FilterRef, ForecastExperiment, ForecastSettings, ModelOp, ReportPage, ScenarioDefinition, ValueRef, Visual,
+  VisualQuery, VisualResult,
 } from "./index";
 
 /** Floem.ai yerel model durumu. unconfigured: bu sunucuda/bilgisayarda model kurulu değil. */
@@ -12,8 +13,8 @@ export interface AiPlanInput {
   text: string;
   /** auto: soru → yanıt, uygulama isteği → uygulama, boş sayfa veya "yeni sayfa" isteği sayfa üretir, diğerleri
    *  açık sayfayı düzenler · ask: modelden soru (sayılar motordan) · suggest: seçili görsel için seçenekler ·
-   *  app: giriş sayfası, menü kartları ve bölüm sayfalarıyla uygulama */
-  mode: "auto" | "ask" | "new" | "edit" | "suggest" | "app";
+   *  app: giriş sayfası, menü kartları ve bölüm sayfalarıyla uygulama · scenario: varsayım senaryosu (öneri ve onaylı) */
+  mode: "auto" | "ask" | "new" | "edit" | "suggest" | "app" | "scenario";
   page: ReportPage;
   /** Rapordaki uygulamanın giriş sayfası ve menü kartlarının açtığı bölüm sayfaları (uygulama varsa) */
   app_page?: ReportPage | null;
@@ -22,6 +23,8 @@ export interface AiPlanInput {
   /** Rapordaki bütün görsel kimlikleri; yeni kimlikler bunlarla çakışmaz */
   ids: string[];
   selected?: string | null;
+  /** Rapordaki senaryo kimlikleri; yeni senaryonun kimliği bunlarla çakışmaz */
+  scenario_ids?: string[];
 }
 
 /** Seçili görsel için bir tür ve alan seçeneği; page açık sayfanın bu seçenek uygulanmış hâlidir. */
@@ -57,11 +60,19 @@ export interface AiApp {
   name: string; description: string; sections: AiAppSection[]; removed: { title: string; page_id: string }[];
 }
 
+/** A6 senaryo taslağının özeti: varsayımlar (istekteki değer ve aralık) ve çıktı ölçülerinin formülleri. */
+export interface AiScenario {
+  name: string; description: string; company: string; table: string; folder: string;
+  assumptions: { label: string; measure: string; unit: "%" | "sayı"; value: number; minimum: number; maximum: number; step: number }[];
+  outputs: { label: string; measure: string; expression: string }[];
+  submit_roles: ("admin" | "member" | "contributor" | "viewer")[];
+}
+
 type AiPage = { id: string; name: string; height: number; width?: number; backgroundColor?: string; visuals: Visual[] };
 
 export interface AiPlanResult {
-  kind: "page" | "edit" | "question" | "suggest" | "answer" | "app";
-  mode: "new" | "edit" | "suggest" | "ask" | "app";
+  kind: "page" | "edit" | "question" | "suggest" | "answer" | "app" | "scenario";
+  mode: "new" | "edit" | "suggest" | "ask" | "app" | "scenario";
   options?: AiVisualOption[];
   /** kind=answer: yanıt; page varsa yanıt görselleri açık sayfaya eklenebilir (insert=update) */
   answer?: AiAnswer;
@@ -78,6 +89,11 @@ export interface AiPlanResult {
   pages?: AiPage[];
   remove_pages?: string[];
   app_order?: string[];
+  /** kind=scenario: önce modele eklenecek ölçüler, sonra rapora eklenecek senaryo tanımı; undo_ops ölçüleri siler */
+  model_ops?: ModelOp[];
+  undo_ops?: ModelOp[];
+  scenario?: ScenarioDefinition;
+  scenario_view?: AiScenario;
   model: string;
   timing?: { seconds: number; output_tokens?: number; prompt_tokens?: number };
 }
@@ -113,6 +129,8 @@ export interface DesignerAssistant {
   status(): Promise<AiStatus>;
   warm(): Promise<AiStatus>;
   plan(input: AiPlanInput, signal?: AbortSignal): Promise<AiPlanResult>;
+  /** Senaryo ölçülerini modele yazar (Desktop). Verilmezse senaryo önerisi uygulanamaz. */
+  applyModel?(ops: ModelOp[]): Promise<void>;
 }
 
 export interface ReportSelection {

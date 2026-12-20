@@ -32,6 +32,8 @@ try {
   await button("Floem.ai panelini göster").click();
   const pane = page.getByRole("complementary", { name: "Floem.ai" });
   await pane.getByText("Hazır · sahte · Test", { exact: true }).waitFor();
+  // Senaryo kipi ölçüleri modele yazmayı ister; web editöründe (taslak akışı) gösterilmez.
+  assert.equal(await pane.getByRole("radio", { name: "Senaryo" }).count(), 0);
   const ask = async text => {
     await pane.getByRole("textbox").fill(text);
     await pane.getByRole("button", { name: "Öneri hazırla", exact: true }).click();

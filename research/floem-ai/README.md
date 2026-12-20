@@ -233,6 +233,42 @@ Sınırlar:
 - Düzeltmeler bu vakaların hataları görülerek yapıldı. Görülmemiş istekler ve alan adları farklı ikinci bir modelle yeniden ölçülmeli.
 - Taslak yazımı soru planından uzun sürüyor (ortanca 36 sn, 300–500 çıktı jetonu). Sayfaların kurulumu ise 10 ms'nin altında. Kullanıcı bekleme süresinin neredeyse tamamı model çağrısıdır.
 
+## A6 ürün değerlendirmesi (20.12.2026)
+
+[a6_degerlendir.py](a6_degerlendir.py) senaryo kipini ürünün kendi akışıyla ölçer: `floem_bi.ai.scenario.plan_scenario` taslağı modelden alır, derler, gerekirse bir düzeltme turu yapar ve senaryoyu kurar. Koşullar A5 ile aynıdır: tam SAP B1 modeli, Gemma 4 E4B, RTX 3050.
+
+Puan sayısaldır. Kurulan çıktıların FDX formülleri, vaka dosyasındaki örnek değerlerle küçük bir hesaplayıcıda çözülür. Örnek değerler: net satış 1000, brüt kâr 300, açık sipariş 200, alış faturası 400, stok değeri 2000, aktif çalışan 20. Varsayımlar, modelin istekten okuduğu değerle çalışır. Her beklenen değeri bir çıktı vermelidir (göreli tolerans 1e-4). Olumsuz vakalarda `karar: soru`, çıktısız taslak ya da eksik kavram uyarısı beklenir. Formüllerin gerçek veride motorla hesaplandığı `tests/test_floem_ai_senaryo.py` içinde SQL toplamlarıyla karşılaştırılarak doğrulanır.
+
+Üç vaka seti var:
+- **Ayar seti** ([vakalar-a6.json](vakalar-a6.json), 12 vaka). Fiyat, hacim, maliyet, iskonto, alış fiyatı, stok, fiyat ile hacim birlikte, sipariş iptali, personel, marj ve 2 olumsuz istek (döviz kuru, web reklamı). a6-2 ve a6-3 bu setin hataları görülerek yazıldı.
+- **İkinci set** ([vakalar-a6-gorulmemis.json](vakalar-a6-gorulmemis.json), 10 vaka). a6-1'den sonra, a6-2 yazılmadan önce yazıldı. a6-2 için görülmemiştir. a6-3'teki kâr denetimi bu setin G06 hatası da görüldükten sonra yazıldı; bu yüzden a6-3 için tam görülmemiş sayılmaz.
+- **Üçüncü set** ([vakalar-a6-yeni.json](vakalar-a6-yeni.json), 8 vaka). a6-2 sonuçlarından sonra, kâr denetimi yazılmadan önce yazıldı. Ağırlığı bileşik ve marj vakalarındadır. a6-3 için görülmemiştir.
+
+| Koşu | Değişiklik | Ayar seti | İkinci set | Üçüncü set | Süre, ayar seti (ortanca / en uzun) |
+|---|---|---|---|---|---|
+| gemma-a6-1 | İlk senaryo istemi | 3/12 | 4/10 | — | 33,7 / 64,2 sn |
+| gemma-a6-2 | Köşeli ayraçsız ölçü adları onarılıyor. CALCULATE filtresi senaryo çıktısında hata sayılıyor ve düzeltme turuna gidiyor; CALCULATE izinli fonksiyonlardan çıktı. Ticari istekte kalıplar modelin ölçü adlarıyla yazılıyor. | 9/12 | **8/10** | — | 21,4 / 33,5 sn |
+| **gemma-a6-3** | Fiyat-kâr denetimi: fiyat varsayımıyla kârı ya da marjı oranla çarpan çıktı düzeltme turuna gidiyor, düzelmezse düşüyor. | **10/12** | 8/10 | **4/8** | **21,6 / 70,5 sn** |
+
+Dürüst okuma için: a6-2'nin görülmemiş sonucu ikinci setteki **8/10**'dur. a6-3'ün görülmemiş sonucu üçüncü setteki **4/8**'dir. Üçüncü set bilerek zor yazıldı: 8 vakanın 5'i bileşik ya da marj vakası. Ayar setindeki 10/12 iyimserdir.
+
+Bulgular ve düzeltmeler:
+- **Köşeli ayraçsız ölçü adı (a6-1: S02, S04).** Model `Net satış * (1 + [Hacim değişimi] / 100)` yazıyordu; derleyici “Beklenmeyen ifade: 'satış'” hatası veriyordu. Düzeltme turunda da aynı hatayı tekrarladı. Artık bilinen ölçü, varsayım ve çıktı adları köşeli ayraç, tırnak ve metin dışında geçiyorsa `[Ad]` oluyor. Ad tablo adı ya da fonksiyon çağrısıysa dokunulmuyor; uzun ad önce aranıyor.
+- **Varsayımı filtre gibi kullanmak (a6-1: S01, S03, S06, S08, S09).** Model `CALCULATE([Net satış], [Fiyat değişimi] = 5)`, `CALCULATE([Stok değeri], [p] * …)`, `CALCULATE([Aktif çalışan] + [p], ALL(Calisan))` yazıyordu. Senaryo çıktısında CALCULATE filtresi artık hata sayılıyor ve açıklamasıyla (“varsayım bir sayıdır; ölçüyü varsayımla çarp ya da topla”) düzeltme turuna gidiyor. İstem de CALCULATE'i yasaklıyor; a6-2'den sonra bu hata hiç görülmedi.
+- **Fiyatın kâra oranla uygulanması (a6-1: S07, S10; a6-2: S07, S10, G06).** Model fiyat artışında kârı da `(1 + [Fiyat] / 100)` ile çarpıyordu; fiyat ise kâra tutar kadar eklenir. a6-2 kalıpları modelin gerçek ölçü adlarıyla gösterdi; tek varsayımlı vakalarda doğruluk arttı. a6-3'te çarpımın bir yanında kâr, öbür yanında fiyat varsayımı varsa çıktı düzeltme turuna gidiyor. S10 ve Y01 bu turda doğruya döndü. Y04'te model düzeltmeden sonra da yanlış yazdı; çıktı düştü ve kullanıcıya soru döndü, yani yanlış sayı gösterilmedi.
+- **Fiyat ve hacim birlikte (S07, G06; a6-3'te de kalıyor).** Düzeltme turundan sonra model `[Kâr] + ([Tutar] * [Fiyat] / 100) * (1 + [Hacim] / 100)` yazıyor; hacim çarpanı kârın tamamına uygulanmalı. Denetim bunu yakalamıyor.
+- **Maliyetin marja etkisi (G03).** Model maliyet değişimini hem kâra hem paydaya oranla uyguladı; marj değişmedi. Denetim yok.
+- **Yanlış ölçü (S08).** “Açık satış siparişlerinin %20'si iptal olursa” isteğinde model [Açık sipariş toplamı] ölçüsünü seçti. Bu ölçü satınalma siparişlerini de içerir.
+- **Birim (Y05).** “50 bin TL artarsa” isteğinde model %50 yazdı.
+- **Muhasebe ölçüleri (Y03).** “Kâr marjı” isteğinde model [Dönem sonucu] ve [Muhasebe net satış] ölçüleriyle doğru kalıbı kurdu. Hesaplayıcı filtreli CALCULATE içeren bu ölçüleri çözemediği için vaka kaldı sayıldı. Kullanıcı açısından tartışmalı bir sonuç.
+- **Kavram uyarısı.** Y08'de “Kur %20 artarsa” isteğinde kur sözcüğü “senaryo kur” komutu sanıldı ve uyarı çıkmadı. Koşudan sonra düzeltildi: “kur” yalnız cümle sonunda ya da “senaryo” sözcüğünden sonra komut sayılıyor. “ama”, “bin”, “TL”, “kişi”, “sayımız” ve “artar” gibi ortak sözcükler de artık eksik kavram sayılmıyor. Ünlü düşmesi de (hacim ~ hacmi) hesaba katılıyor. Bu düzeltmeler yeniden ölçülmedi. Puanı yalnız Y08 için değiştirebilirler.
+
+Sınırlar:
+- Düzeltme turu süreyi uzatıyor. Tek turda ortanca süre 20–25 sn; iki turda 50–70 sn.
+- Puan formül düzeyindedir. Hesaplayıcı yalnız toplama ve aritmetiği çözer; filtreli ölçü içeren doğru bir formül de kaldı sayılabilir.
+- Üç setin hepsi SAP B1 modelinde. Alan adları farklı ikinci bir modelle ölçüm yapılmadı.
+- Sonuç: tek varsayımlı fiyat, hacim, maliyet, iskonto, stok ve personel senaryoları büyük ölçüde doğru. Bileşik ve marj senaryolarında küçük modelin formül yazması güvenilir değil. Bir sonraki adım için iki yol var. (a) Model yalnız varsayım türünü ve hedef ölçüleri seçer, formülleri Floem kalıptan yazar. (b) Maliyet, birim ve bileşik çarpan için de denetim yazılır.
+
 ## Yeniden çalıştırma
 
 ```sh
@@ -267,6 +303,14 @@ PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a4_degerlendir
 
 # A4 kontrolleri değiştiğinde kayıtlı çıktıları yeniden puanla
 PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a4_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a4-2.json
+
+# A6 senaryo kipi: ayar seti, ikinci ve üçüncü set; tek vaka için --vaka S07
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a6_degerlendir.py --ad gemma-a6-3
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a6_degerlendir.py --vakalar vakalar-a6-gorulmemis.json --ad gemma-a6-3-gorulmemis
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a6_degerlendir.py --vakalar vakalar-a6-yeni.json --ad gemma-a6-3-yeni
+
+# A6 kontrolleri değiştiğinde kayıtlı çıktıları yeniden puanla (vaka dosyası --vakalar ile)
+PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe research/floem-ai/a6_degerlendir.py --yeniden-puanla research/floem-ai/sonuclar/gemma-a6-3.json
 ```
 
 Sonuç dosyaları `sonuclar/` altındadır; her vakanın model çıktısı, kontrol sonuçları ve süresi kayıtlıdır.

@@ -454,6 +454,10 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
   function applyAssistant(result: AiPlanResult) {
     const next = result.page;
     if (!next) return;
+    // Senaryo: ölçüler modele önceden yazılmıştır; senaryo tanımı sayfalarla aynı tasarım adımında rapora girer.
+    const scenario = result.scenario;
+    const withScenario = (r: ReportDefinition): ReportDefinition => scenario && !(r.scenarios ?? []).some((s) => s.id === scenario.id)
+      ? { ...r, scenarios: [...(r.scenarios ?? []), scenario] } : r;
     if (result.insert === "app") {
       // Uygulama: sayfalar eklenir veya değişir, kaldırılanlar silinir; giriş ve bölüm sayfaları giriş sayfasının
       // yerinde (yeni uygulamada raporun başında) art arda durur, diğer sayfaların sırası korunur.
@@ -467,15 +471,19 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
         const anchor = r.pages.findIndex((p) => p.id === next.id);
         const before = anchor < 0 ? 0 : r.pages.slice(0, anchor).filter(outside).length;
         const block = order.map((id) => byId.get(id)).filter((p): p is ReportPage => !!p);
-        return { ...r, pages: [...kept.slice(0, before), ...block, ...kept.slice(before)] };
+        return withScenario({ ...r, pages: [...kept.slice(0, before), ...block, ...kept.slice(before)] });
       });
     } else if (result.insert === "append") {
-      update((r) => ({ ...r, pages: [...r.pages, { id: next.id, name: next.name, width: next.width ?? 1280, height: next.height, visuals: next.visuals }] }));
+      update((r) => withScenario({ ...r, pages: [...r.pages, { id: next.id, name: next.name, width: next.width ?? 1280, height: next.height, visuals: next.visuals }] }));
     } else {
-      update((r) => ({ ...r, pages: r.pages.map((p) => p.id === next.id ? { ...p, name: next.name, height: next.height, visuals: next.visuals } : p) }));
+      update((r) => withScenario({ ...r, pages: r.pages.map((p) => p.id === next.id ? { ...p, name: next.name, height: next.height, visuals: next.visuals } : p) }));
     }
+    // Senaryo görseli kayıtlı rapordaki tanımla hesaplanır; tanım hemen kaydedilir.
+    if (scenario) void send().catch(() => {});
     journey.clear();
-    setPageId(next.id); setLayoutChoices((old) => ({ ...old, [next.id]: null }));
+    // Uygulamaya eklenen senaryoda yeni bölüm sayfası açılır.
+    const shown = scenario && result.insert === "app" ? result.app_order?.at(-1) ?? next.id : next.id;
+    setPageId(shown); setLayoutChoices((old) => ({ ...old, [shown]: null }));
     if (result.mode !== "suggest") setSelection([]);   // görsel önerisinde seçili görsel seçili kalır
     setCross(null); setDrill(null);
   }
@@ -586,9 +594,9 @@ export function ReportDesigner({ host }: { host: DesignerHost }) {
         <div className="canvas-shell">
         {host.toolbarTarget === undefined && <><div className="design-history" role="group" aria-label="Tasarım geçmişi">{historyButton("undo")}{historyButton("redo")}</div>{modeButton()}</>}
         {host.assistant && aiOpen && !previewActions && <AssistantPane id={`${panelId}-ai`} assistant={host.assistant} page={basePage}
-          pageIds={report.pages.map((p) => p.id)} pages={report.pages}
+          pageIds={report.pages.map((p) => p.id)} pages={report.pages} scenarioIds={(report.scenarios ?? []).map((s) => s.id)}
           ids={report.pages.flatMap((p) => p.visuals.flatMap((v) => [v.id, ...Object.values(v.component?.nodeMap ?? {})]))}
-          selectedId={selectedId} onApply={applyAssistant} onUndo={() => changeHistory("undo")} onClose={() => setAiOpen(false)} />}
+          selectedId={selectedId} onApply={applyAssistant} onUndo={() => { changeHistory("undo"); return send(); }} onClose={() => setAiOpen(false)} />}
         <PageCanvas
           components={report.components}
           theme={report.theme}

@@ -59,7 +59,10 @@ export function ScenarioVisual({ v, extra, revision, run }: { v: Visual; extra: 
   const { definitions, workflow } = useScenarios(), definition = definitions.find((s) => s.id === v.format.scenarioId);
   const definitionKey = JSON.stringify(definition), uid = useId();
   const [draft, setDraft] = useState<{ key: string; values: Record<string, string> }>(), [attempt, setAttempt] = useState(0);
-  const currentDraft = draft?.key === definitionKey ? draft.values : {};
+  // Görsel istenen değerlerle açılabilir (Floem.ai: "%5 artırırsak"); sıfırla başlangıç değerlerine döner.
+  const start = (v.format.scenarioStart ?? {}) as Record<string, unknown>;
+  const opening = Object.fromEntries((definition?.parameters ?? []).filter((p) => typeof start[p.id] === "number").map((p) => [p.id, String(start[p.id])]));
+  const currentDraft = draft?.key === definitionKey ? draft.values : opening;
   const input = definition ? scenarioValues(definition, currentDraft) : { values: {}, error: "Senaryolar bölümünden bir senaryo tanımı seçin." };
   const key = JSON.stringify([definitionKey, input, v.filters, extra, revision, attempt]);
   const [response, setResponse] = useState<{ key: string; run: QueryFn; result?: VisualResult; error?: string }>();
@@ -87,7 +90,7 @@ export function ScenarioVisual({ v, extra, revision, run }: { v: Visual; extra: 
     <div className="v-scenario-inputs">{definition.parameters.map((p) => <label key={p.id} htmlFor={`${uid}-${p.id}`}>{p.label} <small>{p.unit}</small>
       <input id={`${uid}-${p.id}`} aria-label={`Senaryo parametresi: ${p.label}`} type="number" min={p.minimum} max={p.maximum} step={p.step} value={currentDraft[p.id] ?? String(p.defaultValue)} onChange={(e) => update(p.id, e.target.value)} />
       <input aria-label={`Senaryo kaydırıcısı: ${p.label}`} type="range" min={p.minimum} max={p.maximum} step={p.step} value={input.error ? p.defaultValue : input.values[p.id]} onChange={(e) => update(p.id, e.target.value)} /><small>{p.minimum}–{p.maximum} · Adım {p.step} · Başlangıç {p.defaultValue}</small>
-    </label>)}</div><button type="button" onClick={() => setDraft(undefined)}>Varsayımları sıfırla</button>
+    </label>)}</div><button type="button" onClick={() => setDraft({ key: definitionKey, values: {} })}>Varsayımları sıfırla</button>
     {status !== "ready" ? feedback ?? <div role={status === "error" ? "alert" : "status"} aria-busy={status === "loading"}>{input.error ?? current?.error ?? "Senaryo hesaplanıyor…"}
       {status === "error" && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Tekrar dene</button>}</div> : receipt && <>
       <p>Firma: <b>{String(receipt.context.company)}</b> · Mevcut: modelin başlangıç varsayımları</p>

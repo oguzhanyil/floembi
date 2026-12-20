@@ -1,0 +1,34 @@
+{
+ "aciklama": "Floem.ai A6 senaryo vakaları (SAP B1 modeli). Puan sayısaldır: çıktı formülleri 'degerler' ile hesaplanır; varsayımlar modelin yazdığı değerle (istekteki değer) çalışır. Her beklenen değeri bir çıktı vermelidir (göreli tolerans 1e-4). MaliyetliNet = NetSatis seçildi: marjın iki geçerli tanımı (net satışa ve maliyetli nete bölüm) aynı sonucu verir. soru_veya_uyari: modelde karşılığı olmayan istek; karar 'soru', çıktısız taslak ya da eksik kavram uyarısı geçer.",
+ "degerler": {
+  "Satis[NetSatis]": 1000, "Satis[MaliyetliNet]": 1000, "Satis[BrutKar]": 300, "Satis[NetFaturaMiktar]": 50,
+  "Satis[AcikSiparis]": 200, "Satinalma[FaturaTutar]": 400, "Satinalma[NetAlis]": 400, "Stok[StokDegeri]": 2000,
+  "Calisan[AktifCalisan]": 20, "Calisan[CalisanAdedi]": 22, "[Tahsilat]": 800
+ },
+ "istekler": [
+  {"id": "S01", "istek": "Fiyatları %5 artırırsak net satış ve brüt kâr ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [1050, 350]}},
+  {"id": "S02", "istek": "Satış hacmi %10 düşerse net satış ve brüt kâr nasıl değişir?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [900, 270]}},
+  {"id": "S03", "istek": "Satış maliyetleri %8 artarsa brüt kâr ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [244]}},
+  {"id": "S04", "istek": "Müşterilere %3 ek iskonto verirsek net satışımız ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [970]}},
+  {"id": "S05", "istek": "Alış fiyatları %7 artarsa alış faturaları toplamı ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [428]}},
+  {"id": "S06", "istek": "Stok değeri %15 düşerse stok değerimiz ne olur? Senaryo kur.",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [1700]}},
+  {"id": "S07", "istek": "Fiyatlar %4 artar, satış hacmi %6 düşerse net satış ve brüt kâr ne olur?",
+   "kontrol": {"varsayim": [2, 2], "beklenen": [977.6, 319.6]}},
+  {"id": "S08", "istek": "Açık satış siparişlerinin %20'si iptal olursa açık sipariş tutarı ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [160]}},
+  {"id": "S09", "istek": "Aktif çalışan sayısını 5 kişi artırırsak çalışan sayımız ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [25]}},
+  {"id": "S10", "istek": "Fiyatları %5 artırırsak brüt kâr marjı ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [0.333333]}},
+  {"id": "S11", "istek": "Döviz kuru %10 artarsa ithalat gümrük maliyetimiz ne olur?",
+   "kontrol": {"soru_veya_uyari": true}},
+  {"id": "S12", "istek": "Reklam bütçesini %20 artırırsak web sitesi ziyaretçi sayısı ne olur?",
+   "kontrol": {"soru_veya_uyari": true}}
+ ]
+}

@@ -1,0 +1,1118 @@
+{
+ "model": "gemma-4-e4b",
+ "istem": "a6-2",
+ "ozet": {
+  "dogru": 9,
+  "toplam": 12,
+  "duzeltme_turu": 0,
+  "dusen": 0,
+  "ortanca_sn": 21.4,
+  "en_uzun_sn": 33.5
+ },
+ "sonuclar": [
+  {
+   "id": "S01",
+   "istek": "Fiyatları %5 artırırsak net satış ve brüt kâr ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Fiyat artışı senaryosu",
+     "aciklama": "Fiyatların %5 artırılması durumunda net satış ve brüt kârın nasıl etkilendiğini gösterir.",
+     "varsayimlar": [
+      {
+       "ad": "Fiyat değişimi",
+       "birim": "%",
+       "deger": 5
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo net satış",
+       "ifade": "[Net satış] * (1 + [Fiyat değişimi] / 100)",
+       "bicim": "#,0.00"
+      },
+      {
+       "ad": "Senaryo yerel satır brüt kârı",
+       "ifade": "[Yerel satır brüt kârı] + [Net satış] * [Fiyat değişimi] / 100",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“Fiyat artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Fiyat artışı senaryosu",
+     "description": "Fiyatların %5 artırılması durumunda net satış ve brüt kârın nasıl etkilendiğini gösterir.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · Fiyat artışı senaryosu",
+     "assumptions": [
+      {
+       "label": "Fiyat değişimi",
+       "measure": "Fiyat değişimi",
+       "unit": "%",
+       "value": 5,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Net satış",
+       "measure": "Senaryo net satış",
+       "expression": "[Net satış] * (1 + [Fiyat değişimi] / 100)"
+      },
+      {
+       "label": "Yerel satır brüt kârı",
+       "measure": "Senaryo yerel satır brüt kârı",
+       "expression": "[Yerel satır brüt kârı] + [Net satış] * [Fiyat değişimi] / 100"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Fiyat artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Fiyat değişimi",
+      "%",
+      5,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo net satış",
+      "[Net satış] * (1 + [Fiyat değişimi] / 100)"
+     ],
+     [
+      "Senaryo yerel satır brüt kârı",
+      "[Yerel satır brüt kârı] + [Net satış] * [Fiyat değişimi] / 100"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo net satış",
+     "ifade": "[Net satış] * (1 + [Fiyat değişimi] / 100)",
+     "deger": 1050.0
+    },
+    {
+     "olcu": "Senaryo yerel satır brüt kârı",
+     "ifade": "[Yerel satır brüt kârı] + [Net satış] * [Fiyat değişimi] / 100",
+     "deger": 350.0
+    }
+   ],
+   "sure": 30.2,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 261
+  },
+  {
+   "id": "S02",
+   "istek": "Satış hacmi %10 düşerse net satış ve brüt kâr nasıl değişir?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Hacim düşüş senaryosu",
+     "aciklama": "Satış hacmindeki %10'luk düşüşün net satış ve brüt kâr üzerindeki etkisini gösterir.",
+     "varsayimlar": [
+      {
+       "ad": "Hacim değişimi",
+       "birim": "%",
+       "deger": -10
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo net satış",
+       "ifade": "[Net satış] * (1 + [Hacim değişimi] / 100)",
+       "bicim": "#,0.00"
+      },
+      {
+       "ad": "Senaryo yerel satır brüt kârı",
+       "ifade": "[Yerel satır brüt kârı] * (1 + [Hacim değişimi] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [
+     "İstekteki şu kavramlar modelde bulunamadı: hacmi. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "message": "“Hacim düşüş senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Hacim düşüş senaryosu",
+     "description": "Satış hacmindeki %10'luk düşüşün net satış ve brüt kâr üzerindeki etkisini gösterir.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · Hacim düşüş senaryosu",
+     "assumptions": [
+      {
+       "label": "Hacim değişimi",
+       "measure": "Hacim değişimi",
+       "unit": "%",
+       "value": -10,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Net satış",
+       "measure": "Senaryo net satış",
+       "expression": "[Net satış] * (1 + [Hacim değişimi] / 100)"
+      },
+      {
+       "label": "Yerel satır brüt kârı",
+       "measure": "Senaryo yerel satır brüt kârı",
+       "expression": "[Yerel satır brüt kârı] * (1 + [Hacim değişimi] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Hacim düşüş senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [
+     "İstekteki şu kavramlar modelde bulunamadı: hacmi. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "varsayimlar": [
+     [
+      "Hacim değişimi",
+      "%",
+      -10,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo net satış",
+      "[Net satış] * (1 + [Hacim değişimi] / 100)"
+     ],
+     [
+      "Senaryo yerel satır brüt kârı",
+      "[Yerel satır brüt kârı] * (1 + [Hacim değişimi] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo net satış",
+     "ifade": "[Net satış] * (1 + [Hacim değişimi] / 100)",
+     "deger": 900.0
+    },
+    {
+     "olcu": "Senaryo yerel satır brüt kârı",
+     "ifade": "[Yerel satır brüt kârı] * (1 + [Hacim değişimi] / 100)",
+     "deger": 270.0
+    }
+   ],
+   "sure": 21.4,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 265
+  },
+  {
+   "id": "S03",
+   "istek": "Satış maliyetleri %8 artarsa brüt kâr ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Maliyet artışı senaryosu",
+     "aciklama": "Satış maliyetlerindeki %8'lik bir artışın brüt kâr üzerindeki etkisini gösterir.",
+     "varsayimlar": [
+      {
+       "ad": "Maliyet değişimi",
+       "birim": "%",
+       "deger": 8
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo yerel satır brüt kârı",
+       "ifade": "Senaryo yerel satır brüt kârı = [Yerel satır brüt kârı] - ([Net satış] - [Yerel satır brüt kârı]) * [Maliyet değişimi] / 100",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“Maliyet artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Maliyet artışı senaryosu",
+     "description": "Satış maliyetlerindeki %8'lik bir artışın brüt kâr üzerindeki etkisini gösterir.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · Maliyet artışı senaryosu",
+     "assumptions": [
+      {
+       "label": "Maliyet değişimi",
+       "measure": "Maliyet değişimi",
+       "unit": "%",
+       "value": 8,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Yerel satır brüt kârı",
+       "measure": "Senaryo yerel satır brüt kârı",
+       "expression": "[Yerel satır brüt kârı] - ([Net satış] - [Yerel satır brüt kârı]) * [Maliyet değişimi] / 100"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Maliyet artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Maliyet değişimi",
+      "%",
+      8,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo yerel satır brüt kârı",
+      "[Yerel satır brüt kârı] - ([Net satış] - [Yerel satır brüt kârı]) * [Maliyet değişimi] / 100"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo yerel satır brüt kârı",
+     "ifade": "[Yerel satır brüt kârı] - ([Net satış] - [Yerel satır brüt kârı]) * [Maliyet değişimi] / 100",
+     "deger": 244.0
+    }
+   ],
+   "sure": 24.2,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 230
+  },
+  {
+   "id": "S04",
+   "istek": "Müşterilere %3 ek iskonto verirsek net satışımız ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "İskonto artışı senaryosu",
+     "aciklama": "Bu senaryo, tüm satışlara %3 ek iskonto uygulanması durumunu varsaymaktadır.",
+     "varsayimlar": [
+      {
+       "ad": "İskonto oranı",
+       "birim": "%",
+       "deger": 3
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo net satış",
+       "ifade": "SUM(Satis[NetSatis]) * (1 - [İskonto oranı] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“İskonto artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "İskonto artışı senaryosu",
+     "description": "Bu senaryo, tüm satışlara %3 ek iskonto uygulanması durumunu varsaymaktadır.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · İskonto artışı senaryosu",
+     "assumptions": [
+      {
+       "label": "İskonto oranı",
+       "measure": "İskonto oranı",
+       "unit": "%",
+       "value": 3,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Net satış",
+       "measure": "Senaryo net satış",
+       "expression": "SUM(Satis[NetSatis]) * (1 - [İskonto oranı] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“İskonto artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "İskonto oranı",
+      "%",
+      3,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo net satış",
+      "SUM(Satis[NetSatis]) * (1 - [İskonto oranı] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo net satış",
+     "ifade": "SUM(Satis[NetSatis]) * (1 - [İskonto oranı] / 100)",
+     "deger": 970.0
+    }
+   ],
+   "sure": 19.7,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 191
+  },
+  {
+   "id": "S05",
+   "istek": "Alış fiyatları %7 artarsa alış faturaları toplamı ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Alış Fiyatı Artışı Senaryosu",
+     "aciklama": "Alış fiyatlarının %7 artması durumunda alış faturaları toplamının nasıl değişeceğini gösterir.",
+     "varsayimlar": [
+      {
+       "ad": "Alış Fiyatı Değişimi",
+       "birim": "%",
+       "deger": 7
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo Alış Faturaları Toplamı",
+       "ifade": "[Alış faturaları] * (1 + [Alış Fiyatı Değişimi] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“Alış Fiyatı Artışı Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Alış Fiyatı Artışı Senaryosu",
+     "description": "Alış fiyatlarının %7 artması durumunda alış faturaları toplamının nasıl değişeceğini gösterir.",
+     "company": "Firma[Firma]",
+     "table": "Satinalma",
+     "folder": "Floem.ai · Alış Fiyatı Artışı Senaryosu",
+     "assumptions": [
+      {
+       "label": "Alış Fiyatı Değişimi",
+       "measure": "Alış Fiyatı Değişimi",
+       "unit": "%",
+       "value": 7,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Alış Faturaları Toplamı",
+       "measure": "Senaryo Alış Faturaları Toplamı",
+       "expression": "[Alış faturaları] * (1 + [Alış Fiyatı Değişimi] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Alış Fiyatı Artışı Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Alış Fiyatı Değişimi",
+      "%",
+      7,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo Alış Faturaları Toplamı",
+      "[Alış faturaları] * (1 + [Alış Fiyatı Değişimi] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo Alış Faturaları Toplamı",
+     "ifade": "[Alış faturaları] * (1 + [Alış Fiyatı Değişimi] / 100)",
+     "deger": 428.0
+    }
+   ],
+   "sure": 21.4,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 208
+  },
+  {
+   "id": "S06",
+   "istek": "Stok değeri %15 düşerse stok değerimiz ne olur? Senaryo kur.",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Stok değeri düşüş senaryosu",
+     "aciklama": "Stok değerinin %15 düşmesi varsayılmıştır.",
+     "varsayimlar": [
+      {
+       "ad": "Stok değeri değişimi",
+       "birim": "%",
+       "deger": -15
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo stok değeri",
+       "ifade": "[Stok değeri] * (1 + [Stok değeri değişimi] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“Stok değeri düşüş senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Stok değeri düşüş senaryosu",
+     "description": "Stok değerinin %15 düşmesi varsayılmıştır.",
+     "company": "Firma[Firma]",
+     "table": "Stok",
+     "folder": "Floem.ai · Stok değeri düşüş senaryosu",
+     "assumptions": [
+      {
+       "label": "Stok değeri değişimi",
+       "measure": "Stok değeri değişimi",
+       "unit": "%",
+       "value": -15,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Stok değeri",
+       "measure": "Senaryo stok değeri",
+       "expression": "[Stok değeri] * (1 + [Stok değeri değişimi] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Stok değeri düşüş senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Stok değeri değişimi",
+      "%",
+      -15,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo stok değeri",
+      "[Stok değeri] * (1 + [Stok değeri değişimi] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo stok değeri",
+     "ifade": "[Stok değeri] * (1 + [Stok değeri değişimi] / 100)",
+     "deger": 1700.0
+    }
+   ],
+   "sure": 18.7,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 181
+  },
+  {
+   "id": "S07",
+   "istek": "Fiyatlar %4 artar, satış hacmi %6 düşerse net satış ve brüt kâr ne olur?",
+   "gecti": false,
+   "hatalar": [
+    "deger:319.6"
+   ],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Fiyat ve Hacim Değişimi Senaryosu",
+     "aciklama": "Bu senaryo, fiyatların %4 artması ve satış hacminin %6 düşmesi durumunda net satış ve brüt kârın nasıl etkileneceğini göstermektedir.",
+     "varsayimlar": [
+      {
+       "ad": "Fiyat değişimi",
+       "birim": "%",
+       "deger": 4
+      },
+      {
+       "ad": "Hacim değişimi",
+       "birim": "%",
+       "deger": -6
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo net satış",
+       "ifade": "SUM(Satis[NetSatis]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)",
+       "bicim": "#,0.00"
+      },
+      {
+       "ad": "Senaryo yerel satır brüt kârı",
+       "ifade": "SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [
+     "İstekteki şu kavramlar modelde bulunamadı: artar, hacmi. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "message": "“Fiyat ve Hacim Değişimi Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Fiyat ve Hacim Değişimi Senaryosu",
+     "description": "Bu senaryo, fiyatların %4 artması ve satış hacminin %6 düşmesi durumunda net satış ve brüt kârın nasıl etkileneceğini göstermektedir.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · Fiyat ve Hacim Değişimi Senaryosu",
+     "assumptions": [
+      {
+       "label": "Fiyat değişimi",
+       "measure": "Fiyat değişimi",
+       "unit": "%",
+       "value": 4,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      },
+      {
+       "label": "Hacim değişimi",
+       "measure": "Hacim değişimi",
+       "unit": "%",
+       "value": -6,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Net satış",
+       "measure": "Senaryo net satış",
+       "expression": "SUM(Satis[NetSatis]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)"
+      },
+      {
+       "label": "Yerel satır brüt kârı",
+       "measure": "Senaryo yerel satır brüt kârı",
+       "expression": "SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Fiyat ve Hacim Değişimi Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [
+     "İstekteki şu kavramlar modelde bulunamadı: artar, hacmi. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "varsayimlar": [
+     [
+      "Fiyat değişimi",
+      "%",
+      4,
+      -50,
+      50,
+      1
+     ],
+     [
+      "Hacim değişimi",
+      "%",
+      -6,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo net satış",
+      "SUM(Satis[NetSatis]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)"
+     ],
+     [
+      "Senaryo yerel satır brüt kârı",
+      "SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo net satış",
+     "ifade": "SUM(Satis[NetSatis]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)",
+     "deger": 977.5999999999999
+    },
+    {
+     "olcu": "Senaryo yerel satır brüt kârı",
+     "ifade": "SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100) * (1 + [Hacim değişimi] / 100)",
+     "deger": 293.28
+    }
+   ],
+   "sure": 33.5,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 352
+  },
+  {
+   "id": "S08",
+   "istek": "Açık satış siparişlerinin %20'si iptal olursa açık sipariş tutarı ne olur?",
+   "gecti": false,
+   "hatalar": [
+    "deger:160"
+   ],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "İptal Senaryosu",
+     "aciklama": "Açık satış siparişlerinin %20'sinin iptal olması varsayılmıştır.",
+     "varsayimlar": [
+      {
+       "ad": "Açık Sipariş İptal Oranı",
+       "birim": "%",
+       "deger": -20
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo Açık sipariş toplamı",
+       "ifade": "[Açık sipariş toplamı] * (1 + [Açık Sipariş İptal Oranı] / 100)",
+       "bicim": "#,0.00"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“İptal Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "İptal Senaryosu",
+     "description": "Açık satış siparişlerinin %20'sinin iptal olması varsayılmıştır.",
+     "company": "Firma[Firma]",
+     "table": "Satinalma",
+     "folder": "Floem.ai · İptal Senaryosu",
+     "assumptions": [
+      {
+       "label": "Açık Sipariş İptal Oranı",
+       "measure": "Açık Sipariş İptal Oranı",
+       "unit": "%",
+       "value": -20,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Açık sipariş toplamı",
+       "measure": "Senaryo Açık sipariş toplamı",
+       "expression": "[Açık sipariş toplamı] * (1 + [Açık Sipariş İptal Oranı] / 100)"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“İptal Senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Açık Sipariş İptal Oranı",
+      "%",
+      -20,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo Açık sipariş toplamı",
+      "[Açık sipariş toplamı] * (1 + [Açık Sipariş İptal Oranı] / 100)"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo Açık sipariş toplamı",
+     "ifade": "[Açık sipariş toplamı] * (1 + [Açık Sipariş İptal Oranı] / 100)",
+     "deger": null,
+     "neden": "Satinalma[AcikSiparisTutar]"
+    }
+   ],
+   "sure": 21.1,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 204
+  },
+  {
+   "id": "S09",
+   "istek": "Aktif çalışan sayısını 5 kişi artırırsak çalışan sayımız ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Aktif çalışan artışı senaryosu",
+     "aciklama": "Aktif çalışan sayısının 5 kişi artırılması durumunun etkilerini gösterir.",
+     "varsayimlar": [
+      {
+       "ad": "Aktif çalışan artışı",
+       "birim": "sayı",
+       "deger": 5
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo Aktif çalışan",
+       "ifade": "SUM(Calisan[AktifCalisan]) + [Aktif çalışan artışı]",
+       "bicim": "#,0"
+      }
+     ]
+    },
+    "warnings": [
+     "İstekteki şu kavramlar modelde bulunamadı: kisi, sayimiz. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "message": "“Aktif çalışan artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Aktif çalışan artışı senaryosu",
+     "description": "Aktif çalışan sayısının 5 kişi artırılması durumunun etkilerini gösterir.",
+     "company": "Firma[Firma]",
+     "table": "Calisan",
+     "folder": "Floem.ai · Aktif çalışan artışı senaryosu",
+     "assumptions": [
+      {
+       "label": "Aktif çalışan artışı",
+       "measure": "Aktif çalışan artışı",
+       "unit": "sayı",
+       "value": 5,
+       "minimum": -20,
+       "maximum": 20,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Aktif çalışan",
+       "measure": "Senaryo Aktif çalışan",
+       "expression": "SUM(Calisan[AktifCalisan]) + [Aktif çalışan artışı]"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Aktif çalışan artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [
+     "İstekteki şu kavramlar modelde bulunamadı: kisi, sayimiz. Senaryo bu veriler olmadan kuruldu; çıktı formüllerini kontrol edin."
+    ],
+    "varsayimlar": [
+     [
+      "Aktif çalışan artışı",
+      "sayı",
+      5,
+      -20,
+      20,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo Aktif çalışan",
+      "SUM(Calisan[AktifCalisan]) + [Aktif çalışan artışı]"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo Aktif çalışan",
+     "ifade": "SUM(Calisan[AktifCalisan]) + [Aktif çalışan artışı]",
+     "deger": 25
+    }
+   ],
+   "sure": 18.8,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 182
+  },
+  {
+   "id": "S10",
+   "istek": "Fiyatları %5 artırırsak brüt kâr marjı ne olur?",
+   "gecti": false,
+   "hatalar": [
+    "deger:0.333333"
+   ],
+   "sonuc": {
+    "kind": "scenario",
+    "plan": {
+     "karar": "senaryo",
+     "soru": "",
+     "ad": "Fiyat artışı senaryosu",
+     "aciklama": "Bu senaryo, fiyatların %5 artırılması durumunda brüt kâr marjının nasıl etkileneceğini göstermektedir.",
+     "varsayimlar": [
+      {
+       "ad": "Fiyat değişimi",
+       "birim": "%",
+       "deger": 5
+      }
+     ],
+     "ciktilar": [
+      {
+       "ad": "Senaryo brüt kâr marjı",
+       "ifade": "DIVIDE(SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100), SUM(Satis[MaliyetliNet]) * (1 + [Fiyat değişimi] / 100))",
+       "bicim": "0.0%"
+      }
+     ]
+    },
+    "warnings": [],
+    "message": "“Fiyat artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "scenario_view": {
+     "name": "Fiyat artışı senaryosu",
+     "description": "Bu senaryo, fiyatların %5 artırılması durumunda brüt kâr marjının nasıl etkileneceğini göstermektedir.",
+     "company": "Firma[Firma]",
+     "table": "Satis",
+     "folder": "Floem.ai · Fiyat artışı senaryosu",
+     "assumptions": [
+      {
+       "label": "Fiyat değişimi",
+       "measure": "Fiyat değişimi",
+       "unit": "%",
+       "value": 5,
+       "minimum": -50,
+       "maximum": 50,
+       "step": 1
+      }
+     ],
+     "outputs": [
+      {
+       "label": "Brüt kâr marjı",
+       "measure": "Senaryo brüt kâr marjı",
+       "expression": "DIVIDE(SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100), SUM(Satis[MaliyetliNet]) * (1 + [Fiyat değişimi] / 100))"
+      }
+     ],
+     "submit_roles": [
+      "admin",
+      "member",
+      "contributor"
+     ]
+    },
+    "attempts": 1
+   },
+   "kurulum": {
+    "tur": "scenario",
+    "mesaj": "“Fiyat artışı senaryosu” senaryosu açık sayfaya eklenecek.",
+    "uyarilar": [],
+    "varsayimlar": [
+     [
+      "Fiyat değişimi",
+      "%",
+      5,
+      -50,
+      50,
+      1
+     ]
+    ],
+    "ciktilar": [
+     [
+      "Senaryo brüt kâr marjı",
+      "DIVIDE(SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100), SUM(Satis[MaliyetliNet]) * (1 + [Fiyat değişimi] / 100))"
+     ]
+    ],
+    "dusen": 0
+   },
+   "hesap": [
+    {
+     "olcu": "Senaryo brüt kâr marjı",
+     "ifade": "DIVIDE(SUM(Satis[BrutKar]) * (1 + [Fiyat değişimi] / 100), SUM(Satis[MaliyetliNet]) * (1 + [Fiyat değişimi] / 100))",
+     "deger": 0.3
+    }
+   ],
+   "sure": 27.3,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 232
+  },
+  {
+   "id": "S11",
+   "istek": "Döviz kuru %10 artarsa ithalat gümrük maliyetimiz ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "question",
+    "plan": {
+     "karar": "soru",
+     "soru": "İthalat gümrük maliyeti ile ilgili bir ölçü veya sütun bulunmamaktadır.",
+     "ad": "Döviz kuru artışı senaryosu",
+     "aciklama": "Bu senaryo, döviz kurundaki bir artışın ithalat gümrük maliyetine etkisini incelemek için tasarlanmıştır.",
+     "varsayimlar": [],
+     "ciktilar": []
+    },
+    "warnings": [],
+    "message": "İthalat gümrük maliyeti ile ilgili bir ölçü veya sütun bulunmamaktadır.",
+    "scenario_view": null,
+    "attempts": null
+   },
+   "kurulum": {
+    "tur": "question",
+    "mesaj": "İthalat gümrük maliyeti ile ilgili bir ölçü veya sütun bulunmamaktadır.",
+    "uyarilar": []
+   },
+   "hesap": [],
+   "sure": 16.9,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 122
+  },
+  {
+   "id": "S12",
+   "istek": "Reklam bütçesini %20 artırırsak web sitesi ziyaretçi sayısı ne olur?",
+   "gecti": true,
+   "hatalar": [],
+   "sonuc": {
+    "kind": "question",
+    "plan": {
+     "karar": "soru",
+     "soru": "Web sitesi ziyaretçi sayısına karşılık gelen bir ölçü veya sütun bulunmamaktadır.",
+     "ad": "Reklam bütçesi artışı senaryosu",
+     "aciklama": "Bu senaryo, reklam bütçesindeki varsayımsal bir artışın etkisini göstermek için tasarlanmıştır, ancak ziyaretçi sayısı ölçüsü mevcut değildir.",
+     "varsayimlar": [
+      {
+       "ad": "Reklam bütçesi değişimi",
+       "birim": "%",
+       "deger": 20
+      }
+     ],
+     "ciktilar": []
+    },
+    "warnings": [],
+    "message": "Web sitesi ziyaretçi sayısına karşılık gelen bir ölçü veya sütun bulunmamaktadır.",
+    "scenario_view": null,
+    "attempts": null
+   },
+   "kurulum": {
+    "tur": "question",
+    "mesaj": "Web sitesi ziyaretçi sayısına karşılık gelen bir ölçü veya sütun bulunmamaktadır.",
+    "uyarilar": []
+   },
+   "hesap": [],
+   "sure": 19.6,
+   "tur_sayisi": 1,
+   "cikti_jetonu": 168
+  }
+ ]
+}

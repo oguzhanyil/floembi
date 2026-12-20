@@ -1,0 +1,30 @@
+{
+ "aciklama": "Floem.ai A6 görülmemiş senaryo vakaları (SAP B1 modeli). a6-1 sonuçları incelendikten sonra, a6-2 istemi ve düzeltmeleri yazılmadan önce yazıldı; istem bu vakalara bakılarak ayarlanmadı. Puanlama vakalar-a6.json ile aynıdır.",
+ "degerler": {
+  "Satis[NetSatis]": 1000, "Satis[MaliyetliNet]": 1000, "Satis[BrutKar]": 300, "Satis[NetFaturaMiktar]": 50,
+  "Satis[AcikSiparis]": 200, "Satinalma[FaturaTutar]": 400, "Satinalma[NetAlis]": 400, "Stok[StokDegeri]": 2000,
+  "Calisan[AktifCalisan]": 20, "Calisan[CalisanAdedi]": 22, "[Tahsilat]": 800
+ },
+ "istekler": [
+  {"id": "G01", "istek": "Satış fiyatlarını %10 düşürürsek net satış ve brüt kâr ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [900, 200]}},
+  {"id": "G02", "istek": "Satılan miktar %15 artarsa net satış ne olur, senaryo kur",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [1150]}},
+  {"id": "G03", "istek": "Ürün maliyetleri %5 düşerse brüt kâr marjımız ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [0.335]}},
+  {"id": "G04", "istek": "Satın alma hacmi %10 azalırsa alış faturaları ne kadar olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [360]}},
+  {"id": "G05", "istek": "Stoklarımız %25 artsa stok değeri ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [2500]}},
+  {"id": "G06", "istek": "Fiyatlar %3 artar, satış miktarı %5 düşerse net satış ve brüt kâr ne olur?",
+   "kontrol": {"varsayim": [2, 2], "beklenen": [978.5, 313.5]}},
+  {"id": "G07", "istek": "Personel 3 kişi azalırsa aktif çalışan sayısı senaryosu",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [17]}},
+  {"id": "G08", "istek": "Brüt kâr %10 artarsa kâr marjı ne olur?",
+   "kontrol": {"varsayim": [1, 1], "beklenen": [0.33]}},
+  {"id": "G09", "istek": "Hava sıcaklığı 5 derece artarsa dondurma satışı ne olur?",
+   "kontrol": {"soru_veya_uyari": true}},
+  {"id": "G10", "istek": "Rakip firma fiyat kırarsa pazar payımız ne olur? Senaryo kur.",
+   "kontrol": {"soru_veya_uyari": true}}
+ ]
+}

@@ -168,6 +168,30 @@ Panelin **Uygulama** kipinde (ya da **Otomatik** kipte “uygulama” geçen bir
 * Panel taslağı (bölümler, ölçüler, kırılımlar, yeni/korunan/kaldırılan) gösterir. **Uygulamayı ekle** veya **Uygulamayı güncelle** tüm sayfaları tek tasarım adımıyla uygular: giriş sayfası ve bölümler birlikte açık sayfanın yerine yerleşir (açık sayfa doluysa en başa), raporun diğer sayfalarının sırası korunur. **Geri al** hepsini geri alır.
 * **Yayımlama.** Uygulama bir rapordur; çalışma alanının uygulamasına bir öğe olarak girer. Desktop'ta **Yayımla** penceresi rapor yayımlandıktan sonra **Uygulama** bölümünü gösterir: ad ve açıklama mevcut çalışma alanı uygulamasından, yoksa giriş sayfasından önerilir. **Uygulama oluştur / Uygulamaya ekle / Uygulamayı güncelle** sunucunun `PUT /api/workspaces/{wid}/app` ucunu çağırır. Uygulamadaki diğer raporlar, başlıkları, bölümleri ve renk korunur; rapor yeni sürümüyle dondurulur. Web'de aynı iş Uygulamalar ekranından yapılır.
 
+### Senaryo
+
+Panelin **Senaryo** kipinde (ya da **Otomatik** kipte “senaryo”, “varsayım” sözcüğü veya “%5 artırırsak … ne olur” gibi sayılı bir koşul cümlesinde) model varsayım senaryosunun taslağını yazar. Senaryoyu Floem kurar (`ai/scenario.py`). Kurulan senaryo F15'in senaryo ve öneri akışıdır (`report/scenarios.py`, `server/scenario_workflow.py`); yeni bir yazma yolu açılmaz.
+
+```json
+{"karar": "senaryo", "soru": "", "ad": "Fiyat artışı senaryosu", "aciklama": "Fiyatlar değişirse satış ve kâr nasıl değişir.",
+ "varsayimlar": [{"ad": "Fiyat değişimi", "birim": "%", "deger": 5}],
+ "ciktilar": [{"ad": "Senaryo net satış", "ifade": "[Net satış] * (1 + [Fiyat değişimi] / 100)", "bicim": "#,0.00"},
+              {"ad": "Senaryo brüt kâr", "ifade": "[Yerel satır brüt kârı] + [Net satış] * [Fiyat değişimi] / 100", "bicim": "#,0.00"}]}
+```
+
+* En çok 4 varsayım ve 4 çıktı. Model yalnız seçilen ölçüleri (sayı döndürenler) ve olgu tablolarının toplanabilir sayısal sütunlarını görür.
+* **Kalıplar.** İstek ticari bir büyüklükten söz ediyorsa (fiyat, hacim, miktar, maliyet, iskonto, kâr, marj, satış), istemde fiyat, hacim, fiyat ile hacim birlikte, maliyet, iskonto ve marj kalıpları bulunur. Kalıplar seçilen tutar ve kâr ölçüsünün gerçek adlarıyla yazılır; SAP B1'de bunlar `[Net satış]` ve `[Yerel satır brüt kârı]`. Fiyat tutarı ve kârı aynı tutarda değiştirir. Hacim tutarı ve kârı aynı oranda değiştirir. Maliyet yalnız kârı değiştirir (maliyet = tutar − kâr). Stok, personel gibi diğer isteklerde yalnız genel kalıp kalır: `[Ölçü] * (1 + [Değişim] / 100)` ya da `[Ölçü] + [Fark]`.
+* **Yalnız aritmetik.** Çıktı ölçüleri varsayımla aritmetik olarak birleştirir; filtreyi rapordaki dilimleyici verir. Çıktıda CALCULATE filtresi kullanılamaz. `CALCULATE([Net satış], [Fiyat değişimi] = 5)` gibi, varsayımı filtre gibi kullanan ifade derleyici hatası sayılır ve açıklamasıyla düzeltme turuna gider. Kullanılabilen fonksiyonlar: ABS, COALESCE, DIVIDE, IF, MAX, MIN, ROUND, SUM.
+* **Fiyat-kâr denetimi.** Küçük modelin en sık anlam hatası, fiyat değişimini kâra oranla uygulamaktır: `[Kâr] * (1 + [Fiyat değişimi] / 100)`. Doğrusu, fiyatın kâra tutar üzerinden eklenmesidir. Bir çarpımın bir yanında fiyat varsayımı taşımayan bir kâr başvurusu varsa, öbür yanında da fiyat varsayımı varsa, ifade hata sayılır ve düzeltme turuna gider. Kâr başvurusu, adında kâr geçen bir ölçü ya da Kar sütunudur; fiyat varsayımı, adında fiyat ya da zam geçen varsayımdır. Kâr marjını fiyatla çarpmak da aynı hatadır. Düzeltmeden sonra da kurala uymayan çıktı “senaryo kuralına uymuyor” uyarısıyla düşer; yanlış sayı gösterilmez.
+* **Köşeli ayraç onarımı.** Küçük model ölçü adını köşeli ayraçsız yazabilir (`Net satış * (1 + [Fiyat değişimi] / 100)`). Bilinen bir ölçü, varsayım ya da çıktı adı köşeli ayraç, tırnak ve metin dışında geçiyorsa ve tablo adı ya da fonksiyon çağrısı değilse `[Ad]` olur. Uzun ad önce aranır.
+* **Varsayım ölçüleri.** Her varsayım, modelde değeri `0` olan bir ölçü olur. F15 senaryo parametresi böyle bağlanır: senaryo hesabı yalnız o istek için bu sabiti değiştirir, asıl model değişmez. Aralık ve adım istekteki değerden seçilir: yüzdede en az ±50, sayıda değerin dört katı. Senaryo görseli istekteki değerle açılır (`format.scenarioStart`). **Varsayımları sıfırla** bugünkü duruma (0) döner.
+* **Denetimler (veri okunmaz).** Çıktılar varsayım ölçüleriyle birlikte geçici bir modelde derlenir. Derlenmeyen çıktılar derleyici hatasıyla modele bir kez geri verilir. Sonra şunlar uyarıyla düşer: hâlâ derlenmeyen, sayı döndürmeyen ya da hiçbir varsayımı (başka çıktılar üzerinden de) kullanmayan çıktı; hiçbir çıktının kullanmadığı varsayım. Model ölçüsüyle aynı adlı varsayım “… varsayımı” olur ve çıktı ifadelerindeki başvuru da değişir.
+* **Firma.** F15 senaryosu bir firma için hesaplanır ve onaylanır. Firma alanı modelin Firma/Şirket tablosundan bulunur (SAP B1'de `Firma[Firma]`); sayfaya firma dilimleyicisi konur. Firma tablosu olmayan modelde senaryo kurulmaz, kullanıcıya Senaryolar bölümünden elle tanımlaması söylenir.
+* **Öneri ve onay (yazma yetkisi).** Senaryo öneri akışı açık gelir. Öneriyi Yönetici, Üye ve Katkıda bulunan oluşturur; Yönetici ve Üye onaylar ya da reddeder. İzleyiciye öneri yetkisini Floem.ai vermez; isteyen kullanıcı Senaryolar bölümünden elle verir. Öneri ve onay yayımlanmış raporda (web) çalışır. Onay Floem BI içindeki karar kaydıdır, SAP'ye veya başka kaynak sisteme yazılmaz.
+* **Sayfa.** Başlık, açıklama, firma dilimleyicisi, kısa bir not ve senaryo görseli. Raporda Floem.ai uygulaması varsa senaryo uygulamaya bölüm olarak eklenir: giriş sayfasına menü kartı, bölüm sayfasına “← Ana sayfa” çubuğu. Uygulama yoksa sayfa yeni sayfa olur (açık sayfa boşsa onun yerine).
+* **Uygulama.** Bu modül modeli ve raporu değiştirmez. Yanıtta `model_ops` (ölçü ekleme), `undo_ops` (silme), `scenario` (tanım) ve sayfalar döner. Desktop **Senaryoyu ekle** ile önce ölçüleri `POST /document/ops` ile belgeye yazar; yazılamazsa rapor değişmez. Sonra senaryo tanımını ve sayfayı tek tasarım adımıyla rapora ekler. Ölçüler varsayımların tablosuna “Floem.ai · <senaryo adı>” klasörüyle girer. Paneldeki **Geri al** önce sayfayı ve senaryoyu kaldırıp raporu kaydeder, sonra ölçüleri modelden siler; böylece kayıtlı rapor hiçbir an silinmiş ölçüye başvurmaz. Ctrl+Z yalnız rapor adımını geri alır. Ölçü işlemleri raporu değiştirmediği için Desktop, işlemden dönen belgede tasarımcının raporunu korur.
+* Senaryo kipi yalnız Desktop'ta açıktır; web editöründe kip düğmesi gösterilmez, uç 501 döner. Web'de model taslağına ölçü yazmak ayrı bir onay ve revizyon akışı ister.
+
 ### Web ve Desktop
 
 Rapor tasarımcısı (`@floem/designer`) web editöründe ve Desktop'ta zaten ortak. Panel tasarımcının `host` nesnesine bir `assistant` bağdaştırıcısı ekler:
@@ -387,6 +411,45 @@ A5'te kalanlar:
 - Görülmemiş istekler ve alan adları farklı ikinci bir modelle ölçüm.
 - Bölüm sayfaları kalıptır: kartlar, eğilim, ilk 10 çubuk grafiği, detay tablosu. Bölüme özel görsel istekleri, o sayfada A1'in **Düzenle** kipiyle yapılıyor.
 
+### A6 durumu (20.12.2026)
+
+A6 Desktop'ta çalışıyor:
+- Floem.ai panelinde **Senaryo** kipi var. **Otomatik** kipte “senaryo”, “varsayım” sözcüğü ya da “%5 artırırsak … ne olur” gibi sayılı koşul cümleleri bu kipe gider.
+- Panel taslağı gösterir: varsayımlar (değer, aralık, adım), çıktı formülleri, firma ve öneri yetkisi. **Senaryoyu ekle** ölçüleri modele yazar, senaryo tanımını ve sayfayı rapora ekler. Raporda uygulama varsa senaryo uygulamaya bölüm olur.
+- Senaryo görseli istekteki değerle açılır ve sonucu bugünkü değerle karşılaştırır. Öneri ve onay, rapor web'de yayımlanınca F15 akışıyla çalışır.
+- Paneldeki **Geri al** önce geri alınan raporu kaydeder, sonra ölçüleri siler.
+- Kip düğmeleri panele sığmazsa alt satıra geçer.
+
+Gemma 4 E4B, RTX 3050 üzerinde tam SAP B1 modeliyle ölçüldü ([sonuçlar](../research/floem-ai/README.md#a6-ürün-değerlendirmesi-20122026)). Puan sayısaldır: kurulan formüller örnek değerlerle hesaplanır ve beklenen sonuçla karşılaştırılır.
+
+| İstem | Ayar seti (12) | İkinci set (10) | Üçüncü set (8, bileşik ve marj ağırlıklı) | Ortanca süre |
+|---|---|---|---|---|
+| a6-1 | 3 | 4 | — | 34 sn |
+| a6-2 | 9 | 8 (görülmemiş) | — | 21 sn |
+| a6-3 (ürün) | 10 | 8 | 4 (görülmemiş) | 22 sn |
+
+Tek varsayımlı fiyat, hacim, maliyet, iskonto, stok ve personel senaryoları büyük ölçüde doğru. Fiyat ile hacim birlikte, maliyetin marja etkisi ve birim (“50 bin TL”) gibi vakalarda küçük modelin formülü güvenilir değil. Fiyat-kâr denetimi yanlış sayının gösterilmesini önlüyor: düzelmeyen çıktı düşüyor, kullanıcıya soru dönüyor. Ancak diğer hata türleri için denetim yok. Düzeltme turu gerekirse süre 50–70 sn'ye çıkıyor.
+
+Testler:
+- `tests/test_floem_ai_senaryo.py`:
+  - Yönlendirici. Önceki aşamaların 100'den fazla isteğinin hiçbiri senaryoya gitmez.
+  - Varsayım aralığı ve adımı.
+  - Ölçü, tanım ve sayfa kurulumu. Senaryo motorda hesaplanır ve sonuç SQL toplamlarıyla karşılaştırılır (fiyat +%5: net satış × 1,05; kâr + net × 0,05; marj).
+  - Düşen çıktı ve varsayım uyarıları; model ölçüsüyle aynı adlı varsayım.
+  - Köşeli ayraç onarımı, CALCULATE filtresi ve fiyat-kâr denetimi. Hepsi düzeltme turuna gider.
+  - İstemdeki kalıplar ve eksik kavram uyarısı.
+  - Uygulamaya bölüm olarak ekleme.
+  - Web'de 501.
+  - Desktop uçları: plan, `/document/ops`, rapor, sorgu.
+- `tests/ui/floem-ai-senaryo.mjs`, Edge ile: Senaryo kipinde taslak, **Senaryoyu ekle**, görselin %5 ile açılması ve motorun 1,05 oranı, yayın notu, **Geri al** ile senaryo, sayfa ve ölçülerin kalkması.
+- `tests/ui/floem-ai.mjs`: web editöründe Senaryo kipi görünmez.
+
+A6'da kalanlar:
+- MCP'de senaryo aracı yok. Desktop için `senaryo_ekle` (`--yazma`), dış istemcinin yazdığı taslağı aynı denetim ve kurulumla dosyaya uygulayabilir.
+- Web editöründe senaryo kipi yok. Model taslağına ölçü yazmak, taslak revizyonu ve onayıyla ayrı bir akış ister.
+- Bileşik ve marj vakalarında doğruluk düşük (yukarıdaki sonuçlar). Bir sonraki adım iki seçenekli: (a) model yalnız varsayım türünü (fiyat, hacim, maliyet, iskonto, genel) ve hedef ölçüleri seçer, formülleri Floem kalıptan yazar; (b) maliyet ve birim için de fiyat-kâr denetimi gibi kurallar eklenir. (a) daha güvenilir ama esnekliği azaltır.
+- SAP B1'e ya da başka bir kaynak sisteme yazma bu aşamanın kapsamında değil.
+
 ## Riskler
 
 1. Küçük modelin bağlam penceresi büyük modeli taşımaz. Bağlam seçici yanlış alanı dışarıda bırakırsa doğru plan mümkün olmaz. Seçicinin kendisi de vakalarla ölçülmelidir.
@@ -405,3 +468,7 @@ A5'te kalanlar:
 14. Uygulama sayfaları `uyg` önekli görsel kimlikleriyle tanınır. Kullanıcı giriş sayfasındaki menü kartını silerse ya da kopyalarsa, bölüm bağlantısı okunamaz. O bölüm uygulamadan düşmüş sayılır. Sayfası silinmez, sıradan bir rapor sayfası olarak kalır. Ama giriş sayfası yeniden kurulunca o bölümün kartı gelmez.
 15. Metin ve tarih ölçüsü denetimi, biçimi olmayan ölçülerde sqlglot tür çıkarımına dayanır. Türü çıkarılamayan ölçü sayı kabul edilir. Model sütun türleri yanlış girilmişse metin döndüren bir ölçü yine kart olabilir.
 16. Kırılım seçimi yapısal olarak doğru olsa da iş açısından zayıf kalabiliyor. Örneğin tek şirketli kurulumda `Firma[Firma]` grafiği tek çubuk gösterir. Tek değerli alanı ayıklamak için verinin farklı değer sayısına bakmak gerekir; bu yapılmıyor.
+17. Senaryo çıktı formüllerinin anlamı küçük modele bağlıdır. Derleyici sözdizimini denetler. Kurallar CALCULATE filtresini ve fiyatın kâra oranla uygulanmasını yakalar. Şunlar yakalanmaz: maliyetin marja etkisi, yanlış ölçü seçimi (ör. satınalmayı da içeren [Açık sipariş toplamı]), birim yanlışı (“50 bin TL” → %50). Panel formülleri gösterir, görsel sonucu bugünkü değerle karşılaştırır. Kullanıcı formülü okumadan öneri oluşturursa yanlış hesaplanmış bir senaryo onaya gidebilir.
+18. Ctrl+Z (tasarım geçmişi) senaryo adımını geri alır ama ölçüleri modelden silmez. Ölçüler “Floem.ai · <senaryo adı>” klasöründe kalır. Paneldeki **Geri al** ikisini birlikte yapar.
+19. A5 uygulama düzenlemesi senaryo bölümünü kaldırırsa sayfa silinir. Senaryo tanımı ve ölçüleri ise kalır, Senaryolar bölümünden elle silinmeleri gerekir.
+20. Floem.ai senaryoyu yalnız Firma/Şirket adlı bir tablo bulursa kurar (F15 senaryosu bir firma için hesaplanır). Firma tablosu başka adla tutulan modelde senaryo Senaryolar bölümünden elle tanımlanır.

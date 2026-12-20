@@ -28,11 +28,17 @@ export function ReportView({ onEditMeasure, viewAs = null, toolbarTarget }: { on
   );
   const onError = useCallback((e: unknown) => setError(toUiError(e)), [setError]);
   const componentLibrary = useMemo(() => ({ load: () => client.loadComponents(), save: (...args: Parameters<typeof client.saveComponents>) => client.saveComponents(...args) }), [client]);
-  // Floem.ai bu bilgisayardaki yerel modelle açık belgenin alanlarını kullanır.
+  // Floem.ai bu bilgisayardaki yerel modelle açık belgenin alanlarını kullanır. Senaryo önerisinin ölçüleri
+  // belge işlemleriyle (Ölçü ekle/sil) modele yazılır. Bu işlemler raporu değiştirmez; tasarımcının raporu korunur
+  // (sunucunun döndürdüğü rapor dış değişiklik sayılıp bekleyen kaydı iptal etmesin).
   const assistant = useMemo(() => ({
     status: () => client.aiStatus(), warm: () => client.aiWarm(),
     plan: (input: Parameters<typeof client.aiPlan>[0], signal?: AbortSignal) => client.aiPlan(input, signal),
-  }), [client]);
+    applyModel: async (ops: Parameters<typeof client.applyOps>[0]) => {
+      const next = await client.applyOps(ops);
+      patchDoc((d) => ({ ...next, report: d.report }));
+    },
+  }), [client, patchDoc]);
 
   const host: DesignerHost = useMemo(
     () => ({ tables, report: doc!.report, dataRev, run, save, onError, registerFlush, onEditMeasure, componentLibrary, toolbarTarget, assistant }),

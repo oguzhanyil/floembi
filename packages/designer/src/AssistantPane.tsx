@@ -1,4 +1,4 @@
-import type { AiAnswer, AiApp, AiPlanInput, AiPlanResult, AiVisualOption, DesignerAssistant, ReportPage } from "@floem/client";
+import type { AiAnswer, AiApp, AiPlanInput, AiPlanResult, AiScenario, AiVisualOption, DesignerAssistant, ModelOp, ReportPage } from "@floem/client";
 import { useEffect, useRef, useState } from "react";
 import { AiStateBadge, describeError, useAiStatus, useElapsed } from "./aiShared";
 import "./assistantPane.css";
@@ -20,9 +20,13 @@ const APP_EXAMPLES = [
   "Yöneticiler için genel bakış uygulaması hazırla.",
 ];
 const APP_EDIT_EXAMPLES = ["Tahsilat bölümü ekle.", "Ürünler bölümünü kaldır."];
+const SCENARIO_EXAMPLES = [
+  "Fiyatları %5 artırırsak net satış ve brüt kâr ne olur?",
+  "Satış hacmi %10 düşerse net satış ve brüt kâr nasıl değişir?",
+];
 const SUGGEST_TEXT = "Bu görsel için daha uygun tür ve alan öner.";
 const MODES: [Mode, string][] = [["auto", "Otomatik"], ["ask", "Soru sor"], ["new", "Yeni sayfa"], ["edit", "Düzenle"],
-  ["suggest", "Görsel öner"], ["app", "Uygulama"]];
+  ["suggest", "Görsel öner"], ["app", "Uygulama"], ["scenario", "Senaryo"]];
 const STATUS = { "yeni": "yeni", "aynı": "değişmez", "yeniden adlandırıldı": "yeniden adlandırılır" } as const;
 
 /** Uygulamanın giriş sayfası (Floem.ai'nin kurduğu `uyg` önekli başlık) ve menü kartlarının açtığı bölüm sayfaları. */
@@ -43,6 +47,24 @@ function AppView({ app }: { app: AiApp }) {
       <small>{s.measures.join(", ")}{s.breakdowns.length ? ` · ${s.breakdowns.join(", ")} bazında` : ""}</small>
     </li>)}</ol>
     {!!app.removed.length && <p className="ai-warning">Kaldırılacak: {app.removed.map((r) => r.title).join(", ")} (sayfasıyla birlikte)</p>}
+  </div>;
+}
+const ROLES = { admin: "Yönetici", member: "Üye", contributor: "Katkıda bulunan", viewer: "İzleyici" } as const;
+const number = (n: number) => n.toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+
+/** Senaryo taslağı: varsayımlar (istekteki değer ve aralık), çıktı formülleri ve öneri yetkisi. */
+function ScenarioView({ scenario }: { scenario: AiScenario }) {
+  const unit = (u: string) => u === "%" ? " %" : "";
+  return <div className="ai-scenario">
+    <strong>{scenario.name}</strong>
+    {scenario.description && <small>{scenario.description}</small>}
+    <b>Varsayımlar</b>
+    <ul>{scenario.assumptions.map((a) => <li key={a.measure}>{a.label}: <b>{a.value > 0 ? "+" : ""}{number(a.value)}{unit(a.unit)}</b>
+      <small> · aralık {number(a.minimum)} … {number(a.maximum)}, adım {number(a.step)} · bugün 0</small></li>)}</ul>
+    <b>Çıktılar</b>
+    <ul>{scenario.outputs.map((o) => <li key={o.measure}>{o.label} <code>{o.expression}</code></li>)}</ul>
+    <small>{scenario.company} bazında hesaplanır. Ölçüler {scenario.table} tablosuna “{scenario.folder}” klasörüyle eklenir.
+      Öneriyi {scenario.submit_roles.map((r) => ROLES[r]).join(", ")} oluşturur; Yönetici ve Üye onaylar.</small>
   </div>;
 }
 const ARROWS = { up: "▲", down: "▼", flat: "■" } as const;
@@ -73,9 +95,9 @@ function AnswerView({ answer }: { answer: AiAnswer }) {
  * ile kaldırılır. Model sayı üretmez: soru yanıtındaki sayılar semantik motordan gelir, görseller açık modelin
  * alanlarını kullanır.
  */
-export function AssistantPane({ id, assistant, page, pages, pageIds, ids, selectedId, onApply, onUndo, onClose }: {
-  id?: string; assistant: DesignerAssistant; page: ReportPage; pages?: ReportPage[]; pageIds: string[]; ids: string[]; selectedId: string | null;
-  onApply: (result: AiPlanResult) => void; onUndo: () => void; onClose: () => void;
+export function AssistantPane({ id, assistant, page, pages, pageIds, ids, scenarioIds, selectedId, onApply, onUndo, onClose }: {
+  id?: string; assistant: DesignerAssistant; page: ReportPage; pages?: ReportPage[]; pageIds: string[]; ids: string[]; scenarioIds?: string[]; selectedId: string | null;
+  onApply: (result: AiPlanResult) => void; onUndo: () => void | Promise<unknown>; onClose: () => void;
 }) {
   const [status, setStatus] = useAiStatus(assistant);
   const [text, setText] = useState("");
@@ -83,7 +105,8 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ value: AiPlanResult; page: string } | null>(null);
-  const [applied, setApplied] = useState<string | null>(null);
+  // Uygulanan öneri: mesaj ve senaryoda Geri al ile silinecek ölçüler.
+  const [applied, setApplied] = useState<{ message: string; undo?: ModelOp[] } | null>(null);
   const elapsed = useElapsed(busy);
   const controller = useRef<AbortController | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -93,6 +116,7 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
   const suggest = mode === "suggest";
   const asking = mode === "ask";
   const building = mode === "app";
+  const scenarioMode = mode === "scenario";
   const app = appPages(pages ?? []);
   const request = text.trim() || (suggest ? SUGGEST_TEXT : "");
   // Öneriden sonra değişirse uygulanmayan sayfalar: açık sayfa ve uygulamanın sayfaları.
@@ -104,9 +128,9 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
     controller.current = c;
     setBusy(true); setError(""); setResult(null); setApplied(null);
     try {
-      const value = await assistant.plan({ text: request, mode, page, page_ids: pageIds, ids, selected: selectedId,
-        ...(app && (building || mode === "auto") ? { app_page: app.landing, pages: app.sections } : {}) }, c.signal);
-      if (!c.signal.aborted) setResult({ value, page: value.kind === "app" ? snapshot() : JSON.stringify(page) });
+      const value = await assistant.plan({ text: request, mode, page, page_ids: pageIds, ids, selected: selectedId, scenario_ids: scenarioIds ?? [],
+        ...(app && (building || scenarioMode || mode === "auto") ? { app_page: app.landing, pages: app.sections } : {}) }, c.signal);
+      if (!c.signal.aborted) setResult({ value, page: value.insert === "app" ? snapshot() : JSON.stringify(page) });
     } catch (e) {
       if (!c.signal.aborted) setError(describeError(e));
     } finally {
@@ -115,9 +139,9 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
     }
   }
 
-  function apply(option?: AiVisualOption) {
+  async function apply(option?: AiVisualOption) {
     const value = result?.value;
-    if (!value) return;
+    if (!value || busy) return;
     const next: AiPlanResult = option
       ? { ...value, kind: "edit", page: option.page, insert: "update", message: option.reason ? `${option.label}: ${option.reason}` : option.label }
       : value.kind === "answer" ? { ...value, message: (value.changes ?? []).join(" · ") } : value;
@@ -126,9 +150,33 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
       setError("Sayfa öneriden sonra değişti. Güncel sayfa için isteği yeniden çalıştırın.");
       return;
     }
+    if (next.model_ops?.length) {
+      // Senaryo: ölçüler önce modele yazılır; yazılamazsa rapor değişmez.
+      if (!assistant.applyModel) {
+        setError("Senaryonun ölçüleri bu ekranda modele eklenemiyor. Senaryoyu Floem BI Desktop'ta kurun.");
+        return;
+      }
+      setBusy(true); setError("");
+      try { await assistant.applyModel(next.model_ops); }
+      catch (e) { setError("Senaryo ölçüleri modele eklenemedi: " + describeError(e)); return; }
+      finally { setBusy(false); }
+    }
     onApply(next);
-    setApplied(next.message);
+    setApplied({ message: next.message, undo: next.undo_ops });
     setResult(null);
+  }
+
+  async function undo() {
+    const ops = applied?.undo;
+    setApplied(null);
+    // Senaryo: rapor (sayfa ve senaryo tanımı) önce kaydedilir, ölçüler sonra silinir; böylece kayıtlı rapor hiçbir
+    // an silinmiş ölçüye başvurmaz.
+    try { await onUndo(); }
+    catch (e) { setError("Geri alınan rapor kaydedilemedi: " + describeError(e)); return; }
+    if (ops?.length && assistant.applyModel) {
+      try { await assistant.applyModel(ops); }
+      catch (e) { setError("Senaryo kaldırıldı ama ölçüleri modelden silinemedi: " + describeError(e)); }
+    }
   }
 
   const unavailable = status?.state === "unconfigured";
@@ -143,7 +191,7 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
       {status?.state === "failed" && <p className="ai-alert" role="alert">{status.message}</p>}
       <form onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <div className="ai-modes" role="radiogroup" aria-label="Öneri türü">
-          {MODES.map(([key, label]) =>
+          {MODES.filter(([key]) => key !== "scenario" || assistant.applyModel).map(([key, label]) =>
             <button key={key} type="button" role="radio" aria-checked={mode === key} disabled={busy}
               onClick={() => setMode(key)}>{label}</button>)}
         </div>
@@ -151,18 +199,19 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
           placeholder={suggest ? "İsteğe bağlı. Örneğin: Bunu ülkelere göre karşılaştır."
             : asking ? "Örneğin: Bu yıl net satış geçen yıla göre nasıl?"
             : building ? (app ? "Örneğin: Tahsilat bölümü ekle." : "Örneğin: Satış ekibi için satış ve müşteriler bölümleri olan bir uygulama oluştur.")
+            : scenarioMode ? "Örneğin: Fiyatları %5 artırırsak net satış ve brüt kâr ne olur?"
             : "Örneğin: Bu ay net satış ne kadar? · Müşteri türüne göre net satış grafiği olan bir sayfa oluştur."}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void ask(); } }} />
-        {!text && !r && !busy && !suggest && <div className="ai-examples">{(asking ? ASK_EXAMPLES : building ? (app ? APP_EDIT_EXAMPLES : APP_EXAMPLES) : EXAMPLES).map((x) =>
+        {!text && !r && !busy && !suggest && <div className="ai-examples">{(asking ? ASK_EXAMPLES : building ? (app ? APP_EDIT_EXAMPLES : APP_EXAMPLES) : scenarioMode ? SCENARIO_EXAMPLES : EXAMPLES).map((x) =>
           <button key={x} type="button" onClick={() => { setText(x); input.current?.focus(); }}>{x}</button>)}</div>}
         {suggest && !selectedId && <p className="ai-note">Öneri için tuvalde veri gösteren bir görsel seçin.</p>}
         <div className="ai-actions">
           {busy ? <>
-            <span role="status">{asking ? "Yanıt hazırlanıyor…" : building ? "Uygulama taslağı hazırlanıyor…" : "Öneri hazırlanıyor…"} {elapsed} sn</span>
+            <span role="status">{result ? "Senaryo ölçüleri modele ekleniyor…" : asking ? "Yanıt hazırlanıyor…" : building ? "Uygulama taslağı hazırlanıyor…" : scenarioMode ? "Senaryo hazırlanıyor…" : "Öneri hazırlanıyor…"} {elapsed} sn</span>
             <button type="button" onClick={() => { controller.current?.abort(); controller.current = null; setBusy(false); }}>İptal</button>
           </> : <button type="submit" className="primary" disabled={!request || (suggest && !selectedId)}>
-            {suggest ? "Seçenekleri getir" : asking ? "Sor" : building ? (app ? "Uygulamayı düzenle" : "Uygulama hazırla") : "Öneri hazırla"}</button>}
+            {suggest ? "Seçenekleri getir" : asking ? "Sor" : building ? (app ? "Uygulamayı düzenle" : "Uygulama hazırla") : scenarioMode ? "Senaryo hazırla" : "Öneri hazırla"}</button>}
           {selectedId && !busy && <small>Seçili görsel: {selectedId}</small>}
         </div>
       </form>
@@ -171,8 +220,9 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
         <p className={r.kind === "question" ? "ai-question" : r.kind === "answer" ? "ai-answer" : undefined}>{r.message}</p>
         {r.kind === "answer" && r.answer && <AnswerView answer={r.answer} />}
         {r.kind === "app" && r.app && <AppView app={r.app} />}
+        {r.kind === "scenario" && r.scenario_view && <ScenarioView scenario={r.scenario_view} />}
         {r.warnings.map((w) => <p key={w} className="ai-warning">{w}</p>)}
-        {r.kind !== "answer" && !!r.changes?.length && <ol>{r.changes.map((c, i) => <li key={i}>{c}</li>)}</ol>}
+        {r.kind !== "answer" && !r.scenario_view && !!r.changes?.length && <ol>{r.changes.map((c, i) => <li key={i}>{c}</li>)}</ol>}
         {r.kind === "suggest" && <ol className="ai-options">{(r.options ?? []).map((o, i) => <li key={i}>
           <div><strong>{o.label}</strong>{o.reason && <span> · {o.reason}</span>}</div>
           <small>{o.changes.join(" · ")}</small>
@@ -187,6 +237,10 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
           <button type="button" className="primary" onClick={() => apply()}>{r.app && r.app.sections.some((s) => s.status !== "yeni") ? "Uygulamayı güncelle" : "Uygulamayı ekle"}</button>
           <button type="button" onClick={() => setResult(null)}>Vazgeç</button>
         </div>}
+        {r.kind === "scenario" && r.page && <div className="ai-actions">
+          <button type="button" className="primary" disabled={busy} onClick={() => void apply()}>{r.insert === "app" ? "Senaryoyu uygulamaya ekle" : "Senaryoyu ekle"}</button>
+          <button type="button" disabled={busy} onClick={() => setResult(null)}>Vazgeç</button>
+        </div>}
         {r.kind === "suggest" && <div className="ai-actions"><button type="button" onClick={() => setResult(null)}>Vazgeç</button></div>}
         {r.kind === "answer" && <div className="ai-actions">
           {r.page && <button type="button" onClick={() => apply()} title={r.changes?.join("\n")}>
@@ -196,12 +250,14 @@ export function AssistantPane({ id, assistant, page, pages, pageIds, ids, select
         <small>{r.model}{r.timing ? ` · ${r.timing.seconds} sn` : ""}</small>
       </section>}
       {applied && <section className="ai-result" role="status">
-        <p>Uygulandı. {applied}</p>
-        <div className="ai-actions"><button type="button" onClick={() => { onUndo(); setApplied(null); }}>Geri al</button>
-          <small>veya Ctrl+Z</small></div>
+        <p>Uygulandı. {applied.message}</p>
+        <div className="ai-actions"><button type="button" onClick={() => void undo()}>Geri al</button>
+          <small>{applied.undo?.length ? "Senaryo ölçüleri de modelden silinir." : "veya Ctrl+Z"}</small></div>
       </section>}
       <p className="ai-note">{asking
         ? "Soru yerel modelle sorgu planına çevrilir; sayıları Floem hesaplar ve model sayı yazmaz. Satır verisi modele gönderilmez."
+        : scenarioMode ? "Model varsayımları ve çıktı formüllerini yazar; Floem formülleri derleyip denetler, varsayım ölçülerini, senaryo tanımını ve sayfasını kurar. "
+          + "Öneri oluşturma ve onay yayımlanmış raporda çalışır; onay Floem BI içinde karar kaydıdır, kaynak sisteme yazılmaz."
         : building ? "Model uygulamanın bölümlerini ve ölçülerini seçer; giriş sayfasını, menü kartlarını ve bölüm sayfalarını Floem kurar. "
           + "Bir bölümün görsellerini o sayfada Düzenle kipiyle değiştirin. Yayımla penceresinin Uygulama bölümünden ya da web'deki Uygulamalar ekranından yayımlayın."
         : "Öneriler bu bilgisayardaki/sunucudaki yerel modelle hazırlanır; satır verisi modele gönderilmez. Uygulamadan önce görselleri kontrol edin."}</p>

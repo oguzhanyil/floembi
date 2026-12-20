@@ -714,7 +714,8 @@ def create_app(
         if not llm:
             raise AiError(503, "ai_unconfigured", ai_unconfigured["message"])
         current = doc()
-        return plan_report(current.tanim, body, llm, current.run_expressions)
+        # Senaryo kipinin ölçülerini tasarımcı /document/ops ile belgeye yazar.
+        return plan_report(current.tanim, body, llm, current.run_expressions, scenarios=True)
 
     @app.post("/ai/measure", dependencies=[Depends(auth)])
     def ai_measure(body: MeasureRequest):
